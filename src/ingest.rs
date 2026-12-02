@@ -32,6 +32,7 @@ pub enum Action {
     RecordDocumentation,
     /// Approves an inventory exclusion or an inaccessible item (AUD-005).
     ScopeApproval,
+    Disclosure,
     /// Changes display metadata while keeping the permanent identifier (AT-04).
     Rename,
 }
@@ -60,12 +61,14 @@ impl Action {
             "record_documentation" => Self::RecordDocumentation,
             "scope_approval" => Self::ScopeApproval,
             "rename" => Self::Rename,
+            "disclosure" => Self::Disclosure,
             other => {
                 return Err(Error::invalid(format!(
                     "unknown ingest action '{other}'; expected one of entity, claim, evidence, \
                      inventory, gap, requirement, contract, decision, task, test, result, relate, \
                      status, artifact, import_rea_bundle, import_unwind_inventory, import_symbols, \
-                     import_artifact_inventory, record_documentation, scope_approval, rename"
+                     import_artifact_inventory, record_documentation, scope_approval, rename, \
+                     disclosure"
                 )));
             }
         })
@@ -100,6 +103,7 @@ pub fn run(
         Action::ImportArtifactInventory => import_artifact_inventory(project, params),
         Action::RecordDocumentation => record_documentation(project, workspace, params),
         Action::ScopeApproval => scope_approval(project, params),
+        Action::Disclosure => disclosure(project, params),
         Action::Rename => rename(project, params),
     }
 }
@@ -533,6 +537,32 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
         "approved_by": approved_by,
         "rationale": rationale,
         "approval": "recorded; the exclusion is now attributable in coverage and in the Build Package"
+    }))
+}
+
+/// Records whether an artifact may be disclosed in an exported package.
+///
+/// Collecting an artifact for analysis is not permission to ship it. Without an
+/// explicit decision the artifact stays inside the project, so the safe outcome
+/// is the default and silence never discloses anything (§12.4).
+fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
+    let sha256 = require_str(params, "sha256")?;
+    let decision = require_str(params, "decision")?;
+    let decided_by = require_str(params, "decided_by")?;
+    let rationale = require_str(params, "rationale")?;
+    project
+        .store
+        .record_artifact_disclosure(&sha256, &decision, &decided_by, &rationale)?;
+    Ok(json!({
+        "sha256": sha256,
+        "decision": decision,
+        "decided_by": decided_by,
+        "rationale": rationale,
+        "effect": if decision == "disclose" {
+            "the artifact will be copied into future Build Packages"
+        } else {
+            "the artifact stays in the project; packages list only its hash"
+        }
     }))
 }
 

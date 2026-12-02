@@ -146,7 +146,32 @@ const MIGRATIONS: &[(&str, &str)] = &[
         );
         "#,
     ),
+    (
+        "0005_artifact_disclosure",
+        r#"
+        -- Collection is not disclosure: a project may hold a sensitive artifact
+        -- for analysis while withholding it from an exported package. The
+        -- decision is recorded per artifact, with who made it and why.
+        CREATE TABLE artifact_disclosure (
+            project     TEXT NOT NULL,
+            sha256      TEXT NOT NULL,
+            decision    TEXT NOT NULL CHECK (decision IN ('disclose', 'withhold')),
+            decided_by  TEXT NOT NULL,
+            rationale   TEXT NOT NULL,
+            decided_at  TEXT NOT NULL,
+            PRIMARY KEY (project, sha256)
+        );
+        "#,
+    ),
 ];
+
+/// The schema version of a freshly migrated database: the newest migration.
+pub fn latest_schema_version() -> &'static str {
+    MIGRATIONS
+        .last()
+        .map(|(version, _)| *version)
+        .unwrap_or("uninitialised")
+}
 
 /// A project's on-disk layout (§9).
 #[derive(Debug, Clone)]
@@ -1093,6 +1118,76 @@ impl Store {
             .query_map(params![self.project, current_build], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(rows)
+    }
+
+    /// Records who decided whether an artifact may leave the project in an
+    /// exported package. Collection is not disclosure (§12.4, AUD-012).
+    pub fn record_artifact_disclosure(
+        &mut self,
+        sha256: &str,
+        decision: &str,
+        decided_by: &str,
+        rationale: &str,
+    ) -> Result<()> {
+        if !matches!(decision, "disclose" | "withhold") {
+            return Err(Error::invalid(
+                "artifact disclosure decision must be 'disclose' or 'withhold'",
+            ));
+        }
+        if decided_by.trim().is_empty() || rationale.trim().len() < 12 {
+            return Err(Error::invalid(
+                "an artifact disclosure decision needs who decided it and a rationale of at least 12 characters",
+            ));
+        }
+        let known: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT sha256 FROM artifacts WHERE project = ?1 AND sha256 = ?2",
+                params![self.project, sha256],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if known.is_none() {
+            return Err(Error::not_found(format!(
+                "artifact {sha256} is not in this project, so there is nothing to disclose or withhold"
+            )));
+        }
+        self.conn.execute(
+            "INSERT INTO artifact_disclosure (project, sha256, decision, decided_by, rationale, decided_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(project, sha256) DO UPDATE SET
+                decision = excluded.decision,
+                decided_by = excluded.decided_by,
+                rationale = excluded.rationale,
+                decided_at = excluded.decided_at",
+            params![self.project, sha256, decision, decided_by, rationale, now()],
+        )?;
+        Ok(())
+    }
+
+    /// The disclosure decision for one artifact, if any has been recorded.
+    pub fn artifact_disclosure(&self, sha256: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT decision FROM artifact_disclosure WHERE project = ?1 AND sha256 = ?2",
+                params![self.project, sha256],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Artifacts an export may copy out of the project.
+    pub fn disclosable_artifacts(&self) -> Result<Vec<Artifact>> {
+        let mut withheld = Vec::new();
+        let mut disclosed = Vec::new();
+        for artifact in self.artifacts()? {
+            match self.artifact_disclosure(&artifact.sha256)?.as_deref() {
+                Some("disclose") => disclosed.push(artifact),
+                _ => withheld.push(artifact),
+            }
+        }
+        Ok(disclosed)
     }
 
     pub fn artifacts(&self) -> Result<Vec<Artifact>> {

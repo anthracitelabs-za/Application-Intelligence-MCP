@@ -781,3 +781,106 @@ fn at_18_exporting_an_unchanged_revision_is_deterministic() {
         "the authoritative content hashes are stable"
     );
 }
+
+/// AUD-012: collecting an artifact is not permission to disclose it. An export
+/// must never copy bytes whose owner has not explicitly approved disclosure, and
+/// withholding must be visible rather than silent.
+#[test]
+fn an_artifact_is_not_exported_without_a_disclosure_decision() {
+    let dir = workspace("at12");
+    let input = dir.join("sensitive.bin");
+    std::fs::write(&input, b"proprietary bytes that must not leave the project").unwrap();
+
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let artifact = ingest(
+        &mut client,
+        "p",
+        "artifact",
+        json!({ "path": "sensitive.bin", "name": "vendor blob" }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+
+    // No decision recorded yet: the bytes stay in the project.
+    let first = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let first_dir = std::path::PathBuf::from(first["package_dir"].as_str().unwrap());
+    assert!(
+        !first_dir.join("evidence").join(&sha256).exists(),
+        "an artifact with no disclosure decision must not be copied into a package"
+    );
+    let withheld =
+        std::fs::read_to_string(first_dir.join("fixtures/withheld.jsonl")).unwrap_or_default();
+    assert!(
+        withheld.contains(&sha256),
+        "withholding must be visible in the package: {withheld}"
+    );
+
+    // A vague decision is refused outright.
+    let error = call_error(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({ "sha256": sha256, "decision": "disclose", "decided_by": "", "rationale": "ok" }),
+    );
+    let message = error["message"].as_str().unwrap_or_default().to_string();
+    assert!(
+        message.contains("rationale")
+            || message.contains("decision")
+            || message.contains("decided_by"),
+        "an unattributed disclosure must be rejected: {error}"
+    );
+
+    // An explicit approval does release the bytes.
+    let approved = ingest(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "disclose",
+            "decided_by": "product owner",
+            "rationale": "this blob is a public sample and may ship with the package"
+        }),
+    );
+    assert_eq!(approved["decision"], "disclose");
+    let second = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let second_dir = std::path::PathBuf::from(second["package_dir"].as_str().unwrap());
+    assert!(
+        second_dir.join("evidence").join(&sha256).exists(),
+        "an approved artifact is copied into the package"
+    );
+}
+
+/// A withheld artifact must also be absent after an explicit withhold, so the
+/// decision is authoritative in both directions.
+#[test]
+fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
+    let dir = workspace("at12b");
+    std::fs::write(dir.join("secret.bin"), b"do not ship").unwrap();
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let artifact = ingest(
+        &mut client,
+        "p",
+        "artifact",
+        json!({ "path": "secret.bin" }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+    ingest(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "withhold",
+            "decided_by": "security lead",
+            "rationale": "the blob contains customer data and must not be redistributed"
+        }),
+    );
+    let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let package_dir = std::path::PathBuf::from(package["package_dir"].as_str().unwrap());
+    assert!(
+        !package_dir.join("evidence").join(&sha256).exists(),
+        "a withheld artifact is never copied"
+    );
+}

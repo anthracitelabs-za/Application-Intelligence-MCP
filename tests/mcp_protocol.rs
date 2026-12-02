@@ -476,7 +476,10 @@ fn server_restart_preserves_investigation_state() {
         "unaccounted state survived restart: {gaps}"
     );
     let inspected = client.call("project", json!({"action": "inspect", "slug": "demo"}));
-    assert_eq!(inspected["schema_version"], "0004_scope_approvals");
+    // The version is the newest applied migration, not a literal: asserting a
+    // pinned name turns every schema addition into a false failure.
+    let expected = application_intelligence_mcp::store::latest_schema_version();
+    assert_eq!(inspected["schema_version"], expected);
     // Readiness is still honestly false after restart.
     let validation = client.call("validate", json!({"slug": "demo"}));
     assert_eq!(validation["ready"], false);

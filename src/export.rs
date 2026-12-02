@@ -213,8 +213,18 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     }
 
     // fixtures/ — permitted test inputs, copied by hash reference.
+    //
+    // Collecting an artifact is not the same decision as disclosing it: only
+    // artifacts whose owner explicitly approved disclosure are copied out, and
+    // the ones held back are listed by hash so the receiving agent knows the
+    // package is complete only within that boundary (§12.4).
     let mut fixtures = String::new();
+    let mut withheld: Vec<String> = Vec::new();
     for artifact in store.artifacts()? {
+        if store.artifact_disclosure(&artifact.sha256)?.as_deref() != Some("disclose") {
+            withheld.push(artifact.sha256.clone());
+            continue;
+        }
         let evidence_refs: Vec<String> = {
             let mut statement = store.conn.prepare(
                 "SELECT id FROM records WHERE project = ?1 AND kind = 'evidence'
@@ -246,6 +256,23 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         &mut files,
         &mut contents,
     )?;
+    if !withheld.is_empty() {
+        let listing: String = withheld
+            .iter()
+            .map(|sha256| {
+                serde_json::to_string(&json!({ "sha256": sha256, "withheld": true }))
+                    .unwrap_or_default()
+                    + "\n"
+            })
+            .collect();
+        write(
+            &package_dir,
+            "fixtures/withheld.jsonl",
+            &listing,
+            &mut files,
+            &mut contents,
+        )?;
+    }
 
     // MASTER.md — hierarchical catalogue.
     let master = render_master(project, &records)?;
@@ -910,7 +937,7 @@ It contains {requirements} requirements, {tests} tests and {tasks} tasks.
 5. `architecture.md` — approved successor engineering decisions.
 6. `tasks.jsonl` — dependency-ordered work.
 7. `tests/` — executable acceptance and differential tests (Gherkin).
-8. `fixtures/index.jsonl` → `evidence/` — permitted inputs and expected outputs.
+8. `fixtures/index.jsonl` → `evidence/` — inputs and expected outputs whose owner approved disclosure. Artifacts withheld from disclosure appear only as hashes in `fixtures/withheld.jsonl`, and analysis evidence about them remains in the knowledge graph.
 9. `coverage.json` — measured coverage, limitations and anything still unknown.
 
 ## Rules
