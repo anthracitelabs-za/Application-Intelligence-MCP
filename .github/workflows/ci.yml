@@ -36,12 +36,6 @@ jobs:
           exec > >(tee -a /tmp/log) 2>&1
           set -x
           status=0
-          # Always publish diagnostics: a successful fetch does not prove the
-          # rest of the job works, and this environment cannot read step logs.
-          echo "== environment" >> /tmp/log
-          rustc --version >> /tmp/log 2>&1
-          cargo --version >> /tmp/log 2>&1
-          echo "== fetch" >> /tmp/log
           for attempt in 1 2 3 4 5; do
             cargo fetch && break
             status=$?
@@ -49,36 +43,73 @@ jobs:
             sleep 15
             [ "$attempt" = 5 ] && break
           done
-          echo "fetch status=$status" >> /tmp/log
           if [ "$status" != 0 ]; then
             echo "::error::cargo fetch failed"
             tail -c 3000 /tmp/log | tr '\n' ' '
           else
             cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
           fi
-          # Publish the log on a branch: step logs cannot be downloaded in this
-          # environment, and git is the only reliable channel.
-          git config user.name "vendor-bot"
-          git config user.email "vendor@invalid"
-          git checkout --orphan vendor-deps >/dev/null 2>&1
-          git rm -r --cached . >/dev/null 2>&1
+          echo "$status" > /tmp/status
           cp /tmp/log ./vendor-log.txt
-          # Never force-push the working branch, even if the orphan checkout
-          # fails: the forced update would discard the branch's commits.
-          if [ "$(git rev-parse --abbrev-ref HEAD)" != "vendor-deps" ] || [ "$(git rev-list --count HEAD)" != 0 ]; then
-            echo "refusing to publish: unexpected repository state" | tee -a vendor-log.txt
-            exit 1
-          fi
-          if [ "$status" = 0 ]; then
-            git add -f vendor Cargo.lock vendor-log.txt
-            git commit -q -m "vendor: dependency set for ${GITHUB_SHA:-manual}" || true
-            git push -f origin vendor-deps
-          else
-            git add -f vendor-log.txt
-            git commit -q -m "vendor: diagnostic log for failed run ${GITHUB_RUN_ID}" || true
-            git push -f origin vendor-log || true
-            exit 1
-          fi
+      # Publish through the API: this environment cannot download step logs, and
+      # git is the only reliable channel for diagnostics.
+      - name: Publish dependency set
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          status="$(cat /tmp/status)"
+          sha="$(git rev-parse origin/main)"
+          python3 - "$status" "$sha" <<'PY'
+          import base64, json, os, subprocess, sys, urllib.request
+
+          status, base = sys.argv[1], sys.argv[2]
+          repository = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+
+          def api(method, path, payload=None):
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repository}{path}",
+                  method=method,
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  return json.load(response)
+
+          def put_file(path, content):
+              blob = api("POST", "/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+              tree = api("POST", "/git/trees", {"tree": [{"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]}]})
+              commit = api("POST", "/git/commits", {"message": "vendor: dependency set", "tree": tree["sha"], "parents": [base]})
+              api("PATCH", "/git/refs/heads/vendor-deps", {"sha": commit["sha"], "force": True})
+              return commit["sha"]
+
+          if status != "0":
+              log = open("vendor-log.txt", "rb").read()
+              sha = put_file("vendor-log.txt", log)
+              print("dependency fetch failed; diagnostics committed as", sha)
+              raise SystemExit(1)
+
+          entries, sha = [], base
+          for root, dirs, files in os.walk("vendor"):
+              dirs.sort()
+              for name in sorted(files):
+                  full = os.path.join(root, name)
+                  content = open(full, "rb").read()
+                  blob = api("POST", "/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+                  entries.append({"path": full.replace(os.sep, "/"), "mode": "100644", "type": "blob", "sha": blob["sha"]})
+          for extra in ("Cargo.lock", "vendor-log.txt"):
+              content = open(extra, "rb").read()
+              blob = api("POST", "/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+              entries.append({"path": extra, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+          tree = api("POST", "/git/trees", {"tree": entries})
+          commit = api("POST", "/git/commits", {"message": "vendor: cargo dependencies for offline builds", "tree": tree["sha"], "parents": [base]})
+          api("PATCH", "/git/refs/heads/vendor-deps", {"sha": commit["sha"], "force": True})
+          print(f"published {len(entries)} files as {commit['sha']}")
+          PY
 
   quality:
     runs-on: ubuntu-latest
