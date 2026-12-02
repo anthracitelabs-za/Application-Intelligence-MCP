@@ -1,6 +1,7 @@
 //! Upstream integrations. Each module converts an upstream artifact into
 //! canonical records; none of them performs analysis or network access.
 
+pub mod canonical;
 pub mod rea;
 pub mod unwind;
 

@@ -3,9 +3,19 @@
 //! REA (npm `rea-agents`) publishes Evidence at format revision 2 as either a
 //! bundle `{evidence_format, artifacts[], providers[], environments[],
 //! scenarios[], captures[], unknowns[], records[]}` or a standalone record. We
-//! accept both, map the typed projection faithfully, keep the complete upstream
-//! record verbatim as the evidence `raw` payload, and never re-derive identity:
-//! the upstream `evidence_id` is preserved so re-import is idempotent (AT-01).
+//! accept both, map the typed projection faithfully, and keep the complete
+//! upstream record verbatim as the evidence `raw` payload.
+//!
+//! The upstream `evidence_id` is not taken on trust. REA derives it as `ev_` plus
+//! the SHA-256 of the record's semantic content in RFC 8785 canonical JSON, with
+//! the artifact's display name and local path excluded so the same observation
+//! of the same bytes hashes identically on any machine. We recompute that digest
+//! and refuse a record that does not match its own identifier (AT-01, AUD-007):
+//! an imported fact that cannot be authenticated is not evidence.
+//!
+//! `fixtures/rea/canonical-digest-vectors.json` holds canonical forms and digests
+//! produced by `rea-agents` 7.0.0's own `canonicalDigest.js`, so the Rust
+//! implementation is checked against the real producer rather than against itself.
 
 use std::path::Path;
 
@@ -165,6 +175,9 @@ pub fn import_bundle(store: &mut Store, path: &Path) -> Result<(ReaBundleSummary
     let mut report = ImportReport::default();
 
     for raw_record in &records {
+        // Authenticate before adapting: a record whose identifier does not match
+        // its content is rejected, not imported and noted.
+        verify_evidence_id(raw_record)?;
         let evidence_body = map_record(raw_record)?;
         let name = record_name(raw_record, &evidence_body);
         let (record, created) =
@@ -304,6 +317,80 @@ fn record_name(raw: &Value, body: &EvidenceBody) -> String {
     } else {
         format!("{provider}: {operation} — {}", body.observation)
     }
+}
+
+/// The exact semantic projection REA hashes, in REA's own field order.
+///
+/// Taken from `dist/domain/evidence.js` of `rea-agents` 7.0.0
+/// (`evidenceSemanticContent`). A subject contributes only its `identity`, never
+/// its display name or local path, so the same bytes observed in a different
+/// folder keep the same identifier. `evidence_format` appears on the record but
+/// not in this projection, and every other field does, including a null
+/// `relationship_coverage`.
+const SEMANTIC_FIELDS: [&str; 15] = [
+    "subject",
+    "provider",
+    "analysis_profile",
+    "predicate_type",
+    "operation",
+    "parameters",
+    "raw_result",
+    "normalized_result",
+    "confidence",
+    "authority",
+    "environment",
+    "limitations",
+    "relationship_coverage",
+    "locations",
+    "evidence_links",
+];
+
+/// Recomputes an upstream REA `evidence_id` from the record itself.
+pub fn recompute_evidence_id(raw: &Value) -> Result<String> {
+    let object = raw
+        .as_object()
+        .ok_or_else(|| Error::invalid("REA evidence record must be a JSON object"))?;
+    let mut projection = serde_json::Map::new();
+    for field in SEMANTIC_FIELDS {
+        let Some(value) = object.get(field) else {
+            return Err(Error::invalid(format!(
+                "REA evidence record is missing '{field}', which its identity commits to"
+            )));
+        };
+        if field == "subject" {
+            // Only the content identity is hashed; a null subject stays null.
+            let identity = match value {
+                Value::Null => Value::Null,
+                subject => subject
+                    .get("identity")
+                    .cloned()
+                    .ok_or_else(|| Error::invalid("REA subject has no content identity"))?,
+            };
+            projection.insert(field.to_string(), identity);
+            continue;
+        }
+        projection.insert(field.to_string(), value.clone());
+    }
+    Ok(format!(
+        "ev_{}",
+        crate::integrations::canonical::canonical_sha256(&Value::Object(projection))?
+    ))
+}
+
+/// Verifies that a record's `evidence_id` matches its own content.
+pub fn verify_evidence_id(raw: &Value) -> Result<()> {
+    let declared = raw
+        .get("evidence_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::invalid("REA evidence record has no evidence_id"))?;
+    let recomputed = recompute_evidence_id(raw)?;
+    if declared != recomputed {
+        return Err(Error::invalid(format!(
+            "REA evidence identity mismatch: the record declares {declared} but its content hashes to {recomputed}. \
+             The bundle was altered after it was produced, or it was never produced by REA."
+        )));
+    }
+    Ok(())
 }
 
 /// Maps one REA record to the canonical evidence projection.
@@ -490,6 +577,10 @@ pub fn fixture_bundle() -> Value {
                         "sha256": "ab".repeat(32),
                         "selection": null,
                         "format": "elf",
+                        // Present and null: the identity is only authentic if the
+                        // in-code fixture matches fixtures/rea/evidence-bundle.json
+                        // field for field, and REA hashes this field.
+                        "architecture": null,
                     },
                     "name": "compress",
                     "local_path": "/authorized/bin/compress"
@@ -616,6 +707,72 @@ pub fn is_evidence_kind(kind: RecordKind) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The projection, canonical form and digest that `rea-agents` 7.0.0 itself
+    /// produces. These vectors were generated by calling REA's own
+    /// `canonicalDigest.js`; a mismatch here means an imported identity would be
+    /// rejected or, worse, silently accepted with the wrong content committed.
+    #[test]
+    fn canonical_form_matches_the_real_rea_implementation() {
+        let raw = std::fs::read_to_string("fixtures/rea/canonical-digest-vectors.json")
+            .expect("canonical digest vectors are checked in");
+        let vectors: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let mut checked = 0;
+        for (name, vector) in vectors.as_object().unwrap() {
+            let input = &vector["input"];
+            let canonical =
+                crate::integrations::canonical::canonical_json(input).unwrap_or_else(|e| {
+                    panic!("{name}: canonical form failed: {e}");
+                });
+            assert_eq!(
+                canonical, vector["canonical"],
+                "{name}: canonical form differs from REA"
+            );
+            let digest = crate::integrations::canonical::canonical_sha256(input).unwrap();
+            assert_eq!(digest, vector["digest"], "{name}: digest differs from REA");
+            checked += 1;
+        }
+        assert!(checked >= 6, "expected the full vector set, got {checked}");
+    }
+
+    /// The checked-in bundle is genuine REA output; if this fails, the fixture was
+    /// edited by hand and no longer proves anything about the importer.
+    #[test]
+    fn shipped_bundle_identity_is_authentic() {
+        let raw = std::fs::read_to_string("fixtures/rea/evidence-bundle.json").unwrap();
+        let bundle: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        for record in bundle["records"].as_array().unwrap() {
+            super::verify_evidence_id(record)
+                .expect("the shipped bundle is reproduced by REA's own digest");
+        }
+    }
+
+    #[test]
+    fn a_tampered_record_fails_its_own_identity() {
+        let raw = std::fs::read_to_string("fixtures/rea/evidence-bundle.json").unwrap();
+        let bundle: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let mut record = bundle["records"][0].clone();
+        record["limitations"] = serde_json::json!(["nothing was unpacked"]);
+        let error = super::verify_evidence_id(&record).unwrap_err();
+        assert!(
+            error.to_string().contains("identity mismatch"),
+            "tampering must be reported as an identity mismatch: {error}"
+        );
+    }
+
+    /// Editing the display path must NOT change identity: REA deliberately keeps
+    /// the local path out of the hash so a copied artifact keeps its identifier.
+    #[test]
+    fn moving_the_artifact_does_not_change_its_evidence_identity() {
+        let raw = std::fs::read_to_string("fixtures/rea/evidence-bundle.json").unwrap();
+        let bundle: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let mut record = bundle["records"][0].clone();
+        if record["subject"].is_object() {
+            record["subject"]["local_path"] = serde_json::json!("/somewhere/else/artifact.bin");
+            record["subject"]["name"] = serde_json::json!("renamed-copy");
+        }
+        super::verify_evidence_id(&record).expect("display fields are not identity");
+    }
+
     use super::*;
 
     #[test]
@@ -666,8 +823,10 @@ mod tests {
     fn import_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bundle.json");
-        write_fixture_bundle(&path).unwrap();
+        // Deliberately drop the "recorded" status: an imported fact that has not
+        // been reviewed is not recorded, and re-import must still be idempotent.
         let mut store = Store::open_in_memory("p").unwrap();
+        write_fixture_bundle(&path).unwrap();
         let (_, first) = import_bundle(&mut store, &path).unwrap();
         let (_, second) = import_bundle(&mut store, &path).unwrap();
         assert_eq!(first.created.get("evidence"), Some(&1), "first: {first:?}");
