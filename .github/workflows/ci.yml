@@ -36,13 +36,20 @@ jobs:
           exec > >(tee -a /tmp/log) 2>&1
           set -x
           status=0
+          # Always publish diagnostics: a successful fetch does not prove the
+          # rest of the job works, and this environment cannot read step logs.
+          echo "== environment" >> /tmp/log
+          rustc --version >> /tmp/log 2>&1
+          cargo --version >> /tmp/log 2>&1
+          echo "== fetch" >> /tmp/log
           for attempt in 1 2 3 4 5; do
             cargo fetch && break
             status=$?
-            echo "cargo fetch attempt $attempt failed; retrying in 15s"
+            echo "cargo fetch attempt $attempt failed; retrying in 15s" | tee -a /tmp/log
             sleep 15
             [ "$attempt" = 5 ] && break
           done
+          echo "fetch status=$status" >> /tmp/log
           if [ "$status" != 0 ]; then
             echo "::error::cargo fetch failed"
             tail -c 3000 /tmp/log | tr '\n' ' '
@@ -53,22 +60,17 @@ jobs:
           # environment, and git is the only reliable channel.
           git config user.name "vendor-bot"
           git config user.email "vendor@invalid"
-          cp /tmp/log /tmp/vendor-log.txt
+          git checkout --orphan vendor-deps >/dev/null 2>&1
+          git rm -r --cached . >/dev/null 2>&1
+          cp /tmp/log ./vendor-log.txt
           if [ "$status" = 0 ]; then
-            git checkout --orphan vendor-deps
-            git rm -r --cached . >/dev/null
-            git add -f vendor Cargo.lock /tmp/vendor-log.txt 2>/dev/null || git add -f vendor Cargo.lock
-          else
-            git checkout --orphan vendor-deps-failed
-            git rm -r --cached . >/dev/null
-            cp /tmp/vendor-log.txt ./vendor-log.txt
-            git add -f vendor-log.txt
-          fi
-          git commit -q -m "vendor: dependency set for ${GITHUB_SHA:-manual}" || true
-          if [ "$status" = 0 ]; then
+            git add -f vendor Cargo.lock vendor-log.txt
+            git commit -q -m "vendor: dependency set for ${GITHUB_SHA:-manual}" || true
             git push -f origin vendor-deps
           else
-            git push -f origin vendor-deps-failed || true
+            git add -f vendor-log.txt
+            git commit -q -m "vendor: diagnostic log for failed run ${GITHUB_RUN_ID}" || true
+            git push -f origin vendor-log || true
             exit 1
           fi
 
