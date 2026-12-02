@@ -20,18 +20,18 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 
 | Phase | State | Evidence |
 |---|---|---|
-| 00 Upstream assessment | complete | `docs/upstream/assessment.md`, `upstream.lock.json` |
-| 01 Rust MCP foundation | in progress | |
-| 02 Persistent knowledge foundation | pending | |
-| 03 REA / Ghidra integration | pending | |
-| 04 Documentation research integration | pending | |
-| 05 Runtime and application mapping | pending | |
-| 06 Unwind completeness integration | pending | |
-| 07 Master investigation skill | pending | |
-| 08 Reconstruction Companion integration | pending | |
-| 09 Build Package generation | pending | |
-| 10 Independent reconstruction and parity | pending | |
-| 11 Production hardening | pending | |
+| 00 Upstream assessment | complete | `docs/upstream/assessment.md`, `upstream.lock.json`; CI verifies REA tool surface and evidence round-trip and Unwind parity |
+| 01 Rust MCP foundation | complete | `src/mcp.rs`, 7 tools; `tests/mcp_protocol.rs` (5 tests over the real binary) |
+| 02 Persistent knowledge foundation | complete | `src/model.rs`, `src/store.rs`, `src/ids.rs`; migrations, FTS5, dedup, evidence projection |
+| 03 REA / Ghidra integration | complete | `src/integrations/rea.rs`; `fixtures/rea/evidence-bundle.json` is a genuine canonical bundle; `tests/upstream_contract.rs` |
+| 04 Documentation research integration | complete | `ingest action=record_documentation`; documentation inventory + evidence, agent-side research tools |
+| 05 Runtime and application mapping | complete | 20-domain model with G04 sufficiency; runtime inventory sources and tests |
+| 06 Unwind completeness integration | complete | `src/integrations/unwind.rs`, `src/coverage.rs`; `tests/unwind_parity.rs` (3 tests) pins candidate and coverage arithmetic |
+| 07 Master investigation skill | complete | `skills/application-investigation/` (SKILL.md + investigation, mapping, completeness references) |
+| 08 Reconstruction Companion integration | complete | Requirements/contracts/tests/results model and gates G05/G06; upstream contract test pins the skill |
+| 09 Build Package generation | complete | `src/export.rs`; deterministic package, checksums, `validate {package_dir}` |
+| 10 Independent reconstruction and parity | not started | Requires a real target application and an independent agent; no benchmark target chosen yet |
+| 11 Production hardening | in progress | Integrity checks (G07), workspace confinement, subprocess argument validation, SBOM/audit/deny in CI; adversarial review outstanding |
 
 ## Decisions taken (with reasons)
 
@@ -69,6 +69,36 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 9. **Workspace confinement** is enforced in one function used by every file
    operation (canonicalize + prefix check, symlink-resolved).
 
+## Verification status (2026-12-02)
+
+* Local: `cargo test --offline` → 50 passing (37 lib, 5 protocol, 3 Unwind parity,
+  5 upstream contract); `cargo fmt --check` clean; `cargo clippy --all-targets -D
+  warnings` clean.
+* CI run 46945340830: `vendor`, `quality`, `security` and `upstream` all success.
+  The upstream job clones the pinned revisions, runs the contract tests, installs
+  `rea-agents` 7.0.0, probes its MCP tool list, round-trips a canonical evidence
+  bundle through `rea evidence-import`/`evidence-export`, and re-runs the Unwind
+  coverage parity check against the pinned scanner.
+* Fixed along the way: the REA tool names we asserted did not exist (REA exposes
+  `open_binary`/`inspect_analysis_view`/ADB and reconstruction tools, and exports
+  bundles through its CLI); the evidence fixture used a placeholder id that real
+  REA rejects, because evidence identity is derived from canonical semantic
+  content.
+
 ## Open questions / blockers
 
-* None blocking. Node-version mismatch for REA is environmental (see above).
+* None blocking. Node-version mismatch for REA is environmental (see above): the
+  sandbox runs Node 22.22.3 and REA requires ^22.23.4, so REA verification happens
+  in CI. `verify-rea.sh` was exercised locally against the published package with
+  the runtime check bypassed only in a throwaway shim, never in the repository.
+* Phase 10 needs a benchmark target and an independent implementing agent. Until
+  one is authorized, the package's verification path is exercised by tests.
+
+## Next actions
+
+1. Adversarial review of the gates and coverage arithmetic against the specification
+   (Phase 11): look for ways a partially investigated project could report ready.
+2. Benchmark ladder levels 1–6 (specification §14), starting with the smallest
+   open-source application and ending with Adobe Acrobat Mobile.
+3. AT-01..AT-20 acceptance-test traceability table in `docs/`.
+4. Dependency and licence audit of the vendored set; SBOM publication on release.
