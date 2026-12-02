@@ -7,5 +7,5 @@ replace-with = "vendored-sources"
 [source.vendored-sources]
 directory = "vendor"
 
-[net]
-offline = true
+# `offline` is deliberately not set here: CI resolves from crates.io, while a
+# sandbox without registry access passes `--offline` explicitly (see docs/development.md).
