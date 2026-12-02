@@ -90,6 +90,9 @@ def publish_diagnostics(base, note):
 
 def main():
     status, base = sys.argv[1], sys.argv[2]
+    print(f"status={status} base={base}", file=sys.stderr)
+    print(f"cwd={os.getcwd()}", file=sys.stderr)
+    print(f"entries={sorted(os.listdir('.'))[:20]}", file=sys.stderr)
     shutil.copyfile(LOG, "vendor-log.txt")
     if status != "0":
         print("published diagnostics:", publish_diagnostics(base, "dependency fetch failed"))
