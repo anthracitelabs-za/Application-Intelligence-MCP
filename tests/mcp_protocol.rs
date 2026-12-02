@@ -250,6 +250,69 @@ fn full_investigation_flow_produces_a_validated_package() {
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement_id, "type": "derived_from", "target": contract_id}}));
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement_id, "type": "verified_by", "target": test_id}}));
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": capability_id, "type": "derived_from", "target": requirement_id}}));
+    // A real investigation enumerates more than one capability; the gates require
+    // that discovery actually happened, so record the rest of this product's
+    // capability set and give each a requirement.
+    let capability_reason = "A real application exposes several user-visible operations, and \"one capability\" must never be enough to declare an investigation complete.";
+    for (name, domain) in [
+        ("Read PDF files", "MAP-02"),
+        ("Annotate PDF files", "MAP-02"),
+    ] {
+        let entity = client.call(
+            "ingest",
+            json!({
+                "slug": "demo-app",
+                "action": "entity",
+                "params": {
+                    "name": name,
+                    "type": "capability",
+                    "domain": domain,
+                    "status": "sufficient",
+                    "description": capability_reason
+                }
+            }),
+        );
+        let entity_id = entity["record"]["id"].as_str().unwrap().to_string();
+        let extra = client.call(
+            "ingest",
+            json!({
+                "slug": "demo-app",
+                "action": "requirement",
+                "params": {
+                    "name": format!("{name} behaves as documented"),
+                    "statement": format!("The successor must {}.", name.to_lowercase()),
+                    "mandatory": true,
+                    "acceptance_criteria": ["The successor opens and renders the fixture"],
+                    "domain": domain
+                }
+            }),
+        );
+        let extra_id = extra["record"]["id"].as_str().unwrap().to_string();
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": entity_id, "type": "derived_from", "target": extra_id}}));
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": extra_id, "type": "supported_by", "target": evidence_id}}));
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": extra_id, "type": "verified_by", "target": test_id}}));
+    }
+    // Every mandatory requirement needs a contract (G05).
+    let shared_contract = client.call(
+        "ingest",
+        json!({
+            "slug": "demo-app",
+            "action": "contract",
+            "params": {
+                "name": "Document operations contract",
+                "contract_type": "behavioural",
+                "format": "gherkin",
+                "content": "Feature: Document operations\n  Scenario: Open, annotate and read\n    Given a PDF document\n    Then the successor renders every page"
+            }
+        }),
+    );
+    let shared_contract_id = shared_contract["record"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for requirement in &["REQ-000002", "REQ-000003"] {
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement, "type": "derived_from", "target": shared_contract_id}}));
+    }
     for inventory_id in ["INV-000001", "INV-000002"] {
         client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": inventory_id, "type": "supported_by", "target": evidence_id}}));
     }

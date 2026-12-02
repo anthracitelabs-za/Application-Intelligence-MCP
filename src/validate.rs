@@ -16,6 +16,18 @@ use crate::project::Project;
 /// The eight completion gates of §12.3.
 pub const GATE_IDS: [&str; 8] = ["G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08"];
 
+/// Smallest capability set that can describe a usable successor.
+///
+/// §12.3 asks whether *known mandatory elements* are sufficiently investigated.
+/// "Nothing is known" must never satisfy that: without a floor, an empty project
+/// passes every gate whose measurement is a ratio over zero. This is a floor for
+/// a vacuous investigation, not a scope reduction — a real application always
+/// yields far more capabilities once discovery has actually run.
+pub const MINIMUM_CAPABILITIES: usize = 3;
+
+/// Smallest mandatory-requirement set a Build Package can be built from.
+pub const MINIMUM_MANDATORY_REQUIREMENTS: usize = 1;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct GateResult {
     pub id: &'static str,
@@ -213,10 +225,32 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         .query_row(rusqlite::params![store.project], |row| row.get(0))?;
     let entities_not_sufficient =
         store.count_where(RecordKind::Entity, "status IN ('uninvestigated','partial')")?;
+    let capabilities_known = store.count_where(
+        RecordKind::Entity,
+        "json_extract(body, '$.type') = 'capability'",
+    )?;
     let mut g02_measured = BTreeMap::new();
     g02_measured.insert("unaccounted_inventory".into(), unaccounted);
     g02_measured.insert("entities_not_sufficient".into(), entities_not_sufficient);
-    let g02_passed = unaccounted == 0 && entities_not_sufficient == 0;
+    g02_measured.insert("capabilities_known".into(), capabilities_known);
+    g02_measured.insert("capabilities_required".into(), MINIMUM_CAPABILITIES);
+    let mut g02_failures = Vec::new();
+    if unaccounted > 0 {
+        g02_failures.push(format!(
+            "{unaccounted} inventory items are not accounted for"
+        ));
+    }
+    if entities_not_sufficient > 0 {
+        g02_failures.push(format!(
+            "{entities_not_sufficient} entities are not sufficiently investigated"
+        ));
+    }
+    if capabilities_known < MINIMUM_CAPABILITIES {
+        g02_failures.push(format!(
+            "only {capabilities_known} capabilities are known; an investigation reaches this gate only after discovery has enumerated the application's capabilities (at least {MINIMUM_CAPABILITIES})"
+        ));
+    }
+    let g02_passed = g02_failures.is_empty();
 
     // G03 — Evidence: every material claim and every mandatory requirement has
     // supporting evidence.
@@ -291,7 +325,34 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         "capabilities_with_requirements".into(),
         capabilities_with_requirements,
     );
-    let g04_passed = capabilities == capabilities_with_requirements;
+    let g04_passed = capabilities > 0 && capabilities == capabilities_with_requirements;
+    let mut g04_failures = Vec::new();
+    if capabilities == 0 {
+        g04_failures.push(
+            "no capability, workflow, interface or data model is recorded, so there is nothing to specify"
+                .into(),
+        );
+    } else if capabilities_with_requirements < capabilities {
+        // Name what is missing: a count alone does not tell the agent where to work.
+        let mut statement = store.conn.prepare(
+            "SELECT e.name FROM records e
+             WHERE e.project = ?1 AND e.kind = 'entity'
+               AND json_extract(e.body, '$.type') IN ('capability','workflow','interface','data_model')
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel JOIN records r ON r.id = rel.target AND r.kind = 'requirement'
+                   WHERE rel.source = e.id AND rel.type IN ('derived_from','contains')
+               )
+             ORDER BY e.id LIMIT 10",
+        )?;
+        let names: Vec<String> = statement
+            .query_map(rusqlite::params![store.project], |row| row.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        g04_failures.push(format!(
+            "{} of {capabilities} capabilities have no requirement; first missing: {}",
+            capabilities - capabilities_with_requirements,
+            names.join(", ")
+        ));
+    }
 
     // G05 — Contracts: mandatory requirements have contracts of the required
     // kinds where behaviour/interfaces/data are involved.
@@ -339,9 +400,28 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         requirements_with_criteria,
     );
     g06_measured.insert("with_tests".into(), requirements_with_tests);
-    let g06_passed = mandatory_reqs > 0
+    let g06_passed = mandatory_reqs >= MINIMUM_MANDATORY_REQUIREMENTS
         && requirements_with_criteria == mandatory_reqs
         && requirements_with_tests == mandatory_reqs;
+    let mut g06_failures = Vec::new();
+    if mandatory_reqs == 0 {
+        g06_failures.push(
+            "no mandatory requirement exists: a successor cannot be verified against an empty specification"
+                .into(),
+        );
+    }
+    if requirements_with_criteria < mandatory_reqs {
+        g06_failures.push(format!(
+            "{} mandatory requirements have no measurable acceptance criteria",
+            mandatory_reqs - requirements_with_criteria
+        ));
+    }
+    if requirements_with_tests < mandatory_reqs {
+        g06_failures.push(format!(
+            "{} mandatory requirements have no test",
+            mandatory_reqs - requirements_with_tests
+        ));
+    }
 
     // G07 — Integrity: identifiers, schemas, relationships and artifacts.
     let g07_passed = integrity.items.is_empty();
@@ -378,8 +458,15 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     g08_measured.insert("open_high_severity_blockers".into(), open_blockers);
     g08_measured.insert("mandatory_tests".into(), mandatory_tests);
     g08_measured.insert("mandatory_tests_passed".into(), mandatory_tests_passed);
+    g08_measured.insert("mandatory_requirements".into(), mandatory_reqs);
     let behavioural_gap = coverage.accounted_without_evidence;
     let mut g08_failures = Vec::new();
+    if mandatory_tests == 0 || mandatory_reqs == 0 {
+        g08_failures.push(
+            "no mandatory requirement is verified by an executed test; independent audit needs real results, not an empty set"
+                .into(),
+        );
+    }
     if open_blockers > 0 {
         g08_failures.push(format!(
             "{open_blockers} high-severity gaps are still open or blocked"
@@ -409,17 +496,6 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         measured: g01_measured,
         failures: g01_failures,
     });
-    let mut g02_failures = Vec::new();
-    if unaccounted > 0 {
-        g02_failures.push(format!(
-            "{unaccounted} inventory items are not accounted for"
-        ));
-    }
-    if entities_not_sufficient > 0 {
-        g02_failures.push(format!(
-            "{entities_not_sufficient} entities are not sufficiently investigated"
-        ));
-    }
     gates.push(GateResult {
         id: "G02",
         title: "Investigation",
@@ -439,14 +515,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         title: "Specification",
         passed: g04_passed,
         measured: g04_measured,
-        failures: if g04_passed {
-            vec![]
-        } else {
-            vec![format!(
-                "{} capabilities have no derived requirement",
-                capabilities - capabilities_with_requirements
-            )]
-        },
+        failures: g04_failures,
     });
     gates.push(GateResult {
         id: "G05",
@@ -462,19 +531,6 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             )]
         },
     });
-    let mut g06_failures = Vec::new();
-    if requirements_with_criteria < mandatory_reqs {
-        g06_failures.push(format!(
-            "{} mandatory requirements lack acceptance criteria",
-            mandatory_reqs - requirements_with_criteria
-        ));
-    }
-    if requirements_with_tests < mandatory_reqs {
-        g06_failures.push(format!(
-            "{} mandatory requirements lack a test",
-            mandatory_reqs - requirements_with_tests
-        ));
-    }
     gates.push(GateResult {
         id: "G06",
         title: "Verification readiness",
