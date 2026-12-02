@@ -9,12 +9,12 @@ runs:
       working-directory: ${{ github.workspace }}
       run: |
         set -euo pipefail
-        # The vendor job force-pushes this branch on every run, so a plain fetch
-        # always takes the newest dependency set matching this commit's manifest.
-        git fetch origin vendor-deps
-        git archive FETCH_HEAD vendor | tar -x
+        git fetch -q origin vendor-deps
+        tmp="$(mktemp -d)"
+        git show FETCH_HEAD:vendor-deps.tar > "$tmp/vendor-deps.tar"
+        tar --extract --file "$tmp/vendor-deps.tar" --directory .
         mkdir -p .cargo
-        cat > .cargo/config.toml <<'EOF'
+        cat > .cargo/config.toml <<'CONFIG'
         [source.crates-io]
         replace-with = "vendored-sources"
 
@@ -23,5 +23,5 @@ runs:
 
         [net]
         offline = true
-        EOF
+        CONFIG
         ls vendor | wc -l

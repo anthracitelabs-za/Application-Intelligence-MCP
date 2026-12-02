@@ -44,6 +44,24 @@ def blob(content):
     )["sha"]
 
 
+def archive_entries(prefixes):
+    """Turns the vendored tree into one git archive blob.
+
+    Uploading ~7000 individual blobs costs thousands of API round-trips and can
+    take ten minutes; a single tar passed through `git archive`-compatible
+    extraction is a handful of requests. The archive is extracted with
+    `git archive` in `checkout-vendor`, so both paths use the same format.
+    """
+    import subprocess
+
+    result = subprocess.run(
+        ["tar", "--create", "--format=gnu", *prefixes],
+        check=True,
+        capture_output=True,
+    )
+    return result.stdout
+
+
 def publish_tree(entries, base, message):
     tree = api("POST", "/git/trees", {"tree": entries})["sha"]
     commit = api(
@@ -74,31 +92,13 @@ def main():
     if status != "0":
         print("published diagnostics:", publish_diagnostics(base, "dependency fetch failed"))
         return 1
-    entries = []
-    for root, dirs, files in os.walk("vendor"):
-        dirs.sort()
-        for name in sorted(files):
-            full = os.path.join(root, name)
-            entries.append(
-                {
-                    "path": full.replace(os.sep, "/"),
-                    "mode": "100644",
-                    "type": "blob",
-                    "sha": blob(open(full, "rb").read()),
-                }
-            )
-    for extra in ("Cargo.lock", LOG):
-        path = extra if extra != LOG else "vendor-log.txt"
-        entries.append(
-            {
-                "path": path,
-                "mode": "100644",
-                "type": "blob",
-                "sha": blob(open(extra, "rb").read()),
-            }
-        )
+    entries = [
+        {"path": "vendor-deps.tar", "mode": "100644", "type": "blob", "sha": blob(archive_entries(["vendor", "Cargo.lock", LOG]))},
+        {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
+        {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open(LOG, "rb").read())},
+    ]
     commit = publish_tree(entries, base, "vendor: cargo dependencies for offline builds")
-    print(f"published {len(entries)} files as {commit}")
+    print(f"published dependency archive as {commit}")
     return 0
 
 
