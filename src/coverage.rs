@@ -1,0 +1,465 @@
+//! Coverage engine and the `gaps` tool (§12, Phase 06).
+//!
+//! Coverage is computed from the database on every call; nothing is cached, so
+//! the numbers cannot drift from the data. Two questions are answered
+//! separately, as the specification requires:
+//!
+//! * **Structural accounting** — is every known inventory item accounted for
+//!   (investigated, or explicitly excluded/inaccessible)?
+//! * **Behavioural sufficiency** — does every accounted item actually carry the
+//!   evidence, requirements, contracts and passing tests the gates demand?
+//!
+//! An item whose accounting status is `accounted` but which has no evidence (or
+//! whose entity is still `partial`) is a *structural pass, behavioural fail*, and
+//! it is reported as such rather than folding into one optimistic percentage.
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::error::{Error, Result};
+use crate::model::{Domain, RecordKind};
+use crate::project::Project;
+
+/// Per-inventory-source accounting.
+#[derive(Debug, Clone, Serialize)]
+pub struct SourceCoverage {
+    pub source: String,
+    pub total: usize,
+    pub accounted: usize,
+    pub excluded: usize,
+    pub inaccessible: usize,
+    pub unaccounted: usize,
+    pub coverage_pct: u32,
+}
+
+/// Aggregate inventory accounting plus the behavioural view.
+#[derive(Debug, Clone, Serialize)]
+pub struct InventoryCoverage {
+    pub total: usize,
+    pub by_source: Vec<SourceCoverage>,
+    /// Items marked accounted whose entity has no evidence at all.
+    pub accounted_without_evidence: usize,
+    /// Domain checks for the twenty mapping domains.
+    pub domains: Vec<DomainCoverage>,
+    pub coverage_pct: u32,
+    /// Coverage counting only the six legal sources of §12.1; `other` items are
+    /// reported but never inflate or deflate the headline number.
+    pub applicable_total: usize,
+    pub applicable_accounted: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DomainCoverage {
+    pub code: &'static str,
+    pub label: &'static str,
+    pub entities: usize,
+    pub sufficient: usize,
+}
+
+/// Categories of missing information the `gaps` tool can return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapFilter {
+    Open,
+    Unaccounted,
+    Blocked,
+    All,
+}
+
+impl GapFilter {
+    pub fn parse(raw: &str) -> Result<Self> {
+        Ok(match raw {
+            "open" => Self::Open,
+            "unaccounted" => Self::Unaccounted,
+            "blocked" => Self::Blocked,
+            "all" => Self::All,
+            other => {
+                return Err(Error::invalid(format!(
+                    "unknown gaps filter '{other}'; expected open, unaccounted, blocked or all"
+                )));
+            }
+        })
+    }
+}
+
+/// Computes inventory and domain coverage for the project.
+pub fn compute(project: &Project) -> Result<InventoryCoverage> {
+    let store = &project.store;
+    let mut by_source = Vec::new();
+    let mut total = 0usize;
+    let mut accounted_total = 0usize;
+    let mut applicable_total = 0usize;
+    let mut applicable_accounted = 0usize;
+    for source in crate::model::InventorySource::ALL {
+        let label = source.as_str();
+        let predicate = |status: &str| {
+            format!("json_extract(body, '$.source') = '{label}' AND status = '{status}'")
+        };
+        let source_total = store.count_where(
+            RecordKind::Inventory,
+            &format!("json_extract(body, '$.source') = '{label}'"),
+        )?;
+        let accounted = store.count_where(RecordKind::Inventory, &predicate("accounted"))?;
+        let excluded = store.count_where(RecordKind::Inventory, &predicate("excluded"))?;
+        let inaccessible = store.count_where(RecordKind::Inventory, &predicate("inaccessible"))?;
+        let unaccounted = store.count_where(RecordKind::Inventory, &predicate("unaccounted"))?
+            + store.count_where(RecordKind::Inventory, &predicate("in_progress"))?;
+        total += source_total;
+        accounted_total += accounted;
+        if source != crate::model::InventorySource::Other {
+            applicable_total += source_total;
+            applicable_accounted += accounted;
+        }
+        by_source.push(SourceCoverage {
+            source: label.to_string(),
+            total: source_total,
+            accounted,
+            excluded,
+            inaccessible,
+            unaccounted,
+            coverage_pct: percent(accounted, source_total),
+        });
+    }
+
+    // Behavioural view: accounted items whose entity carries no evidence.
+    let accounted_without_evidence: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records r
+             WHERE r.project = ?1 AND r.kind = 'inventory' AND r.status = 'accounted'
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+                   WHERE rel.source = r.id AND rel.type = 'supported_by'
+               )",
+        )?
+        .query_row(rusqlite::params![project.store.project], |row| row.get(0))?;
+
+    let mut domains = Vec::new();
+    for domain in Domain::ALL {
+        let code = domain.code();
+        let entities = store.count_where(RecordKind::Entity, &format!("domain = '{code}'"))?;
+        let sufficient = store.count_where(
+            RecordKind::Entity,
+            &format!("domain = '{code}' AND status = 'sufficient'"),
+        )?;
+        domains.push(DomainCoverage {
+            code,
+            label: domain.label(),
+            entities,
+            sufficient,
+        });
+    }
+
+    Ok(InventoryCoverage {
+        total,
+        by_source,
+        accounted_without_evidence,
+        domains,
+        coverage_pct: percent(accounted_total, total),
+        applicable_total,
+        applicable_accounted,
+    })
+}
+
+/// Percentage of `part` in `whole`; an empty universe is fully covered.
+pub fn percent(part: usize, whole: usize) -> u32 {
+    (part.saturating_mul(100).checked_div(whole).unwrap_or(100)) as u32
+}
+
+/// Executes the `gaps` tool.
+pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<Value> {
+    let limit = crate::search::clamp_limit(params.get("limit").and_then(Value::as_u64));
+    let store = &project.store;
+    let mut items: Vec<Value> = Vec::new();
+
+    // 1. Unaccounted inventory items: the deterministic coverage gap (§12.2).
+    if matches!(
+        filter,
+        GapFilter::Unaccounted | GapFilter::Open | GapFilter::All
+    ) {
+        let mut statement = store.conn.prepare(
+            "SELECT id, name, status, json_extract(body, '$.source'), json_extract(body, '$.location')
+             FROM records
+             WHERE project = ?1 AND kind = 'inventory' AND status IN ('unaccounted', 'in_progress')
+             ORDER BY id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "unaccounted_inventory",
+                    "id": row.get::<_, String>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "status": row.get::<_, String>(2)?,
+                    "source": row.get::<_, Option<String>>(3)?,
+                    "location": row.get::<_, Option<String>>(4)?,
+                    "resolution": "investigate the item, record it as an entity with evidence, then set its status to accounted (or excluded with an approved scope decision)",
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        items.extend(rows);
+    }
+
+    // 2. Accounted items with no supporting evidence: behavioural gap.
+    if matches!(filter, GapFilter::Open | GapFilter::All) {
+        let mut statement = store.conn.prepare(
+            "SELECT r.id, r.name FROM records r
+             WHERE r.project = ?1 AND r.kind = 'inventory' AND r.status = 'accounted'
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+                   WHERE rel.source = r.id AND rel.type = 'supported_by'
+               )
+             ORDER BY r.id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "accounted_without_evidence",
+                    "id": row.get::<_, String>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "resolution": "attach at least one evidence record with supported_by before the item counts as investigated",
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        items.extend(rows);
+    }
+
+    // 3. Entity records not yet sufficiently investigated.
+    if matches!(filter, GapFilter::Open | GapFilter::All) {
+        let mut statement = store.conn.prepare(
+            "SELECT id, name, status, domain FROM records
+             WHERE project = ?1 AND kind = 'entity' AND status IN ('uninvestigated', 'partial', 'blocked')
+             ORDER BY CASE status WHEN 'blocked' THEN 0 WHEN 'uninvestigated' THEN 1 ELSE 2 END, id
+             LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "entity_not_sufficient",
+                    "id": row.get::<_, String>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "status": row.get::<_, String>(2)?,
+                    "domain": row.get::<_, Option<String>>(3)?,
+                    "resolution": "record its inputs, outputs, behaviour, implementation, interfaces and errors, then mark it sufficient",
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        items.extend(rows);
+    }
+
+    // 4. Explicitly recorded gaps.
+    if matches!(filter, GapFilter::Open | GapFilter::All) {
+        let mut statement = store.conn.prepare(
+            "SELECT id, name, status, json_extract(body, '$.severity'), json_extract(body, '$.description')
+             FROM records WHERE project = ?1 AND kind = 'gap' AND status IN ('open', 'blocked')
+             ORDER BY id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "recorded_gap",
+                    "id": row.get::<_, String>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "status": row.get::<_, String>(2)?,
+                    "severity": row.get::<_, Option<String>>(3)?,
+                    "description": row.get::<_, Option<String>>(4)?,
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        items.extend(rows);
+    }
+
+    // 5. Mandatory requirements missing evidence, contracts or passing tests.
+    if matches!(
+        filter,
+        GapFilter::Open | GapFilter::All | GapFilter::Blocked
+    ) {
+        let mut statement = store.conn.prepare(
+            "SELECT r.id, r.name,
+                (SELECT COUNT(*) FROM relationships rel JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+                 WHERE rel.source = r.id AND rel.type = 'supported_by') AS evidence_count,
+                (SELECT COUNT(*) FROM relationships rel JOIN records c ON c.id = rel.target AND c.kind = 'contract'
+                 WHERE rel.source = r.id AND rel.type = 'derived_from') AS contract_count,
+                (SELECT COUNT(*) FROM relationships rel
+                 WHERE rel.source = r.id AND rel.type = 'verified_by') AS test_count
+             FROM records r
+             WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(body, '$.mandatory') = 1
+             ORDER BY r.id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                let evidence_count: i64 = row.get(2)?;
+                let test_count: i64 = row.get(4)?;
+                let mut missing = Vec::new();
+                if evidence_count == 0 {
+                    missing.push("evidence");
+                }
+                if test_count == 0 {
+                    missing.push("test");
+                }
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, missing))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (id, name, missing) in rows {
+            if missing.is_empty() {
+                continue;
+            }
+            items.push(json!({
+                "type": "requirement_incomplete",
+                "id": id,
+                "name": name,
+                "missing": missing,
+                "resolution": "attach supporting evidence (supported_by) and at least one acceptance test (verified_by) to each mandatory requirement",
+            }));
+        }
+    }
+
+    // 6. Blocked items, explicitly surfaced (FR-19).
+    if matches!(filter, GapFilter::Blocked | GapFilter::All) {
+        let mut statement = store.conn.prepare(
+            "SELECT id, kind, name, status FROM records
+             WHERE project = ?1 AND status = 'blocked' ORDER BY id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "blocked",
+                    "id": row.get::<_, String>(0)?,
+                    "kind": row.get::<_, String>(1)?,
+                    "name": row.get::<_, String>(2)?,
+                    "status": row.get::<_, String>(3)?,
+                    "resolution": "resolve the blocker or record why it cannot be resolved; blocked work never counts as covered",
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        items.extend(rows);
+    }
+
+    items.truncate(limit);
+    let coverage = compute(project)?;
+    Ok(json!({
+        "filter": match filter {
+            GapFilter::Open => "open",
+            GapFilter::Unaccounted => "unaccounted",
+            GapFilter::Blocked => "blocked",
+            GapFilter::All => "all",
+        },
+        "count": items.len(),
+        "limit": limit,
+        "gaps": items,
+        "inventory_coverage": coverage,
+        "hint": "gap items are produced deterministically from the database; there is no way to mark them resolved except by fixing the underlying records",
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Body, InventoryBody, InventorySource};
+
+    fn inventory(identity: &str, name: &str) -> Body {
+        Body::Inventory(InventoryBody {
+            source: InventorySource::Source,
+            identity: identity.into(),
+            display_name: name.into(),
+            location: None,
+            revision: None,
+            note: None,
+        })
+    }
+
+    #[test]
+    fn empty_project_reports_full_coverage() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::project::Workspace::open(dir.path().join("ws")).unwrap();
+        let project = crate::project::Project::create(
+            &workspace,
+            crate::project::ProjectInfo {
+                slug: "p".into(),
+                name: "P".into(),
+                reference_application: "P".into(),
+                platforms: vec![],
+                reference_build: None,
+                created_at: String::new(),
+                updated_at: String::new(),
+                authorization: None,
+            },
+        )
+        .unwrap();
+        let coverage = compute(&project).unwrap();
+        assert_eq!(coverage.total, 0);
+        assert_eq!(coverage.coverage_pct, 100);
+    }
+
+    #[test]
+    fn unaccounted_items_lower_coverage_and_appear_as_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::project::Workspace::open(dir.path().join("ws")).unwrap();
+        let mut project = crate::project::Project::create(
+            &workspace,
+            crate::project::ProjectInfo {
+                slug: "p".into(),
+                name: "P".into(),
+                reference_application: "P".into(),
+                platforms: vec![],
+                reference_build: None,
+                created_at: String::new(),
+                updated_at: String::new(),
+                authorization: None,
+            },
+        )
+        .unwrap();
+        project
+            .store
+            .ingest(inventory("a", "A"), "A", None, &[])
+            .unwrap();
+        project
+            .store
+            .ingest(inventory("b", "B"), "B", None, &[])
+            .unwrap();
+        let coverage = compute(&project).unwrap();
+        assert_eq!(coverage.total, 2);
+        assert_eq!(coverage.coverage_pct, 0);
+        let gaps = run(&mut project, GapFilter::Unaccounted, &json!({"limit": 10})).unwrap();
+        assert_eq!(gaps["count"], 2);
+    }
+
+    #[test]
+    fn excluded_and_inaccessible_are_reported_separately() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::project::Workspace::open(dir.path().join("ws")).unwrap();
+        let mut project = crate::project::Project::create(
+            &workspace,
+            crate::project::ProjectInfo {
+                slug: "p".into(),
+                name: "P".into(),
+                reference_application: "P".into(),
+                platforms: vec![],
+                reference_build: None,
+                created_at: String::new(),
+                updated_at: String::new(),
+                authorization: None,
+            },
+        )
+        .unwrap();
+        let (a, _) = project
+            .store
+            .ingest(inventory("a", "A"), "A", Some("excluded"), &[])
+            .unwrap();
+        let (b, _) = project
+            .store
+            .ingest(inventory("b", "B"), "B", Some("inaccessible"), &[])
+            .unwrap();
+        assert_eq!(a.status, "excluded");
+        assert_eq!(b.status, "inaccessible");
+        let coverage = compute(&project).unwrap();
+        let source = &coverage
+            .by_source
+            .iter()
+            .find(|s| s.source == "source")
+            .unwrap();
+        assert_eq!(source.excluded, 1);
+        assert_eq!(source.inaccessible, 1);
+        assert_eq!(source.coverage_pct, 0);
+    }
+}

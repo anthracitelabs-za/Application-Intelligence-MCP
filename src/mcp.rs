@@ -1,0 +1,508 @@
+//! MCP server: the seven tools of §10.1 over `stdio` (§10, P01-02..P01-07).
+//!
+//! Tool parameters are typed with JSON Schema so a client discovers them; each
+//! tool takes one flat request object and returns a structured JSON result.
+//! Failures are returned as MCP errors with a stable code and an actionable
+//! message, not as prose inside a success payload.
+
+use std::path::PathBuf;
+
+use rmcp::ErrorData as McpError;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig};
+use rmcp::{ServerHandler, tool, tool_handler, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::error::{Error, ErrorCode};
+use crate::project::{Project, Workspace};
+
+/// Transport-agnostic server. Holds only the workspace root; each call opens the
+/// project it needs, so an MCP session cannot leave stale state behind (AT-08).
+#[derive(Clone)]
+pub struct ApplicationIntelligence {
+    workspace_root: PathBuf,
+    tool_router: ToolRouter<Self>,
+    /// Serialises tool execution. SQLite serialises writes anyway, and an agent
+    /// expects request order to be the order of effects; dispatching them
+    /// concurrently would make a create-then-ingest sequence racy.
+    execution: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
+fn defaults() -> String {
+    "inspect".into()
+}
+
+// ---------------------------------------------------------------------------
+// Parameter schemas
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProjectParams {
+    /// One of: create, open, list, inspect, update.
+    pub action: String,
+    /// Project slug (lowercase letters, digits, hyphens).
+    #[serde(default)]
+    pub slug: Option<String>,
+    /// Human-readable investigation name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The reference application being investigated.
+    #[serde(default)]
+    pub reference_application: Option<String>,
+    #[serde(default)]
+    pub platforms: Option<Vec<String>>,
+    #[serde(default)]
+    pub reference_build: Option<String>,
+    /// Explicit statement of what the user authorized investigating.
+    #[serde(default)]
+    pub authorization: Option<String>,
+    /// Replace platforms/reference_build/authorization on `action=update`.
+    #[serde(default)]
+    pub updated_fields: Option<Value>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct IngestParams {
+    /// One of: entity, claim, evidence, inventory, gap, requirement, contract,
+    /// decision, task, test, result, relate, status, artifact,
+    /// import_rea_bundle, import_unwind_inventory, import_symbols,
+    /// import_artifact_inventory, record_documentation.
+    pub action: String,
+    pub slug: String,
+    /// Action payload. See the tool description for required fields per action.
+    #[serde(default)]
+    pub params: Option<Value>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchParams {
+    pub slug: String,
+    /// Free-text query, or a permanent identifier such as `CAP-000014`.
+    pub query: String,
+    /// Restrict to one record kind.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Maximum results (1-100, default 20).
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InspectParams {
+    /// One of: record, relationships, evidence, list, catalogue.
+    #[serde(default = "defaults")]
+    pub action: String,
+    pub slug: String,
+    /// Record identifier for record/relationships/evidence.
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    /// One of `MAP-01`..`MAP-20`.
+    #[serde(default)]
+    pub domain: Option<String>,
+    #[serde(default)]
+    pub offset: Option<u64>,
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GapsParams {
+    pub slug: String,
+    /// One of: open, unaccounted, blocked, all (default open).
+    #[serde(default)]
+    pub filter: Option<String>,
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ValidateParams {
+    pub slug: String,
+    /// all, gates, integrity or coverage (default all).
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// Verify an exported package at this path (workspace-relative) instead of
+    /// the database.
+    #[serde(default)]
+    pub package_dir: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExportParams {
+    pub slug: String,
+    /// Destination, workspace-relative; defaults to the project's build-package.
+    #[serde(default)]
+    pub package_dir: Option<String>,
+    /// Export even when gates fail, marking the package as incomplete.
+    #[serde(default)]
+    pub allow_incomplete: Option<bool>,
+}
+
+// ---------------------------------------------------------------------------
+// Tool implementations
+// ---------------------------------------------------------------------------
+
+#[tool_router]
+impl ApplicationIntelligence {
+    pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
+        Self {
+            workspace_root: workspace_root.into(),
+            tool_router: Self::tool_router(),
+            execution: std::sync::Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    fn workspace(&self) -> Result<Workspace, Error> {
+        Workspace::open(&self.workspace_root)
+    }
+
+    fn open(&self, slug: &str) -> Result<Project, Error> {
+        let workspace = self.workspace()?;
+        Project::open(&workspace, slug)
+    }
+
+    #[tool(
+        description = "Create, open, list, inspect or update an application investigation. Every other tool takes the returned `slug`. action=inspect reports record counts, import provenance and readiness so a new session can resume without conversation history."
+    )]
+    async fn project(
+        &self,
+        Parameters(params): Parameters<ProjectParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let workspace = self.workspace()?;
+            match params.action.as_str() {
+                "create" => {
+                    let slug = params.slug.ok_or_else(|| Error::invalid("'slug' is required for action=create"))?;
+                    let reference = params
+                        .reference_application
+                        .clone()
+                        .or(params.name.clone())
+                        .ok_or_else(|| Error::invalid("'reference_application' is required for action=create"))?;
+                    let info = crate::project::ProjectInfo {
+                        slug,
+                        name: params.name.unwrap_or_else(|| reference.clone()),
+                        reference_application: reference,
+                        platforms: params.platforms.unwrap_or_default(),
+                        reference_build: params.reference_build,
+                        created_at: String::new(),
+                        updated_at: String::new(),
+                        authorization: params.authorization,
+                    };
+                    let project = Project::create(&workspace, info)?;
+                    Ok(json!({
+                        "created": true,
+                        "project": project.info,
+                        "next": "use ingest to record discoveries; see project action=inspect for state",
+                    }))
+                }
+                "open" => {
+                    let slug = params.slug.ok_or_else(|| Error::invalid("'slug' is required for action=open"))?;
+                    let project = Project::open(&workspace, &slug)?;
+                    Ok(json!({
+                        "opened": true,
+                        "project": project.info,
+                        "records": project.store.revision()?,
+                    }))
+                }
+                "list" => {
+                    let projects = workspace.projects()?;
+                    Ok(json!({"count": projects.len(), "projects": projects}))
+                }
+                "inspect" => {
+                    let slug = params.slug.ok_or_else(|| Error::invalid("'slug' is required for action=inspect"))?;
+                    let project = Project::open(&workspace, &slug)?;
+                    let mut counts = serde_json::Map::new();
+                    for kind in crate::model::RecordKind::ALL {
+                        counts.insert(kind.as_str().to_string(), json!(project.store.counts(kind)?));
+                    }
+                    let validation = crate::validate::validate(&project)?;
+                    Ok(json!({
+                        "project": project.info,
+                        "counts": counts,
+                        "readiness": {
+                            "ready": validation.ready,
+                            "blocking_gates": validation.blocking_gates,
+                            "coverage_pct": validation.coverage_pct,
+                        },
+                        "imports": crate::ingest::last_import(&project)?,
+                        "schema_version": project.store.schema_version()?,
+                        "next": "call gaps to see what is missing, then continue investigating",
+                    }))
+                }
+                "update" => {
+                    let slug = params.slug.ok_or_else(|| Error::invalid("'slug' is required for action=update"))?;
+                    let mut project = Project::open(&workspace, &slug)?;
+                    if let Some(name) = params.name {
+                        project.info.name = name;
+                    }
+                    if let Some(reference) = params.reference_application {
+                        project.info.reference_application = reference;
+                    }
+                    if let Some(platforms) = params.platforms {
+                        project.info.platforms = platforms;
+                    }
+                    if let Some(build) = params.reference_build {
+                        project.info.reference_build = Some(build);
+                    }
+                    if let Some(authorization) = params.authorization {
+                        project.info.authorization = Some(authorization);
+                    }
+                    if let Some(fields) = params.updated_fields
+                        && let Some(object) = fields.as_object() {
+                            for (key, value) in object {
+                                if let Some(text) = value.as_str() {
+                                    project.store.set_meta(&format!("project.{key}"), text)?;
+                                }
+                            }
+                        }
+                    project.save_info()?;
+                    Ok(json!({"updated": true, "project": project.info}))
+                }
+                other => Err(Error::invalid(format!(
+                    "unknown project action '{other}'; expected create, open, list, inspect or update"
+                ))),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Record discoveries, evidence, specifications and test results. Actions: entity, claim, evidence, inventory, gap, requirement, contract, decision, task, test, result, relate, status, artifact, import_rea_bundle, import_unwind_inventory, import_symbols, import_artifact_inventory, record_documentation. Re-ingesting an identical item is a no-op that returns created=false. `params` carries the action payload; required keys are documented in docs/mcp-reference.md."
+    )]
+    async fn ingest(
+        &self,
+        Parameters(params): Parameters<IngestParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            // Validate the action before touching disk so an unknown action is
+            // reported as such even when the project is missing.
+            let action = crate::ingest::Action::parse(&params.action)?;
+            let workspace = self.workspace()?;
+            let mut project = Project::open(&workspace, &params.slug)?;
+            let payload = params.params.unwrap_or_else(|| json!({}));
+            crate::ingest::run(&mut project, &workspace, action, &payload)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Search application intelligence by full text or permanent identifier. Returns bounded results with identifiers so you can retrieve full records precisely."
+    )]
+    async fn search(
+        &self,
+        Parameters(params): Parameters<SearchParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let project = self.open(&params.slug)?;
+            crate::search::run(
+                &project,
+                &json!({"query": params.query, "kind": params.kind, "limit": params.limit}),
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Retrieve records, relationships, evidence, listings and the catalogue. action=record returns the full typed body and both relationship directions."
+    )]
+    async fn inspect(
+        &self,
+        Parameters(params): Parameters<InspectParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let project = self.open(&params.slug)?;
+            let action = crate::inspect::Action::parse(&params.action)?;
+            crate::inspect::run(
+                &project,
+                action,
+                &json!({
+                    "id": params.id,
+                    "kind": params.kind,
+                    "status": params.status,
+                    "domain": params.domain,
+                    "offset": params.offset,
+                    "limit": params.limit,
+                }),
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Retrieve missing or insufficient investigation information. Computed deterministically from the database: unaccounted inventory, accounted items without evidence, entities not investigated sufficiently, recorded gaps, incomplete requirements and blocked work. Exclusions and inaccessible items are reported separately."
+    )]
+    async fn gaps(
+        &self,
+        Parameters(params): Parameters<GapsParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let mut project = self.open(&params.slug)?;
+            let filter =
+                crate::coverage::GapFilter::parse(params.filter.as_deref().unwrap_or("open"))?;
+            crate::coverage::run(&mut project, filter, &json!({"limit": params.limit}))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Check integrity, coverage and reconstruction readiness against gates G01-G08. Recomputed from the database on every call; there is no way to force a pass. Pass package_dir to verify an exported Build Package's checksums instead."
+    )]
+    async fn validate(
+        &self,
+        Parameters(params): Parameters<ValidateParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let workspace = self.workspace()?;
+            if let Some(package_dir) = params.package_dir {
+                let path = workspace.confine(package_dir)?;
+                return crate::export::verify_package(&path);
+            }
+            let project = Project::open(&workspace, &params.slug)?;
+            crate::validate::run(&project, &json!({"scope": params.scope}))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Generate a validated, portable Build Package (AGENTS.md, manifest.json, MASTER.md, knowledge.jsonl, requirements.jsonl, architecture.md, tasks.jsonl, contracts/, tests/, fixtures/, evidence/, coverage.json, checksums.json). Refuses while gates fail unless allow_incomplete=true."
+    )]
+    async fn export(
+        &self,
+        Parameters(params): Parameters<ExportParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.execute(|| {
+            let workspace = self.workspace()?;
+            let project = Project::open(&workspace, &params.slug)?;
+            if let Some(directory) = params.package_dir {
+                // Take only the directory relative to the project so the
+                // workspace check still applies.
+                let path = workspace.confine(directory)?;
+                let report = crate::export::export(
+                    &project,
+                    &workspace,
+                    &json!({
+                        "package_dir": path.display().to_string(),
+                        "allow_incomplete": params.allow_incomplete,
+                    }),
+                )?;
+                return Ok(serde_json::to_value(report)?);
+            }
+            let report = crate::export::export(
+                &project,
+                &workspace,
+                &json!({"allow_incomplete": params.allow_incomplete}),
+            )?;
+            Ok(json!({
+                "package_dir": report.package_dir,
+                "files": report.files,
+                "total_bytes": report.total_bytes,
+                "ready": report.ready,
+                "coverage_pct": report.coverage_pct,
+            }))
+        })
+        .await
+    }
+}
+
+impl ApplicationIntelligence {
+    /// Runs a handler body and converts typed failures into MCP errors that name
+    /// the code and, where available, the offending field.
+    async fn execute<F>(&self, body: F) -> Result<CallToolResult, McpError>
+    where
+        F: FnOnce() -> Result<Value, Error>,
+    {
+        let _serialised = self.execution.lock().await;
+        match body() {
+            Ok(value) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into()),
+            )])
+            .with_structured(value)),
+            Err(error) => Err(to_mcp_error(error)),
+        }
+    }
+}
+
+/// Maps internal error codes onto MCP error codes.
+pub fn to_mcp_error(error: Error) -> McpError {
+    let mut data = serde_json::Map::new();
+    data.insert("code".into(), json!(error.code.as_str()));
+    data.insert("message".into(), json!(error.message));
+    if let Some(detail) = error.detail {
+        data.insert("detail".into(), detail);
+    }
+    let mcp_code = match error.code {
+        ErrorCode::InvalidInput | ErrorCode::NotFound | ErrorCode::Conflict => {
+            rmcp::model::ErrorCode::INVALID_PARAMS
+        }
+        ErrorCode::Unauthorized | ErrorCode::WorkspaceViolation => {
+            rmcp::model::ErrorCode::INVALID_REQUEST
+        }
+        ErrorCode::Integrity | ErrorCode::Internal => rmcp::model::ErrorCode::INTERNAL_ERROR,
+    };
+    McpError::new(
+        mcp_code,
+        data["message"].as_str().unwrap_or("error").to_string(),
+        Some(Value::Object(data)),
+    )
+}
+
+#[tool_handler]
+impl ServerHandler for ApplicationIntelligence {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+            "Application Intelligence MCP. Local-first investigation of a reference application: \
+                 project → ingest → search/inspect → gaps → validate → export. \
+                 Coverage and readiness are computed from the database; they cannot be asserted.",
+        )
+    }
+}
+
+/// Structured result helper: keeps the JSON payload both as text (for clients
+/// that only read text content) and as `structuredContent` (for typed clients).
+trait WithStructured {
+    fn with_structured(self, value: Value) -> Self;
+}
+
+impl WithStructured for CallToolResult {
+    fn with_structured(mut self, value: Value) -> Self {
+        self.structured_content = Some(value);
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_router_exposes_exactly_seven_tools() {
+        let server = ApplicationIntelligence::new("/tmp/workspace");
+        let names: Vec<String> = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "export", "gaps", "ingest", "inspect", "project", "search", "validate"
+            ]
+        );
+    }
+
+    #[test]
+    fn error_codes_map_to_mcp_codes() {
+        let error = to_mcp_error(Error::not_found("missing"));
+        assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        let data = error.data.unwrap();
+        assert_eq!(data["code"], "not_found");
+    }
+}

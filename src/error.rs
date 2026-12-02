@@ -1,0 +1,104 @@
+//! Typed errors shared by the storage, validation and MCP layers.
+
+use serde::Serialize;
+
+/// Machine-readable failure categories. The `code` is part of the MCP error
+/// contract, so agents can branch on it without parsing prose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidInput,
+    NotFound,
+    Conflict,
+    Unauthorized,
+    WorkspaceViolation,
+    Integrity,
+    Internal,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidInput => "invalid_input",
+            Self::NotFound => "not_found",
+            Self::Conflict => "conflict",
+            Self::Unauthorized => "unauthorized",
+            Self::WorkspaceViolation => "workspace_violation",
+            Self::Integrity => "integrity",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+/// One actionable, typed failure.
+#[derive(Debug, thiserror::Error)]
+#[error("{code:?}: {message}")]
+pub struct Error {
+    pub code: ErrorCode,
+    pub message: String,
+    /// Optional structured detail: offending field, identifier, or hint.
+    pub detail: Option<serde_json::Value>,
+}
+
+impl Error {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            detail: None,
+        }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<serde_json::Value>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidInput, message)
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, message)
+    }
+
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Conflict, message)
+    }
+
+    pub fn integrity(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Integrity, message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Internal, message)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(value: rusqlite::Error) -> Self {
+        let text = value.to_string();
+        // Map the constraint failures the tool layer must report precisely.
+        if text.contains("UNIQUE constraint failed") {
+            return Self::conflict(format!("record already exists: {text}"));
+        }
+        if text.contains("FOREIGN KEY constraint failed") {
+            return Self::invalid(format!("referenced record does not exist: {text}"));
+        }
+        Self::internal(format!("sqlite: {text}"))
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(value: serde_json::Error) -> Self {
+        Self::invalid(format!("invalid JSON: {value}"))
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(value: std::io::Error) -> Self {
+        Self::internal(format!("io: {value}"))
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

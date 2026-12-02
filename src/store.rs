@@ -1,0 +1,1235 @@
+//! SQLite persistence (§9): schema, migrations, identifiers, deduplication,
+//! relationships and full-text search.
+//!
+//! One database per investigation. WAL mode, foreign keys, and every mutation in
+//! a transaction so an interrupted ingest leaves no partial state (AT-07).
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::error::{Error, Result};
+use crate::ids::{identity_key, normalize_identity, sha256_file};
+use crate::model::{
+    Body, Domain, EvidenceBody, Record, RecordKind, RecordSummary, RelationType, Relationship,
+};
+
+/// Schema migrations, applied in order and recorded in `schema_migrations`.
+const MIGRATIONS: &[(&str, &str)] = &[
+    (
+        "0001_initial",
+        r#"
+        CREATE TABLE records (
+            rowid_pk     INTEGER PRIMARY KEY,
+            id           TEXT NOT NULL UNIQUE,
+            project      TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            identity     TEXT NOT NULL,
+            normalized   TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            status       TEXT NOT NULL,
+            domain       TEXT,
+            body         TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            updated_at   TEXT NOT NULL,
+            UNIQUE (project, kind, identity)
+        );
+        CREATE INDEX records_project_kind ON records(project, kind);
+        CREATE INDEX records_project_status ON records(project, status);
+        CREATE INDEX records_normalized ON records(project, kind, normalized);
+
+        CREATE TABLE relationships (
+            project      TEXT NOT NULL,
+            source       TEXT NOT NULL,
+            type         TEXT NOT NULL,
+            target       TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            PRIMARY KEY (project, source, type, target),
+            FOREIGN KEY (source) REFERENCES records(id) ON DELETE CASCADE,
+            FOREIGN KEY (target) REFERENCES records(id) ON DELETE CASCADE
+        );
+        CREATE INDEX relationships_target ON relationships(project, target);
+        CREATE INDEX relationships_type ON relationships(project, type);
+
+        -- Typed projection of evidence records. Derived from records.body,
+        -- never written independently.
+        CREATE TABLE evidence (
+            id              TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
+            project         TEXT NOT NULL,
+            evidence_id     TEXT,
+            source          TEXT NOT NULL,
+            source_locator  TEXT NOT NULL,
+            artifact_hash   TEXT,
+            reference_version TEXT,
+            collection_method TEXT NOT NULL,
+            tool            TEXT,
+            tool_version    TEXT,
+            observation     TEXT NOT NULL,
+            limitations     TEXT NOT NULL,
+            confidence      TEXT NOT NULL,
+            upstream_format TEXT
+        );
+        CREATE INDEX evidence_project ON evidence(project);
+        CREATE INDEX evidence_hash ON evidence(project, artifact_hash);
+
+        CREATE TABLE artifacts (
+            project      TEXT NOT NULL,
+            sha256       TEXT NOT NULL,
+            byte_size    INTEGER NOT NULL,
+            original_name TEXT,
+            stored_path  TEXT NOT NULL,
+            media_type   TEXT,
+            created_at   TEXT NOT NULL,
+            PRIMARY KEY (project, sha256)
+        );
+
+        CREATE TABLE project_meta (
+            project      TEXT NOT NULL,
+            key          TEXT NOT NULL,
+            value        TEXT NOT NULL,
+            updated_at   TEXT NOT NULL,
+            PRIMARY KEY (project, key)
+        );
+
+        CREATE VIRTUAL TABLE records_fts USING fts5(
+            id UNINDEXED,
+            project UNINDEXED,
+            name,
+            body,
+            tokenize = 'unicode61'
+        );
+        "#,
+    ),
+    (
+        "0002_inventory_index",
+        r#"
+        CREATE INDEX records_inventory_source ON records(project, kind, json_extract(body, '$.source'));
+        "#,
+    ),
+];
+
+/// A project's on-disk layout (§9).
+#[derive(Debug, Clone)]
+pub struct ProjectPaths {
+    pub root: PathBuf,
+}
+
+impl ProjectPaths {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+    pub fn project_json(&self) -> PathBuf {
+        self.root.join("project.json")
+    }
+    pub fn database(&self) -> PathBuf {
+        self.root.join("intelligence.sqlite")
+    }
+    pub fn artifacts(&self) -> PathBuf {
+        self.root.join("artifacts")
+    }
+    pub fn upstream(&self) -> PathBuf {
+        self.root.join("upstream")
+    }
+    pub fn build_package(&self) -> PathBuf {
+        self.root.join("build-package")
+    }
+    pub fn backups(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+}
+
+/// An open investigation database.
+pub struct Store {
+    pub conn: Connection,
+    pub project: String,
+    pub paths: ProjectPaths,
+}
+
+impl Store {
+    /// Opens (creating if needed) the database at `path`, applying migrations.
+    pub fn open(project: &str, paths: ProjectPaths) -> Result<Self> {
+        if let Some(parent) = paths.database().parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(paths.database())?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
+        let mut store = Self {
+            conn,
+            project: project.to_string(),
+            paths,
+        };
+        store.migrate()?;
+        for dir in [
+            store.paths.artifacts(),
+            store.paths.upstream(),
+            store.paths.backups(),
+        ] {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok(store)
+    }
+
+    /// Opens an in-memory database for tests.
+    #[cfg(test)]
+    pub fn open_in_memory(project: &str) -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let dir = tempfile::tempdir()?;
+        let paths = ProjectPaths::new(dir.path().to_path_buf());
+        // Keep the temp directory alive for the lifetime of the process.
+        std::mem::forget(dir);
+        let mut store = Self {
+            conn,
+            project: project.to_string(),
+            paths,
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+                 version TEXT PRIMARY KEY,
+                 applied_at TEXT NOT NULL
+             );",
+        )?;
+        for (version, sql) in MIGRATIONS {
+            let applied: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT version FROM schema_migrations WHERE version = ?1",
+                    params![version],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if applied.is_some() {
+                continue;
+            }
+            let transaction = self.conn.transaction()?;
+            transaction.execute_batch(sql)?;
+            transaction.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?1, ?2)",
+                params![version, now()],
+            )?;
+            transaction.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<String> {
+        let version: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(version.unwrap_or_default())
+    }
+
+    // -----------------------------------------------------------------------
+    // Records
+    // -----------------------------------------------------------------------
+
+    /// Inserts a record or returns the existing record with the same identity.
+    ///
+    /// Idempotent by design (AT-01, AT-02): the identity is derived from the
+    /// record's own content, never from a counter, so re-ingesting the same
+    /// discovery cannot create a second authoritative record.
+    pub fn ingest(
+        &mut self,
+        body: Body,
+        name: &str,
+        status: Option<&str>,
+        identity_extra: &[&str],
+    ) -> Result<(Record, bool)> {
+        let mut body = body;
+        if let Body::Inventory(inventory) = &mut body {
+            if inventory.display_name.trim().is_empty() {
+                inventory.display_name = name.to_string();
+            }
+        }
+        body.validate()?;
+        let kind = body.kind();
+        if let Some(status) = status
+            && !crate::model::status_allowed(kind, status)
+        {
+            return Err(Error::invalid(format!(
+                "status '{status}' is not valid for {} records",
+                kind
+            )));
+        }
+        let identity = record_identity(&body, name, identity_extra);
+        let normalized = normalize_identity(&format!("{name} {}", identity));
+        let status = status.unwrap_or_else(|| crate::model::default_status(kind));
+
+        let transaction = self.conn.transaction()?;
+        let existing_id: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",
+                params![self.project, kind.as_str(), identity],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing_id {
+            transaction.commit()?;
+            let record = self.get(&id)?;
+            return Ok((record, false));
+        }
+
+        let entity_type = match &body {
+            Body::Entity(entity) => Some(entity.entity_type.as_str()),
+            _ => None,
+        };
+        let domain = body.domain();
+        let id = Self::next_id(&self.project, &transaction, kind, entity_type)?;
+        let body_json = serde_json::to_string(&strip_kind(&body))?;
+        transaction.execute(
+            "INSERT INTO records (id, project, kind, identity, normalized, name, status, domain, body, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            params![
+                id,
+                self.project,
+                kind.as_str(),
+                identity,
+                normalized,
+                name,
+                status,
+                domain.map(Domain::code),
+                body_json,
+                now()
+            ],
+        )?;
+        project_body(&transaction, &id, &self.project, &body)?;
+        index_fts(&transaction, &id, &self.project, name, &body_json)?;
+        transaction.commit()?;
+        let record = self.get(&id)?;
+        Ok((record, true))
+    }
+
+    fn next_id(
+        project: &str,
+        transaction: &rusqlite::Transaction<'_>,
+        kind: RecordKind,
+        entity_type: Option<&str>,
+    ) -> Result<String> {
+        let prefix = kind.prefix(entity_type);
+        // The counter is a per-project sequence in project_meta, allocated inside
+        // the same transaction as the insert so concurrent writers cannot collide.
+        let key = format!("seq.{}", kind.as_str());
+        let current: Option<String> = transaction
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = ?2",
+                params![project, key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // Start above the highest existing numeric id for this prefix so a
+        // restored or imported database never reuses an identifier.
+        let max_existing: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM records WHERE project = ?1 AND id LIKE ?2 ORDER BY id DESC LIMIT 1",
+                params![project, format!("{prefix}-%")],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let from_max = max_existing
+            .as_deref()
+            .and_then(|id| id.rsplit('-').next())
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0);
+        let from_counter = current.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let next = from_max.max(from_counter) + 1;
+        transaction.execute(
+            "INSERT INTO project_meta(project, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![project, key, next.to_string(), now()],
+        )?;
+        Ok(format!("{prefix}-{next:06}"))
+    }
+
+    pub fn get(&self, id: &str) -> Result<Record> {
+        self.conn
+            .query_row(
+                "SELECT id, project, kind, name, status, domain, body, created_at, updated_at
+                 FROM records WHERE id = ?1 AND project = ?2",
+                params![id, self.project],
+                row_to_record,
+            )
+            .optional()?
+            .ok_or_else(|| Error::not_found(format!("record {id} does not exist in this project")))
+    }
+
+    /// The deduplication identity `ingest` will derive for this body.
+    pub fn preview_identity(body: &Body, name: &str) -> String {
+        record_identity(body, name, &[])
+    }
+
+    pub fn find_by_kind_identity(
+        &self,
+        kind: RecordKind,
+        identity: &str,
+    ) -> Result<Option<Record>> {
+        self.conn
+            .query_row(
+                "SELECT id, project, kind, name, status, domain, body, created_at, updated_at
+                 FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",
+                params![self.project, kind.as_str(), identity],
+                row_to_record,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Records whose normalized identity matches, used for cross-source
+    /// duplicate detection of inventory items (§12.1).
+    pub fn find_normalized(&self, kind: RecordKind, name: &str) -> Result<Vec<Record>> {
+        let needle = normalize_identity(name);
+        let mut statement = self.conn.prepare(
+            "SELECT id, project, kind, name, status, domain, body, created_at, updated_at
+             FROM records WHERE project = ?1 AND kind = ?2 AND normalized = ?3",
+        )?;
+        let rows = statement
+            .query_map(params![self.project, kind.as_str(), needle], row_to_record)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn set_status(&mut self, id: &str, status: &str) -> Result<Record> {
+        let record = self.get(id)?;
+        if !crate::model::status_allowed(record.kind, status) {
+            return Err(Error::invalid(format!(
+                "status '{status}' is not valid for {} records",
+                record.kind
+            )));
+        }
+        self.conn.execute(
+            "UPDATE records SET status = ?1, updated_at = ?2 WHERE id = ?3 AND project = ?4",
+            params![status, now(), id, self.project],
+        )?;
+        self.get(id)
+    }
+
+    pub fn list(
+        &self,
+        kind: Option<RecordKind>,
+        status: Option<&str>,
+        domain: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<RecordSummary>, usize)> {
+        let mut where_sql = String::from("WHERE project = ?1");
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(self.project.clone())];
+        if let Some(kind) = kind {
+            where_sql.push_str(" AND kind = ?");
+            values.push(Box::new(kind.as_str().to_string()));
+        }
+        if let Some(status) = status {
+            where_sql.push_str(" AND status = ?");
+            values.push(Box::new(status.to_string()));
+        }
+        if let Some(domain) = domain {
+            where_sql.push_str(" AND domain = ?");
+            values.push(Box::new(domain.to_string()));
+        }
+        let params_ref: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v.as_ref()).collect();
+        let total: usize = self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM records {where_sql}"),
+            params_ref.as_slice(),
+            |row| row.get(0),
+        )?;
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT id, kind, name, status, domain FROM records {where_sql} ORDER BY id LIMIT ? OFFSET ?"
+        ))?;
+        let limit_i64 = limit as i64;
+        let offset_i64 = offset as i64;
+        let mut bound = params_ref;
+        bound.push(&limit_i64);
+        bound.push(&offset_i64);
+        let rows = statement
+            .query_map(bound.as_slice(), |row| {
+                Ok(RecordSummary {
+                    id: row.get(0)?,
+                    kind: RecordKind::parse(&row.get::<_, String>(1)?).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            1,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::other(e.message)),
+                        )
+                    })?,
+                    name: row.get(2)?,
+                    status: row.get(3)?,
+                    domain: row
+                        .get::<_, Option<String>>(4)?
+                        .and_then(|code| serde_json::from_value(serde_json::json!(code)).ok()),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((rows, total))
+    }
+
+    /// Counts grouped by kind and status, for readiness reporting.
+    pub fn counts(&self, kind: RecordKind) -> Result<Vec<(String, usize)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT status, COUNT(*) FROM records WHERE project = ?1 AND kind = ?2 GROUP BY status ORDER BY status",
+        )?;
+        let rows = statement
+            .query_map(params![self.project, kind.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as usize))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn count_where(&self, kind: RecordKind, predicate: &str) -> Result<usize> {
+        let sql = format!(
+            "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = ?2 AND ({predicate})"
+        );
+        let count: i64 =
+            self.conn
+                .query_row(&sql, params![self.project, kind.as_str()], |row| row.get(0))?;
+        Ok(count as usize)
+    }
+
+    // -----------------------------------------------------------------------
+    // Relationships
+    // -----------------------------------------------------------------------
+
+    /// Adds a relationship. Both endpoints must exist; the pair is idempotent.
+    pub fn relate(
+        &mut self,
+        source: &str,
+        relation_type: RelationType,
+        target: &str,
+    ) -> Result<bool> {
+        for id in [source, target] {
+            let exists: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM records WHERE id = ?1 AND project = ?2",
+                    params![id, self.project],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if exists.is_none() {
+                return Err(Error::invalid(format!(
+                    "cannot create relationship: {id} is not a record in this project"
+                )));
+            }
+        }
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![self.project, source, relation_type.as_str(), target, now()],
+        )?;
+        Ok(inserted > 0)
+    }
+
+    pub fn relationships_of(&self, id: &str) -> Result<(Vec<Relationship>, Vec<Relationship>)> {
+        let outgoing = self.query_relationships(
+            "SELECT r.source, r.type, r.target, t.name, t.kind FROM relationships r
+             JOIN records t ON t.id = r.target
+             WHERE r.project = ?1 AND r.source = ?2 ORDER BY r.type, r.target",
+            id,
+        )?;
+        let incoming = self.query_relationships(
+            "SELECT r.target, r.type, r.source, s.name, s.kind FROM relationships r
+             JOIN records s ON s.id = r.source
+             WHERE r.project = ?1 AND r.target = ?2 ORDER BY r.type, r.source",
+            id,
+        )?;
+        Ok((outgoing, incoming))
+    }
+
+    fn query_relationships(&self, sql: &str, id: &str) -> Result<Vec<Relationship>> {
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement
+            .query_map(params![self.project, id], |row| {
+                let relation_type_raw: String = row.get(1)?;
+                let kind_raw: String = row.get(4)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    relation_type_raw,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    kind_raw,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(
+                |(source, relation_type_raw, target, target_name, kind_raw)| {
+                    Ok(Relationship {
+                        source,
+                        relation_type: RelationType::parse(&relation_type_raw)?,
+                        target,
+                        target_name: Some(target_name),
+                        target_kind: Some(RecordKind::parse(&kind_raw)?),
+                    })
+                },
+            )
+            .collect()
+    }
+
+    // -----------------------------------------------------------------------
+    // Search
+    // -----------------------------------------------------------------------
+
+    /// Full-text search over record names and bodies, plus an identifier prefix
+    /// match so `CAP-000014` finds the record directly. Snippets are bounded.
+    pub fn search(
+        &self,
+        query: &str,
+        kind: Option<RecordKind>,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Err(Error::invalid("search query must not be empty"));
+        }
+        let mut hits = Vec::new();
+        if let Ok(record) = self.get(trimmed)
+            && kind.is_none_or(|k| k == record.kind)
+        {
+            hits.push(SearchHit {
+                id: record.id.clone(),
+                kind: record.kind,
+                name: record.name.clone(),
+                status: record.status.clone(),
+                snippet: String::new(),
+                matched: MatchKind::Identifier,
+            });
+        }
+        let fts_query = fts_query(trimmed);
+        if fts_query.is_empty() {
+            return Ok(hits);
+        }
+        let mut sql = String::from(
+            "SELECT r.id, r.kind, r.name, r.status, snippet(records_fts, 3, '[', ']', '…', 24)
+             FROM records_fts f JOIN records r ON r.id = f.id
+             WHERE records_fts MATCH ?1 AND f.project = ?2",
+        );
+        let limit_i64 = limit as i64;
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> =
+            vec![Box::new(fts_query), Box::new(self.project.clone())];
+        if let Some(kind) = kind {
+            sql.push_str(" AND r.kind = ?3");
+            values.push(Box::new(kind.as_str().to_string()));
+        }
+        sql.push_str(&format!(" ORDER BY rank LIMIT {limit_i64}"));
+        let params_ref: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v.as_ref()).collect();
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement
+            .query_map(params_ref.as_slice(), |row| {
+                let kind_raw: String = row.get(1)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    kind_raw,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (id, kind_raw, name, status, snippet) in rows {
+            if hits.iter().any(|hit| hit.id == id) {
+                continue;
+            }
+            hits.push(SearchHit {
+                id,
+                kind: RecordKind::parse(&kind_raw)?,
+                name,
+                status,
+                snippet,
+                matched: MatchKind::FullText,
+            });
+        }
+        Ok(hits)
+    }
+
+    // -----------------------------------------------------------------------
+    // Artifacts
+    // -----------------------------------------------------------------------
+
+    /// Copies `source` into the content-addressed artifact store and records it.
+    pub fn add_artifact(&mut self, source: &Path, original_name: Option<&str>) -> Result<Artifact> {
+        let (sha256, byte_size) = sha256_file(source)?;
+        let relative = format!("{}/{}", &sha256[..2], &sha256[2..4]);
+        let directory = self.paths.artifacts().join(&relative);
+        std::fs::create_dir_all(&directory)?;
+        let stored = directory.join(&sha256);
+        let existing: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT stored_path FROM artifacts WHERE project = ?1 AND sha256 = ?2",
+                params![self.project, sha256],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let stored_path = if existing.is_some() && stored.exists() {
+            stored
+        } else {
+            if stored.exists() {
+                // Never trust a pre-existing file with the same name blindly.
+                let (existing_hash, _) = sha256_file(&stored)?;
+                if existing_hash != sha256 {
+                    return Err(Error::integrity(format!(
+                        "artifact store collision at {}; refusing to overwrite",
+                        stored.display()
+                    )));
+                }
+            } else {
+                std::fs::copy(source, &stored)?;
+            }
+            stored
+        };
+        self.conn.execute(
+            "INSERT INTO artifacts(project, sha256, byte_size, original_name, stored_path, media_type, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(project, sha256) DO UPDATE SET original_name = COALESCE(excluded.original_name, artifacts.original_name)",
+            params![
+                self.project,
+                sha256,
+                byte_size as i64,
+                original_name,
+                stored_path.display().to_string(),
+                media_type_for(source),
+                now()
+            ],
+        )?;
+        Ok(Artifact {
+            sha256,
+            byte_size,
+            stored_path,
+            original_name: original_name.map(str::to_string),
+        })
+    }
+
+    pub fn artifacts(&self) -> Result<Vec<Artifact>> {
+        let mut statement = self.conn.prepare(
+            "SELECT sha256, byte_size, stored_path, original_name FROM artifacts WHERE project = ?1 ORDER BY created_at",
+        )?;
+        let rows = statement
+            .query_map(params![self.project], |row| {
+                Ok(Artifact {
+                    sha256: row.get(0)?,
+                    byte_size: row.get::<_, i64>(1)? as u64,
+                    stored_path: PathBuf::from(row.get::<_, String>(2)?),
+                    original_name: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    // -----------------------------------------------------------------------
+    // Project metadata
+    // -----------------------------------------------------------------------
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = ?2",
+                params![self.project, key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO project_meta(project, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![self.project, key, value, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn revision(&self) -> Result<i64> {
+        let revision: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM records WHERE project = ?1",
+            params![self.project],
+            |row| row.get(0),
+        )?;
+        Ok(revision)
+    }
+}
+
+/// Result of `search`, kept compact for bounded responses.
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchHit {
+    pub id: String,
+    pub kind: RecordKind,
+    pub name: String,
+    pub status: String,
+    pub snippet: String,
+    pub matched: MatchKind,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchKind {
+    Identifier,
+    FullText,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Artifact {
+    pub sha256: String,
+    pub byte_size: u64,
+    pub stored_path: PathBuf,
+    pub original_name: Option<String>,
+}
+
+use serde::Serialize;
+
+impl Artifact {
+    pub fn public(&self) -> serde_json::Value {
+        serde_json::json!({
+            "sha256": self.sha256,
+            "byte_size": self.byte_size,
+            "file": self.stored_path.file_name().map(|n| n.to_string_lossy().to_string()),
+            "original_name": self.original_name,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// RFC 3339 UTC timestamp, second precision.
+pub fn now_public() -> String {
+    now()
+}
+
+fn now() -> String {
+    // RFC 3339 UTC, second precision; deterministic ordering without extra deps.
+    let duration = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = duration.as_secs();
+    let days = secs / 86_400;
+    let time = secs % 86_400;
+    let (year, month, day) = civil_from_days(days as i64);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time / 3600,
+        (time % 3600) / 60,
+        time % 60
+    )
+}
+
+/// Howard Hinnant's days-to-civil conversion.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Derives the deduplication identity from the body's own content.
+fn record_identity(body: &Body, name: &str, extra: &[&str]) -> String {
+    let mut parts: Vec<String> = vec![body.kind().as_str().to_string(), name.to_string()];
+    match body {
+        Body::Entity(entity) => {
+            parts.push(entity.entity_type.clone());
+            if let Some(scope) = &entity.scope {
+                parts.push(scope.platform.clone().unwrap_or_default());
+                parts.push(scope.reference_build.clone().unwrap_or_default());
+            }
+        }
+        Body::Evidence(evidence) => {
+            // Upstream evidence keeps its exact evidence identity so re-import is
+            // a no-op; hand-recorded evidence is keyed by locator + observation.
+            if let Some(id) = &evidence.evidence_id {
+                parts.push(id.clone());
+            } else {
+                parts.push(evidence.source.as_str().to_string());
+                parts.push(evidence.source_locator.clone());
+                parts.push(evidence.observation.clone());
+            }
+        }
+        Body::Inventory(inventory) => {
+            parts.push(inventory.source.as_str().to_string());
+            parts.push(inventory.identity.clone());
+        }
+        Body::Claim(claim) => parts.push(claim.statement.clone()),
+        Body::Gap(gap) => parts.push(gap.description.clone()),
+        Body::Requirement(requirement) => parts.push(requirement.statement.clone()),
+        Body::Contract(contract) => {
+            parts.push(contract.contract_type.as_str().to_string());
+            parts.push(crate::ids::sha256_hex(contract.content.as_bytes()));
+        }
+        Body::Decision(decision) => parts.push(decision.title.clone()),
+        Body::Task(task) => parts.push(task.title.clone()),
+        Body::Test(test) => parts.push(test.procedure.clone()),
+        Body::Result(result) => {
+            parts.push(result.test.clone());
+            parts.push(result.executed_at.clone().unwrap_or_default());
+        }
+    }
+    parts.extend(extra.iter().map(|s| (*s).to_string()));
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    identity_key(&refs)
+}
+
+/// Writes the derived `evidence` projection for evidence bodies.
+fn project_body(
+    transaction: &rusqlite::Transaction<'_>,
+    id: &str,
+    project: &str,
+    body: &Body,
+) -> Result<()> {
+    if let Some(evidence) = body.as_evidence() {
+        insert_evidence_projection(transaction, id, project, evidence)?;
+    }
+    if let Body::Result(result) = body {
+        // A result must reference an existing test in the same project.
+        let kind: Option<String> = transaction
+            .query_row(
+                "SELECT kind FROM records WHERE id = ?1 AND project = ?2",
+                params![result.test, project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match kind.as_deref() {
+            Some("test") => {}
+            Some(other) => {
+                return Err(Error::invalid(format!(
+                    "result.test must reference a test record; {} is a {other}",
+                    result.test
+                )));
+            }
+            None => {
+                return Err(Error::invalid(format!(
+                    "result.test references {} which does not exist in this project",
+                    result.test
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn insert_evidence_projection(
+    transaction: &rusqlite::Transaction<'_>,
+    id: &str,
+    project: &str,
+    evidence: &EvidenceBody,
+) -> Result<()> {
+    transaction.execute(
+        "INSERT OR REPLACE INTO evidence
+         (id, project, evidence_id, source, source_locator, artifact_hash, reference_version,
+          collection_method, tool, tool_version, observation, limitations, confidence, upstream_format)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            id,
+            project,
+            evidence.evidence_id,
+            evidence.source.as_str(),
+            evidence.source_locator,
+            evidence.artifact_hash,
+            evidence.reference_version,
+            evidence.collection_method,
+            evidence.tool,
+            evidence.tool_version,
+            evidence.observation,
+            serde_json::to_string(&evidence.limitations)?,
+            evidence.confidence.as_str(),
+            evidence.upstream_format,
+        ],
+    )?;
+    Ok(())
+}
+
+fn index_fts(
+    transaction: &rusqlite::Transaction<'_>,
+    id: &str,
+    project: &str,
+    name: &str,
+    body_json: &str,
+) -> Result<()> {
+    transaction.execute(
+        "INSERT INTO records_fts(id, project, name, body) VALUES (?1, ?2, ?3, ?4)",
+        params![id, project, name, body_json],
+    )?;
+    Ok(())
+}
+
+/// Strips the serde tag so the body column holds only the family payload; the
+/// `kind` column is authoritative. Keeps exports free of duplicated tags.
+fn strip_kind(body: &Body) -> serde_json::Value {
+    let value = serde_json::to_value(body).unwrap_or(serde_json::Value::Null);
+    match value {
+        serde_json::Value::Object(mut object) => {
+            let _ = object.remove("record_kind");
+            serde_json::Value::Object(object)
+        }
+        other => other,
+    }
+}
+
+pub fn hydrate_body(kind: RecordKind, body_json: &str) -> Result<Body> {
+    let mut value: serde_json::Value = serde_json::from_str(body_json)?;
+    if let serde_json::Value::Object(object) = &mut value {
+        object.insert(
+            "record_kind".into(),
+            serde_json::Value::String(kind.as_str().into()),
+        );
+    }
+    let body: Body = serde_json::from_value(value)?;
+    if body.kind() != kind {
+        return Err(Error::integrity(format!(
+            "record body kind {} does not match stored kind {kind}",
+            body.kind()
+        )));
+    }
+    Ok(body)
+}
+
+/// Serialises a body back to the payload shape ingest accepts (no `kind` tag).
+pub fn body_value(body: &Body) -> serde_json::Value {
+    strip_kind(body)
+}
+
+fn row_to_record(row: &Row<'_>) -> rusqlite::Result<Record> {
+    let kind_raw: String = row.get(2)?;
+    let body_json: String = row.get(6)?;
+    let kind = RecordKind::parse(&kind_raw).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(
+            2,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::other(e.message)),
+        )
+    })?;
+    let body = hydrate_body(kind, &body_json).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(
+            6,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::other(e.message)),
+        )
+    })?;
+    let domain = row
+        .get::<_, Option<String>>(5)?
+        .and_then(|code| serde_json::from_value(serde_json::json!(code)).ok());
+    Ok(Record {
+        id: row.get(0)?,
+        project: row.get(1)?,
+        kind,
+        name: row.get(3)?,
+        status: row.get(4)?,
+        domain,
+        body,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
+}
+
+/// Writes `bytes` to `path` via a temporary file in the same directory and a
+/// rename, so a crash cannot leave a truncated file (AT-07).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| Error::internal("target path has no parent directory"))?;
+    std::fs::create_dir_all(directory)?;
+    let temporary = directory.join(format!(
+        ".{}.tmp-{}",
+        path.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    std::fs::rename(&temporary, path)?;
+    Ok(())
+}
+
+/// Escapes user input into a safe FTS5 query: every token is quoted, so FTS5
+/// operators in the input cannot cause a syntax error or unintended behaviour.
+fn fts_query(raw: &str) -> String {
+    // Every token is quoted, and words that FTS5 treats as operators are
+    // dropped, so user input can never alter the query structure.
+    const OPERATORS: [&str; 4] = ["AND", "OR", "NOT", "NEAR"];
+    let tokens: Vec<String> = raw
+        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+        .filter(|token| !token.is_empty())
+        .filter(|token| token.chars().any(char::is_alphanumeric))
+        .filter(|token| !OPERATORS.contains(&token.to_ascii_uppercase().as_str()))
+        .map(|token| format!("\"{}\"", token.replace('"', "")))
+        .collect();
+    if tokens.is_empty() {
+        String::new()
+    } else {
+        tokens.join(" OR ")
+    }
+}
+
+fn media_type_for(path: &Path) -> Option<&'static str> {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("pdf") => Some("application/pdf"),
+        Some("apk") => Some("application/vnd.android.package-archive"),
+        Some("dex") => Some("application/x-dex"),
+        Some("so") => Some("application/x-elf"),
+        Some("json") => Some("application/json"),
+        Some("md") => Some("text/markdown"),
+        Some("txt") => Some("text/plain"),
+        Some("html") => Some("text/html"),
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        _ => Some("application/octet-stream"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Confidence, EvidenceSource};
+
+    fn evidence(id: Option<&str>, observation: &str) -> Body {
+        Body::Evidence(EvidenceBody {
+            evidence_id: id.map(str::to_string),
+            source: EvidenceSource::Documentation,
+            source_locator: "https://example.test/help".into(),
+            artifact_hash: None,
+            reference_version: Some("12.0".into()),
+            collection_method: "manual review".into(),
+            tool: None,
+            tool_version: None,
+            observation: observation.into(),
+            limitations: vec![],
+            confidence: Confidence::Observed,
+            upstream_format: None,
+            raw: None,
+        })
+    }
+
+    #[test]
+    fn migrations_apply_once() {
+        let store = Store::open_in_memory("p").unwrap();
+        assert_eq!(store.schema_version().unwrap(), "0002_inventory_index");
+    }
+
+    #[test]
+    fn identical_evidence_is_not_duplicated() {
+        let mut store = Store::open_in_memory("p").unwrap();
+        let (first, created) = store
+            .ingest(evidence(Some("ev_abc"), "x"), "Doc", None, &[])
+            .unwrap();
+        assert!(created);
+        let (second, created) = store
+            .ingest(evidence(Some("ev_abc"), "x"), "Doc", None, &[])
+            .unwrap();
+        assert!(!created);
+        assert_eq!(first.id, second.id);
+        let count = store.count_where(RecordKind::Evidence, "1=1").unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn identifiers_are_sequential_and_stable() {
+        let mut store = Store::open_in_memory("p").unwrap();
+        let (a, _) = store
+            .ingest(
+                Body::Entity(crate::model::EntityBody {
+                    entity_type: "capability".into(),
+                    domain: Domain::Capabilities,
+                    description: None,
+                    attributes: None,
+                    scope: None,
+                    aliases: vec![],
+                }),
+                "Compress PDF",
+                None,
+                &[],
+            )
+            .unwrap();
+        assert_eq!(a.id, "CAP-000001");
+        let (b, _) = store
+            .ingest(
+                Body::Entity(crate::model::EntityBody {
+                    entity_type: "capability".into(),
+                    domain: Domain::Capabilities,
+                    description: None,
+                    attributes: None,
+                    scope: None,
+                    aliases: vec![],
+                }),
+                "Merge PDF",
+                None,
+                &[],
+            )
+            .unwrap();
+        assert_eq!(b.id, "CAP-000002");
+    }
+
+    #[test]
+    fn relationships_require_existing_endpoints() {
+        let mut store = Store::open_in_memory("p").unwrap();
+        assert!(
+            store
+                .relate("CAP-000001", RelationType::Contains, "CAP-000002")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn search_finds_records_by_text_and_identifier() {
+        let mut store = Store::open_in_memory("p").unwrap();
+        let (record, _) = store
+            .ingest(
+                evidence(Some("ev_1"), "compress reduces file size"),
+                "Compression",
+                None,
+                &[],
+            )
+            .unwrap();
+        let hits = store.search("compress", None, 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, record.id);
+        let hits = store.search(&record.id, None, 10).unwrap();
+        assert!(matches!(hits[0].matched, MatchKind::Identifier));
+    }
+
+    #[test]
+    fn fts_operators_in_input_are_neutralised() {
+        assert_eq!(fts_query("foo AND bar"), "\"foo\" OR \"bar\"");
+        assert_eq!(fts_query("a OR b"), "\"a\" OR \"b\"");
+        assert_eq!(
+            fts_query("\"; DROP TABLE records; --"),
+            "\"DROP\" OR \"TABLE\" OR \"records\""
+        );
+        assert_eq!(fts_query("---"), "");
+    }
+
+    #[test]
+    fn result_must_reference_a_test() {
+        let mut store = Store::open_in_memory("p").unwrap();
+        let body = Body::Result(crate::model::ResultBody {
+            test: "TST-000999".into(),
+            outcome: crate::model::Outcome::Passed,
+            observed: "x".into(),
+            executed_at: Some("2026-01-01T00:00:00Z".into()),
+            tool_version: None,
+            artifact_hashes: vec![],
+        });
+        assert!(store.ingest(body, "r", None, &[]).is_err());
+    }
+}

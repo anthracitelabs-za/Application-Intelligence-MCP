@@ -1,0 +1,542 @@
+//! The `validate` tool: integrity, coverage and reconstruction readiness
+//! (§12.3, P09-10, P11-01..08).
+//!
+//! Every gate is recomputed from the database. There is deliberately no API to
+//! "mark ready": an agent cannot declare completion, it can only fix data.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::error::Result;
+use crate::model::{RecordKind, RelationType};
+use crate::project::Project;
+
+/// The eight completion gates of §12.3.
+pub const GATE_IDS: [&str; 8] = ["G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08"];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GateResult {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub passed: bool,
+    /// Measured numbers behind the verdict, so a failure is actionable.
+    pub measured: BTreeMap<String, usize>,
+    pub failures: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Integrity {
+    pub records: usize,
+    pub relationships: usize,
+    pub dangling_relationships: usize,
+    pub orphan_evidence_projection: usize,
+    pub evidence_without_record: usize,
+    pub artifacts_checked: usize,
+    pub artifacts_missing: Vec<String>,
+    pub artifacts_corrupt: Vec<String>,
+    pub duplicate_identities: usize,
+    pub items: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ValidationReport {
+    pub gates: Vec<GateResult>,
+    pub integrity: Integrity,
+    pub ready: bool,
+    pub blocking_gates: Vec<&'static str>,
+    pub coverage_pct: u32,
+    pub notes: Vec<String>,
+}
+
+/// Computes the full report.
+pub fn validate(project: &Project) -> Result<ValidationReport> {
+    let store = &project.store;
+    let mut notes = Vec::new();
+
+    // ---------------- integrity ----------------
+    let records: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM records WHERE project = ?1",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let relationships: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM relationships WHERE project = ?1",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let dangling_relationships: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM relationships rel
+         WHERE rel.project = ?1
+           AND (NOT EXISTS (SELECT 1 FROM records s WHERE s.id = rel.source)
+             OR NOT EXISTS (SELECT 1 FROM records t WHERE t.id = rel.target))",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let orphan_evidence_projection: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM evidence e WHERE e.project = ?1 AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id = e.id)",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let evidence_without_record: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM records r WHERE r.project = ?1 AND r.kind = 'evidence' AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.id = r.id)",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let duplicate_identities: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT identity FROM records WHERE project = ?1 GROUP BY identity HAVING COUNT(*) > 1)",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+
+    // Artifact integrity: every artifact row must match bytes on disk (AT-13).
+    let mut artifacts_checked = 0usize;
+    let mut artifacts_missing = Vec::new();
+    let mut artifacts_corrupt = Vec::new();
+    for artifact in store.artifacts()? {
+        artifacts_checked += 1;
+        if !artifact.stored_path.is_file() {
+            artifacts_missing.push(artifact.sha256.clone());
+            continue;
+        }
+        let (hash, _) = crate::ids::sha256_file(&artifact.stored_path)?;
+        if hash != artifact.sha256 {
+            artifacts_corrupt.push(artifact.sha256.clone());
+        }
+    }
+
+    let mut items = Vec::new();
+    if dangling_relationships > 0 {
+        items.push(format!(
+            "{dangling_relationships} relationships reference missing records"
+        ));
+    }
+    if orphan_evidence_projection > 0 {
+        items.push(format!(
+            "{orphan_evidence_projection} evidence projections have no record"
+        ));
+    }
+    if evidence_without_record > 0 {
+        items.push(format!(
+            "{evidence_without_record} evidence records have no typed projection"
+        ));
+    }
+    if duplicate_identities > 0 {
+        items.push(format!(
+            "{duplicate_identities} duplicate identities inside one project"
+        ));
+    }
+    if !artifacts_missing.is_empty() {
+        items.push(format!(
+            "{} artifacts are missing from the store",
+            artifacts_missing.len()
+        ));
+    }
+    if !artifacts_corrupt.is_empty() {
+        items.push(format!(
+            "{} artifacts no longer match their recorded hash",
+            artifacts_corrupt.len()
+        ));
+    }
+
+    let integrity = Integrity {
+        records,
+        relationships,
+        dangling_relationships,
+        orphan_evidence_projection,
+        evidence_without_record,
+        artifacts_checked,
+        artifacts_missing,
+        artifacts_corrupt,
+        duplicate_identities,
+        items,
+    };
+
+    // ---------------- gates ----------------
+    let coverage = crate::coverage::compute(project)?;
+    let mut gates = Vec::new();
+
+    // G01 — Discovery (§7, FR-07/FR-08): the investigation must combine
+    // documentation research with technical investigation. Each leg is satisfied
+    // by inventory from any of its sources, or by an explicit recorded blocker
+    // explaining why it could not run. An agent cannot satisfy it by silence.
+    let mut source_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for source in crate::model::InventorySource::ALL {
+        let count = store.count_where(
+            RecordKind::Inventory,
+            &format!("json_extract(body, '$.source') = '{}'", source.as_str()),
+        )?;
+        source_counts.insert(source.as_str(), count);
+    }
+    let documentation_satisfied = source_counts.get("documentation").copied().unwrap_or(0) > 0;
+    let technical_satisfied = [
+        "binary",
+        "package",
+        "source",
+        "runtime",
+        "dependency",
+        "interface",
+    ]
+    .iter()
+    .any(|source| source_counts.get(source).copied().unwrap_or(0) > 0);
+    let discovery_blockers = store.count_where(
+        RecordKind::Gap,
+        "status IN ('open','accepted') AND json_extract(body, '$.kind') IN ('blocker','missing_information') \
+         AND (json_extract(body, '$.domain') IN ('MAP-02','MAP-07','MAP-10') OR json_extract(body, '$.description') LIKE 'discovery%')",
+    )?;
+    let mut g01_measured = BTreeMap::new();
+    for (source, count) in &source_counts {
+        g01_measured.insert((*source).to_string(), *count);
+    }
+    g01_measured.insert("discovery_blockers".into(), discovery_blockers);
+    let mut g01_failures = Vec::new();
+    if !documentation_satisfied && discovery_blockers == 0 {
+        g01_failures.push(
+            "no documentation inventory was recorded, and no blocker explains why documentation research could not run".into(),
+        );
+    }
+    if !technical_satisfied && discovery_blockers == 0 {
+        g01_failures.push(
+            "no technical or runtime inventory was recorded (binary, package, source, runtime, dependency or interface), and no blocker explains why".into(),
+        );
+    }
+    let g01_passed = g01_failures.is_empty();
+
+    // G02 — Investigation: all known inventory items accounted for and every
+    // required entity sufficiently investigated.
+    let unaccounted: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = 'inventory' AND status IN ('unaccounted','in_progress')",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let entities_not_sufficient =
+        store.count_where(RecordKind::Entity, "status IN ('uninvestigated','partial')")?;
+    let mut g02_measured = BTreeMap::new();
+    g02_measured.insert("unaccounted_inventory".into(), unaccounted);
+    g02_measured.insert("entities_not_sufficient".into(), entities_not_sufficient);
+    let g02_passed = unaccounted == 0 && entities_not_sufficient == 0;
+
+    // G03 — Evidence: every material claim and every mandatory requirement has
+    // supporting evidence.
+    let claims_total = store.count_where(RecordKind::Claim, "1=1")?;
+    let claims_supported: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT c.id) FROM records c
+             JOIN relationships rel ON rel.source = c.id AND rel.type = 'supported_by'
+             JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+             WHERE c.project = ?1 AND c.kind = 'claim'",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mandatory_reqs = store.count_where(
+        RecordKind::Requirement,
+        "json_extract(body, '$.mandatory') = 1",
+    )?;
+    let mandatory_reqs_with_evidence: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT r.id) FROM records r
+             JOIN relationships rel ON rel.source = r.id AND rel.type = 'supported_by'
+             JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+             WHERE r.project = ?1 AND r.kind = 'requirement'",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mut g03_measured = BTreeMap::new();
+    g03_measured.insert("claims".into(), claims_total);
+    g03_measured.insert("claims_supported".into(), claims_supported);
+    g03_measured.insert("mandatory_requirements".into(), mandatory_reqs);
+    g03_measured.insert(
+        "mandatory_requirements_with_evidence".into(),
+        mandatory_reqs_with_evidence,
+    );
+    let g03_passed = (claims_total == 0 || claims_supported == claims_total)
+        && (mandatory_reqs == 0 || mandatory_reqs_with_evidence == mandatory_reqs);
+    let mut g03_failures = Vec::new();
+    if claims_supported < claims_total {
+        g03_failures.push(format!(
+            "{} claims have no supporting evidence",
+            claims_total - claims_supported
+        ));
+    }
+    if mandatory_reqs_with_evidence < mandatory_reqs {
+        g03_failures.push(format!(
+            "{} mandatory requirements have no supporting evidence",
+            mandatory_reqs - mandatory_reqs_with_evidence
+        ));
+    }
+
+    // G04 — Specification: mandatory capabilities have implementation-ready
+    // requirements. Every mandatory entity (capability) has a requirement.
+    let capabilities = store.count_where(
+        RecordKind::Entity,
+        "json_extract(body, '$.type') IN ('capability','workflow','interface','data_model')",
+    )?;
+    let capabilities_with_requirements: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT e.id) FROM records e
+             WHERE e.project = ?1 AND e.kind = 'entity'
+               AND json_extract(e.body, '$.type') IN ('capability','workflow','interface','data_model')
+               AND EXISTS (
+                   SELECT 1 FROM relationships rel JOIN records r ON r.id = rel.target AND r.kind = 'requirement'
+                   WHERE rel.source = e.id AND rel.type IN ('derived_from','contains')
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mut g04_measured = BTreeMap::new();
+    g04_measured.insert("capabilities".into(), capabilities);
+    g04_measured.insert(
+        "capabilities_with_requirements".into(),
+        capabilities_with_requirements,
+    );
+    let g04_passed = capabilities == capabilities_with_requirements;
+
+    // G05 — Contracts: mandatory requirements have contracts of the required
+    // kinds where behaviour/interfaces/data are involved.
+    let contracts_total = store.count_where(RecordKind::Contract, "1=1")?;
+    let requirements_with_contracts: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT r.id) FROM records r
+             JOIN relationships rel ON rel.source = r.id
+             JOIN records c ON c.id = rel.target AND c.kind = 'contract'
+             WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(r.body, '$.mandatory') = 1",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mut g05_measured = BTreeMap::new();
+    g05_measured.insert("contracts".into(), contracts_total);
+    g05_measured.insert("mandatory_requirements".into(), mandatory_reqs);
+    g05_measured.insert(
+        "mandatory_requirements_with_contracts".into(),
+        requirements_with_contracts,
+    );
+    let g05_passed = mandatory_reqs > 0 && requirements_with_contracts == mandatory_reqs;
+
+    // G06 — Verification readiness: every mandatory requirement has measurable
+    // acceptance criteria and at least one test.
+    let requirements_with_criteria: usize = store.conn.query_row(
+        "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = 'requirement'
+           AND json_extract(body, '$.mandatory') = 1
+           AND json_array_length(json_extract(body, '$.acceptance_criteria')) > 0",
+        rusqlite::params![store.project],
+        |row| row.get(0),
+    )?;
+    let requirements_with_tests: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT r.id) FROM records r
+             JOIN relationships rel ON rel.source = r.id AND rel.type = 'verified_by'
+             JOIN records t ON t.id = rel.target AND t.kind = 'test'
+             WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(r.body, '$.mandatory') = 1",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mut g06_measured = BTreeMap::new();
+    g06_measured.insert("mandatory_requirements".into(), mandatory_reqs);
+    g06_measured.insert(
+        "with_acceptance_criteria".into(),
+        requirements_with_criteria,
+    );
+    g06_measured.insert("with_tests".into(), requirements_with_tests);
+    let g06_passed = mandatory_reqs > 0
+        && requirements_with_criteria == mandatory_reqs
+        && requirements_with_tests == mandatory_reqs;
+
+    // G07 — Integrity: identifiers, schemas, relationships and artifacts.
+    let g07_passed = integrity.items.is_empty();
+    let mut g07_measured = BTreeMap::new();
+    g07_measured.insert("integrity_issues".into(), integrity.items.len());
+    g07_measured.insert("artifacts_checked".into(), artifacts_checked);
+
+    // G08 — Independent audit: no unresolved mandatory blockers, and every
+    // mandatory acceptance test actually passed (never merely defined).
+    let open_blockers = store.count_where(
+        RecordKind::Gap,
+        "status IN ('open','blocked') AND json_extract(body, '$.severity') = 'high'",
+    )?;
+    let mandatory_tests: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT t.id) FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test' AND json_extract(r.body, '$.mandatory') = 1",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mandatory_tests_passed: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT t.id) FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test' AND t.status = 'passed'
+               AND json_extract(r.body, '$.mandatory') = 1",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let mut g08_measured = BTreeMap::new();
+    g08_measured.insert("open_high_severity_blockers".into(), open_blockers);
+    g08_measured.insert("mandatory_tests".into(), mandatory_tests);
+    g08_measured.insert("mandatory_tests_passed".into(), mandatory_tests_passed);
+    let behavioural_gap = coverage.accounted_without_evidence;
+    let mut g08_failures = Vec::new();
+    if open_blockers > 0 {
+        g08_failures.push(format!(
+            "{open_blockers} high-severity gaps are still open or blocked"
+        ));
+    }
+    if mandatory_tests > mandatory_tests_passed {
+        g08_failures.push(format!(
+            "{} mandatory acceptance tests have not passed",
+            mandatory_tests - mandatory_tests_passed
+        ));
+    }
+    let g08_passed = g08_failures.is_empty();
+
+    if behavioural_gap > 0 {
+        notes.push(format!(
+            "{behavioural_gap} accounted inventory items carry no evidence: structural accounting passes, behavioural sufficiency does not (§12.2)"
+        ));
+    }
+    if records == 0 {
+        notes.push("project contains no records yet".into());
+    }
+
+    gates.push(GateResult {
+        id: "G01",
+        title: "Discovery",
+        passed: g01_passed,
+        measured: g01_measured,
+        failures: g01_failures,
+    });
+    let mut g02_failures = Vec::new();
+    if unaccounted > 0 {
+        g02_failures.push(format!(
+            "{unaccounted} inventory items are not accounted for"
+        ));
+    }
+    if entities_not_sufficient > 0 {
+        g02_failures.push(format!(
+            "{entities_not_sufficient} entities are not sufficiently investigated"
+        ));
+    }
+    gates.push(GateResult {
+        id: "G02",
+        title: "Investigation",
+        passed: g02_passed,
+        measured: g02_measured,
+        failures: g02_failures,
+    });
+    gates.push(GateResult {
+        id: "G03",
+        title: "Evidence",
+        passed: g03_passed,
+        measured: g03_measured,
+        failures: g03_failures,
+    });
+    gates.push(GateResult {
+        id: "G04",
+        title: "Specification",
+        passed: g04_passed,
+        measured: g04_measured,
+        failures: if g04_passed {
+            vec![]
+        } else {
+            vec![format!(
+                "{} capabilities have no derived requirement",
+                capabilities - capabilities_with_requirements
+            )]
+        },
+    });
+    gates.push(GateResult {
+        id: "G05",
+        title: "Contracts",
+        passed: g05_passed,
+        measured: g05_measured,
+        failures: if g05_passed {
+            vec![]
+        } else {
+            vec![format!(
+                "{} mandatory requirements have no contract",
+                mandatory_reqs - requirements_with_contracts
+            )]
+        },
+    });
+    let mut g06_failures = Vec::new();
+    if requirements_with_criteria < mandatory_reqs {
+        g06_failures.push(format!(
+            "{} mandatory requirements lack acceptance criteria",
+            mandatory_reqs - requirements_with_criteria
+        ));
+    }
+    if requirements_with_tests < mandatory_reqs {
+        g06_failures.push(format!(
+            "{} mandatory requirements lack a test",
+            mandatory_reqs - requirements_with_tests
+        ));
+    }
+    gates.push(GateResult {
+        id: "G06",
+        title: "Verification readiness",
+        passed: g06_passed,
+        measured: g06_measured,
+        failures: g06_failures,
+    });
+    gates.push(GateResult {
+        id: "G07",
+        title: "Integrity",
+        passed: g07_passed,
+        measured: g07_measured,
+        failures: integrity.items.clone(),
+    });
+    gates.push(GateResult {
+        id: "G08",
+        title: "Independent audit",
+        passed: g08_passed,
+        measured: g08_measured,
+        failures: g08_failures,
+    });
+
+    let blocking_gates: Vec<&'static str> = gates
+        .iter()
+        .filter(|gate| !gate.passed)
+        .map(|gate| gate.id)
+        .collect();
+    Ok(ValidationReport {
+        ready: blocking_gates.is_empty(),
+        blocking_gates,
+        gates,
+        integrity,
+        coverage_pct: coverage.coverage_pct,
+        notes,
+    })
+}
+
+/// Executes the `validate` tool.
+pub fn run(project: &Project, params: &Value) -> Result<Value> {
+    let report = validate(project)?;
+    let scope = params.get("scope").and_then(Value::as_str).unwrap_or("all");
+    let mut response = serde_json::to_value(&report)?;
+    if let Some(object) = response.as_object_mut() {
+        object.insert("scope".into(), json!(scope));
+        object.insert(
+            "what_this_means".into(),
+            json!(
+                "G01-G08 are recomputed from the database on every call. `ready` is true only when every gate passes; a valid Build Package additionally requires the mandatory tests to have actually passed (G08), not merely been defined."
+            ),
+        );
+        object.insert("evidence_required".into(), json!(true));
+    }
+    Ok(response)
+}
+
+/// Relationship vocabulary that the gates rely on, exposed for the skill docs.
+pub fn gate_relationships() -> Vec<&'static str> {
+    [
+        RelationType::SupportedBy,
+        RelationType::VerifiedBy,
+        RelationType::DerivedFrom,
+    ]
+    .map(RelationType::as_str)
+    .to_vec()
+}

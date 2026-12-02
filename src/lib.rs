@@ -1,0 +1,20 @@
+#![allow(dead_code)]
+//! Application Intelligence MCP — local-first investigation platform.
+//!
+//! The crate is deliberately layered: `model` defines what may be recorded,
+//! `store` persists it, the tool modules implement the seven MCP tools, and
+//! `mcp` binds them to the protocol.
+
+pub mod coverage;
+pub mod error;
+pub mod export;
+pub mod ids;
+pub mod ingest;
+pub mod inspect;
+pub mod integrations;
+pub mod mcp;
+pub mod model;
+pub mod project;
+pub mod search;
+pub mod store;
+pub mod validate;
