@@ -1,12 +1,24 @@
-name: probe
+name: vendor-deps
 on: [push, workflow_dispatch]
 jobs:
-  probe:
+  vendor:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustc --version && cargo --version && echo hello > /tmp/art.txt
-      - uses: actions/upload-artifact@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          name: probe-art
-          path: /tmp/art.txt
+          cache-on-failure: true
+      - run: cargo fetch --locked=false 2>&1 | tail -5
+      - name: Vendor into orphan branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml
+          du -sh vendor; find vendor -maxdepth 1 -type d | wc -l
+          git config user.name "vendor-bot"; git config user.email "vendor@invalid"
+          git checkout --orphan vendor-deps
+          git rm -r --cached . >/dev/null
+          git add -f vendor Cargo.lock
+          git commit -q -m "vendor: cargo dependencies for offline builds"
+          git push -f origin vendor-deps
