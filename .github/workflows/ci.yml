@@ -64,7 +64,13 @@ jobs:
           # commit is a valid parent for the dependency branch.
           base="$(git rev-parse origin/main 2>/dev/null || git rev-parse HEAD)"
           echo "base=$base" >> ./vendor-log.txt
-          ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" 2>&1 | tee -a ./vendor-log.txt
+          out=/tmp/publish-out.txt
+          if ! ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" >"$out" 2>&1; then
+            cat "$out" >> ./vendor-log.txt
+            echo "::error::publish failed: $(tail -c 3000 "$out" | tr '\n' ' ' | sed 's/::error:://g')"
+            exit 1
+          fi
+          cat "$out" >> ./vendor-log.txt
 
   quality:
     runs-on: ubuntu-latest
