@@ -248,8 +248,15 @@ impl ApplicationIntelligence {
                     if let Some(platforms) = params.platforms {
                         project.info.platforms = platforms;
                     }
+                    // A new reference build invalidates verdicts taken against the
+                    // old one: the reference application may behave differently, so
+                    // an earlier pass cannot silently carry over (AT-17).
+                    let mut invalidated = 0usize;
                     if let Some(build) = params.reference_build {
+                        let normalized = build_name(&build);
+                        project.store.set_meta("reference_build", &normalized)?;
                         project.info.reference_build = Some(build);
+                        invalidated = project.store.invalidate_verdicts(&normalized)?;
                     }
                     if let Some(authorization) = params.authorization {
                         project.info.authorization = Some(authorization);
@@ -263,7 +270,16 @@ impl ApplicationIntelligence {
                             }
                         }
                     project.save_info()?;
-                    Ok(json!({"updated": true, "project": project.info}))
+                    Ok(json!({
+                        "updated": true,
+                        "project": project.info,
+                        "invalidated_verdicts": invalidated,
+                        "revalidation": if invalidated > 0 {
+                            "results taken against the previous reference build are now stale; re-execute the affected tests"
+                        } else {
+                            "no execution verdict depended on the previous reference build"
+                        }
+                    }))
                 }
                 other => Err(Error::invalid(format!(
                     "unknown project action '{other}'; expected create, open, list, inspect or update"
@@ -430,6 +446,16 @@ impl ApplicationIntelligence {
 }
 
 /// Maps internal error codes onto MCP error codes.
+/// The project metadata string used to compare a verdict's reference build.
+///
+/// `ProjectInfo.reference_build` is free-form display text ("12.1 (20240101)"),
+/// while the ingestable build is whatever the caller declared. Comparison is on
+/// the trimmed string on purpose: inventing a normalisation would silently treat
+/// "1.0" and "1.0.0" as the same build when they may not be.
+fn build_name(build: &str) -> String {
+    build.trim().to_string()
+}
+
 pub fn to_mcp_error(error: Error) -> McpError {
     let mut data = serde_json::Map::new();
     data.insert("code".into(), json!(error.code.as_str()));

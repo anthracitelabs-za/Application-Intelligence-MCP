@@ -259,10 +259,13 @@ pub enum RelationType {
     Executes,
     /// Links a gap to the record whose investigation produced it.
     Concerns,
+    /// Two claims that cannot both hold (§7.4, AT-03). Both survive; the link is
+    /// what makes the disagreement reviewable instead of silent.
+    Contradicts,
 }
 
 impl RelationType {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Contains,
         Self::ImplementedBy,
         Self::DependsOn,
@@ -280,6 +283,7 @@ impl RelationType {
         Self::Precedes,
         Self::Executes,
         Self::Concerns,
+        Self::Contradicts,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -287,6 +291,7 @@ impl RelationType {
             Self::Contains => "contains",
             Self::ImplementedBy => "implemented_by",
             Self::DependsOn => "depends_on",
+            Self::Contradicts => "contradicts",
             Self::Invokes => "invokes",
             Self::Consumes => "consumes",
             Self::Produces => "produces",
@@ -901,6 +906,10 @@ pub struct TaskBody {
     /// Definition of done for the task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_when: Option<String>,
+    /// Tasks that must be complete first. Exported as a topologically sorted list
+    /// (§13), so a receiving agent can work through it in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
 }
 
 impl TaskBody {
@@ -980,6 +989,33 @@ pub struct ResultBody {
     pub tool_version: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifact_hashes: Vec<String>,
+    /// The reference build the run was taken against. When it differs from the
+    /// project's current reference build the resulting verdict is stale (AT-17).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_build: Option<String>,
+    /// The successor build the run was taken against, for parity runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub successor_build: Option<String>,
+    /// Set when the platform itself invalidated an earlier verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staleness: Option<String>,
+}
+
+/// The verdict that currently governs a test, derived from execution results.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Verdict {
+    pub outcome: String,
+    pub result_id: String,
+    pub executed_at: Option<String>,
+    pub reference_build: Option<String>,
+    pub observed: String,
+    pub stale: bool,
+}
+
+impl Verdict {
+    pub fn passed(&self) -> bool {
+        self.outcome == "passed" && !self.stale
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1012,6 +1048,21 @@ impl ResultBody {
         if self.outcome == Outcome::Passed && self.executed_at.is_none() {
             return Err(Error::invalid(
                 "a passed result must record executed_at; unexecuted tests cannot be marked passed (AT-16)",
+            ));
+        }
+        // A pass is only meaningful against a known build: without it the verdict
+        // cannot be invalidated when the reference application changes (AT-17).
+        if self.outcome == Outcome::Passed
+            && self
+                .reference_build
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+        {
+            return Err(Error::invalid(
+                "a passed result must record reference_build so the verdict can be \
+                 revalidated when the reference application changes (AT-17)",
             ));
         }
         for hash in &self.artifact_hashes {
@@ -1205,6 +1256,9 @@ mod tests {
             executed_at: None,
             tool_version: None,
             artifact_hashes: vec![],
+            reference_build: Some("1.0.0".into()),
+            successor_build: None,
+            staleness: None,
         };
         assert!(body.validate().is_err());
     }

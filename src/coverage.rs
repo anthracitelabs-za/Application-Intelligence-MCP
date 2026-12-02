@@ -247,6 +247,43 @@ pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<V
         items.extend(rows);
     }
 
+    // 3b. Contested claims: both are retained, and the disagreement is surfaced
+    // rather than silently preferring one (AT-03).
+    if matches!(filter, GapFilter::Open | GapFilter::All) {
+        let mut statement = store.conn.prepare(
+            "SELECT c.id, c.name, contested.contradicted
+             FROM records c
+             JOIN (
+                 SELECT id, (
+                     SELECT COUNT(*) FROM relationships rel
+                     WHERE rel.project = c2.project AND rel.source = c2.id AND rel.type = 'contradicts'
+                 ) + (
+                     SELECT COUNT(*) FROM relationships rel
+                     WHERE rel.project = c2.project AND rel.target = c2.id AND rel.type = 'contradicts'
+                 ) AS contradicted
+                 FROM records c2
+                 WHERE c2.project = ?1 AND c2.kind = 'claim'
+             ) contested ON contested.id = c.id
+             WHERE c.project = ?1 AND c.kind = 'claim' AND c.status <> 'supported'
+               AND contested.contradicted > 0
+             ORDER BY c.id LIMIT ?2",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![store.project, limit as i64], |row| {
+                Ok(json!({
+                    "type": "contradiction",
+                    "id": row.get::<_, String>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "contradictions": row.get::<_, i64>(2)?,
+                    "resolution": "record the evidence that settles which claim holds, then set the surviving claim to supported and the other to contradicted",
+                }))
+            })?;
+        let contradictions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        if !contradictions.is_empty() {
+            items.extend(contradictions);
+        }
+    }
+
     // 4. Explicitly recorded gaps.
     if matches!(filter, GapFilter::Open | GapFilter::All) {
         let mut statement = store.conn.prepare(
@@ -281,7 +318,11 @@ pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<V
                 (SELECT COUNT(*) FROM relationships rel JOIN records c ON c.id = rel.target AND c.kind = 'contract'
                  WHERE rel.source = r.id AND rel.type = 'derived_from') AS contract_count,
                 (SELECT COUNT(*) FROM relationships rel
-                 WHERE rel.source = r.id AND rel.type = 'verified_by') AS test_count
+                 JOIN records t ON t.id = rel.target AND t.kind = 'test'
+                 WHERE rel.source = r.id AND rel.type = 'verified_by'
+                   AND EXISTS (SELECT 1 FROM verdicts v
+                               WHERE v.project = r.project AND v.test = t.id
+                                 AND v.outcome = 'passed' AND v.stale = 0)) AS test_count
              FROM records r
              WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(body, '$.mandatory') = 1
              ORDER BY r.id LIMIT ?2",

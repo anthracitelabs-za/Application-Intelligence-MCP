@@ -16,17 +16,22 @@ use crate::project::Project;
 /// The eight completion gates of §12.3.
 pub const GATE_IDS: [&str; 8] = ["G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08"];
 
-/// Smallest capability set that can describe a usable successor.
-///
-/// §12.3 asks whether *known mandatory elements* are sufficiently investigated.
-/// "Nothing is known" must never satisfy that: without a floor, an empty project
-/// passes every gate whose measurement is a ratio over zero. This is a floor for
-/// a vacuous investigation, not a scope reduction — a real application always
-/// yields far more capabilities once discovery has actually run.
-pub const MINIMUM_CAPABILITIES: usize = 3;
+/// A capability is "sufficient" only when it is backed by evidence and
+/// decomposed into what a successor must reproduce. A count of capabilities is
+/// not a measure of investigation depth (AUD-004): a neglected application can
+/// yield thousands of names and a small utility can yield two. The gate therefore
+/// measures each known capability against the criteria below, not against a
+/// headcount.
+const CAPABILITY_SUFFICIENCY_SQL: &str = "\
+    NOT EXISTS (
+        SELECT 1 FROM relationships rel JOIN records ev
+          ON ev.id = rel.target AND ev.kind = 'evidence'
+        WHERE rel.source = e.id AND rel.type = 'supported_by'
+    )";
 
-/// Smallest mandatory-requirement set a Build Package can be built from.
-pub const MINIMUM_MANDATORY_REQUIREMENTS: usize = 1;
+/// Discovery is only established when each leg has *accounted* items (with an
+/// approved reason for anything excluded), not merely rows in a table.
+const ACCOUNTED_SQL: &str = "status IN ('accounted','excluded','inaccessible')";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GateResult {
@@ -181,7 +186,18 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         )?;
         source_counts.insert(source.as_str(), count);
     }
-    let documentation_satisfied = source_counts.get("documentation").copied().unwrap_or(0) > 0;
+    let documentation_pending: usize = store.count_where(
+        RecordKind::Inventory,
+        &format!("json_extract(body, '$.source') = 'documentation' AND NOT ({ACCOUNTED_SQL})"),
+    )?;
+    let documentation_satisfied =
+        source_counts.get("documentation").copied().unwrap_or(0) > 0 && documentation_pending == 0;
+    let technical_pending: usize = store.count_where(
+        RecordKind::Inventory,
+        &format!(
+            "json_extract(body, '$.source') IN ('binary','package','source','runtime','dependency','interface') AND NOT ({ACCOUNTED_SQL})"
+        ),
+    )?;
     let technical_satisfied = [
         "binary",
         "package",
@@ -191,7 +207,8 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         "interface",
     ]
     .iter()
-    .any(|source| source_counts.get(source).copied().unwrap_or(0) > 0);
+    .any(|source| source_counts.get(source).copied().unwrap_or(0) > 0)
+        && technical_pending == 0;
     let discovery_blockers = store.count_where(
         RecordKind::Gap,
         "status IN ('open','accepted') AND json_extract(body, '$.kind') IN ('blocker','missing_information') \
@@ -204,14 +221,22 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     g01_measured.insert("discovery_blockers".into(), discovery_blockers);
     let mut g01_failures = Vec::new();
     if !documentation_satisfied && discovery_blockers == 0 {
-        g01_failures.push(
-            "no documentation inventory was recorded, and no blocker explains why documentation research could not run".into(),
-        );
+        g01_failures.push(if documentation_pending > 0 {
+            format!(
+                "{documentation_pending} documentation inventory items are still unreviewed, and no blocker explains why"
+            )
+        } else {
+            "no documentation inventory was recorded, and no blocker explains why documentation research could not run".into()
+        });
     }
     if !technical_satisfied && discovery_blockers == 0 {
-        g01_failures.push(
-            "no technical or runtime inventory was recorded (binary, package, source, runtime, dependency or interface), and no blocker explains why".into(),
-        );
+        g01_failures.push(if technical_pending > 0 {
+            format!(
+                "{technical_pending} technical inventory items are still unreviewed, and no blocker explains why"
+            )
+        } else {
+            "no technical or runtime inventory was recorded (binary, package, source, runtime, dependency or interface), and no blocker explains why".into()
+        });
     }
     let g01_passed = g01_failures.is_empty();
 
@@ -229,12 +254,52 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         RecordKind::Entity,
         "json_extract(body, '$.type') = 'capability'",
     )?;
+    // A capability carries the successor's scope, so it must be evidenced and
+    // decomposed. Naming a capability is not investigating it.
+    let capabilities_unevidenced: usize = store
+        .conn
+        .prepare(&format!(
+            "SELECT COUNT(*) FROM records e
+             WHERE e.project = ?1 AND e.kind = 'entity'
+               AND json_extract(e.body, '$.type') = 'capability'
+               AND {CAPABILITY_SUFFICIENCY_SQL}",
+        ))?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let capabilities_undecomposed: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records e
+             WHERE e.project = ?1 AND e.kind = 'entity'
+               AND json_extract(e.body, '$.type') = 'capability'
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel JOIN records c
+                     ON c.id = rel.target AND c.kind IN ('claim','requirement')
+                   WHERE rel.source = e.id
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    // Inventory that is nominally accounted but carries no evidence is the
+    // failure mode §12.2 calls out: structural accounting without substance.
     let mut g02_measured = BTreeMap::new();
     g02_measured.insert("unaccounted_inventory".into(), unaccounted);
     g02_measured.insert("entities_not_sufficient".into(), entities_not_sufficient);
     g02_measured.insert("capabilities_known".into(), capabilities_known);
-    g02_measured.insert("capabilities_required".into(), MINIMUM_CAPABILITIES);
+    g02_measured.insert("capabilities_unevidenced".into(), capabilities_unevidenced);
+    g02_measured.insert(
+        "capabilities_undecomposed".into(),
+        capabilities_undecomposed,
+    );
+    g02_measured.insert(
+        "accounted_without_evidence".into(),
+        coverage.accounted_without_evidence,
+    );
     let mut g02_failures = Vec::new();
+    if capabilities_known == 0 {
+        g02_failures.push(
+            "no capability has been discovered; discovery has not established what the application does"
+                .into(),
+        );
+    }
     if unaccounted > 0 {
         g02_failures.push(format!(
             "{unaccounted} inventory items are not accounted for"
@@ -245,9 +310,20 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "{entities_not_sufficient} entities are not sufficiently investigated"
         ));
     }
-    if capabilities_known < MINIMUM_CAPABILITIES {
+    if capabilities_unevidenced > 0 {
         g02_failures.push(format!(
-            "only {capabilities_known} capabilities are known; an investigation reaches this gate only after discovery has enumerated the application's capabilities (at least {MINIMUM_CAPABILITIES})"
+            "{capabilities_unevidenced} capabilities have no supporting evidence"
+        ));
+    }
+    if capabilities_undecomposed > 0 {
+        g02_failures.push(format!(
+            "{capabilities_undecomposed} capabilities are named but not decomposed into claims or requirements"
+        ));
+    }
+    if coverage.accounted_without_evidence > 0 {
+        g02_failures.push(format!(
+            "{} accounted inventory items carry no evidence: accounting is structural, not behavioural",
+            coverage.accounted_without_evidence
         ));
     }
     let g02_passed = g02_failures.is_empty();
@@ -316,6 +392,13 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                AND EXISTS (
                    SELECT 1 FROM relationships rel JOIN records r ON r.id = rel.target AND r.kind = 'requirement'
                    WHERE rel.source = e.id AND rel.type IN ('derived_from','contains')
+                     AND json_extract(r.body, '$.mandatory') = 1
+                     AND NOT EXISTS (
+                         SELECT 1 FROM records r2
+                         WHERE r2.project = e.project AND r2.id = r.id
+                           AND (json_extract(r2.body, '$.statement') IS NULL
+                                OR trim(json_extract(r2.body, '$.statement')) = '')
+                     )
                )",
         )?
         .query_row(rusqlite::params![store.project], |row| row.get(0))?;
@@ -348,7 +431,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             .query_map(rusqlite::params![store.project], |row| row.get(0))?
             .collect::<std::result::Result<_, _>>()?;
         g04_failures.push(format!(
-            "{} of {capabilities} capabilities have no requirement; first missing: {}",
+            "{} of {capabilities} capabilities have no mandatory, implementation-ready requirement; first missing: {}",
             capabilities - capabilities_with_requirements,
             names.join(", ")
         ));
@@ -363,7 +446,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "SELECT COUNT(DISTINCT r.id) FROM records r
              JOIN relationships rel ON rel.source = r.id
              JOIN records c ON c.id = rel.target AND c.kind = 'contract'
-             WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(r.body, '$.mandatory') = 1",
+             WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(r.body, '$.mandatory') = 1
+               AND c.status = 'approved'
+               AND trim(json_extract(c.body, '$.content')) <> ''",
         )?
         .query_row(rusqlite::params![store.project], |row| row.get(0))?;
     let mut g05_measured = BTreeMap::new();
@@ -380,7 +465,11 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let requirements_with_criteria: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = 'requirement'
            AND json_extract(body, '$.mandatory') = 1
-           AND json_array_length(json_extract(body, '$.acceptance_criteria')) > 0",
+           AND json_array_length(json_extract(body, '$.acceptance_criteria')) > 0
+           AND NOT EXISTS (
+               SELECT 1 FROM json_each(json_extract(body, '$.acceptance_criteria')) c
+               WHERE trim(CAST(c.value AS TEXT)) = ''
+           )",
         rusqlite::params![store.project],
         |row| row.get(0),
     )?;
@@ -400,7 +489,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         requirements_with_criteria,
     );
     g06_measured.insert("with_tests".into(), requirements_with_tests);
-    let g06_passed = mandatory_reqs >= MINIMUM_MANDATORY_REQUIREMENTS
+    let g06_passed = mandatory_reqs > 0
         && requirements_with_criteria == mandatory_reqs
         && requirements_with_tests == mandatory_reqs;
     let mut g06_failures = Vec::new();
@@ -444,17 +533,31 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              WHERE t.project = ?1 AND t.kind = 'test' AND json_extract(r.body, '$.mandatory') = 1",
         )?
         .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    // A pass exists only as a derived verdict from a validated execution result
+    // (AT-16). Reading `records.status` here is what allowed an agent to assert
+    // its own success. A stale verdict (taken against a superseded reference
+    // build) does not count.
     let mandatory_tests_passed: usize = store
         .conn
         .prepare(
             "SELECT COUNT(DISTINCT t.id) FROM records t
              JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
              JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
-             WHERE t.project = ?1 AND t.kind = 'test' AND t.status = 'passed'
-               AND json_extract(r.body, '$.mandatory') = 1",
+             WHERE t.project = ?1 AND t.kind = 'test'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND EXISTS (
+                   SELECT 1 FROM verdicts v
+                   WHERE v.project = t.project AND v.test = t.id
+                     AND v.outcome = 'passed' AND v.stale = 0
+               )",
         )?
         .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let reference_build = store.meta("reference_build")?.unwrap_or_default();
+    let unapproved = store.unapproved_exclusions(&reference_build)?;
+    let stale_verdicts = store.stale_verdict_count()?;
     let mut g08_measured = BTreeMap::new();
+    g08_measured.insert("unapproved_exclusions".into(), unapproved.len());
+    g08_measured.insert("stale_verdicts".into(), stale_verdicts);
     g08_measured.insert("open_high_severity_blockers".into(), open_blockers);
     g08_measured.insert("mandatory_tests".into(), mandatory_tests);
     g08_measured.insert("mandatory_tests_passed".into(), mandatory_tests_passed);
@@ -466,6 +569,18 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "no mandatory requirement is verified by an executed test; independent audit needs real results, not an empty set"
                 .into(),
         );
+    }
+    if !unapproved.is_empty() {
+        g08_failures.push(format!(
+            "{} inventory items are excluded without an approved scope decision ({}); a scope reduction must be approved, not asserted",
+            unapproved.len(),
+            unapproved.join(", ")
+        ));
+    }
+    if stale_verdicts > 0 {
+        g08_failures.push(format!(
+            "{stale_verdicts} verdicts were taken against a superseded reference build and must be re-executed"
+        ));
     }
     if open_blockers > 0 {
         g08_failures.push(format!(
@@ -526,7 +641,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             vec![]
         } else {
             vec![format!(
-                "{} mandatory requirements have no contract",
+                "{} mandatory requirements have no approved contract (a draft or empty contract does not satisfy G05)",
                 mandatory_reqs - requirements_with_contracts
             )]
         },

@@ -89,7 +89,10 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     let records = all_records(store)?;
     let mut knowledge = String::new();
     for record in &records {
-        knowledge.push_str(&serde_json::to_string(&knowledge_line(record))?);
+        let (outgoing, incoming) = store.relationships_of(&record.id)?;
+        knowledge.push_str(&serde_json::to_string(&knowledge_line(
+            record, &outgoing, &incoming,
+        ))?);
         knowledge.push('\n');
     }
     write(
@@ -145,10 +148,13 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     )?;
 
     // tasks.jsonl — dependency-ordered implementation work.
-    let tasks: Vec<&Record> = records
-        .iter()
-        .filter(|r| r.kind == RecordKind::Task)
-        .collect();
+    //
+    // "Dependency-ordered" has to mean ordered: emitting records in insertion
+    // order while carrying a `depends_on` array documents the dependencies but
+    // does not hand the receiving agent a work order. The sort is topological,
+    // stable on identifier, and a cycle is a hard error rather than an arbitrary
+    // order.
+    let tasks = topological_tasks(records.iter().filter(|r| r.kind == RecordKind::Task))?;
     let mut task_lines = String::new();
     for task in &tasks {
         let (outgoing, _) = store.relationships_of(&task.id)?;
@@ -346,6 +352,11 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
 }
 
 /// Re-verifies an exported package against its own checksums.json (AT-13).
+///
+/// The manifest is untrusted input: it is a file a receiving agent could edit.
+/// Every entry is therefore confined to the package directory *after* symlink
+/// resolution, the mandatory package members must all be present and hashed, and
+/// a manifest that verifies nothing is a failure rather than an empty success.
 pub fn verify_package(package_dir: &Path) -> Result<Value> {
     let checksum_path = package_dir.join("checksums.json");
     let raw = std::fs::read_to_string(&checksum_path)
@@ -355,12 +366,52 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
         .get("files")
         .and_then(Value::as_object)
         .ok_or_else(|| Error::invalid("checksums.json has no files object"))?;
+
+    // The root must be a real directory; canonicalise once, then require every
+    // entry to canonicalise beneath it.
+    let root = package_dir
+        .canonicalize()
+        .map_err(|e| Error::invalid(format!("package directory is not accessible: {e}")))?;
+    if !root.is_dir() {
+        return Err(Error::invalid("package path is not a directory"));
+    }
+
     let mut failures = Vec::new();
     let mut verified = 0usize;
+    let mut seen = std::collections::BTreeSet::new();
+
     for (relative, entry) in files {
-        let path = package_dir.join(relative);
-        let Ok((hash, size)) = crate::ids::sha256_file(&path) else {
-            failures.push(json!({"file": relative, "problem": "missing"}));
+        if !safe_relative_path(relative) {
+            failures.push(json!({
+                "file": relative,
+                "problem": "path is not a confined relative path"
+            }));
+            continue;
+        }
+        let candidate = root.join(relative);
+        // Resolve symlinks before deciding: a link inside the package pointing
+        // outside it is an escape even though its textual path looks confined.
+        let resolved = match candidate.canonicalize() {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                failures.push(json!({ "file": relative, "problem": "missing" }));
+                continue;
+            }
+        };
+        if !resolved.starts_with(&root) {
+            failures.push(json!({
+                "file": relative,
+                "problem": "resolves outside the package directory"
+            }));
+            continue;
+        }
+        if !resolved.is_file() {
+            failures.push(json!({ "file": relative, "problem": "not a regular file" }));
+            continue;
+        }
+        seen.insert(relative.clone());
+        let Ok((hash, size)) = crate::ids::sha256_file(&resolved) else {
+            failures.push(json!({ "file": relative, "problem": "unreadable" }));
             continue;
         };
         let expected_hash = entry
@@ -372,16 +423,105 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
             .and_then(Value::as_u64)
             .unwrap_or(u64::MAX);
         if hash != expected_hash || size != expected_size {
-            failures.push(json!({"file": relative, "problem": "content differs from checksum"}));
+            failures.push(json!({ "file": relative, "problem": "content differs from checksum" }));
         } else {
             verified += 1;
         }
     }
+
+    // Mandatory members: a package missing its own specification is not intact,
+    // even when every line of the manifest it does carry matches.
+    for required in MANDATORY_PACKAGE_FILES {
+        if !seen.contains(*required) {
+            failures.push(json!({
+                "file": required,
+                "problem": "mandatory package file is absent from the checksum manifest"
+            }));
+        }
+    }
+
+    // Unlisted files mean the manifest does not describe the package.
+    if let Ok(entries) = walk_files(&root) {
+        for path in entries {
+            let relative = path
+                .strip_prefix(&root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if relative == "checksums.json" || seen.contains(&relative) {
+                continue;
+            }
+            // A nested build-package tree is not part of this manifest.
+            if relative.starts_with("build-package/") {
+                continue;
+            }
+            failures.push(json!({
+                "file": relative,
+                "problem": "present in the package but absent from its checksum manifest"
+            }));
+        }
+    }
+
+    let intact = failures.is_empty() && verified > 0;
+    if verified == 0 && failures.is_empty() {
+        failures.push(json!({
+            "file": "checksums.json",
+            "problem": "manifest verified nothing; an empty manifest is not an intact package"
+        }));
+    }
+
     Ok(json!({
         "verified": verified,
         "failures": failures,
-        "intact": failures.is_empty(),
+        "intact": intact,
     }))
+}
+
+/// Files every exported package must contain (§13).
+const MANDATORY_PACKAGE_FILES: &[&str] = &[
+    "AGENTS.md",
+    "manifest.json",
+    "MASTER.md",
+    "knowledge.jsonl",
+    "requirements.jsonl",
+    "architecture.md",
+    "tasks.jsonl",
+    "coverage.json",
+];
+
+/// True for a relative path with no root, prefix, parent traversal or NUL.
+fn safe_relative_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') {
+        return false;
+    }
+    let candidate = std::path::Path::new(path);
+    if candidate.is_absolute() {
+        return false;
+    }
+    candidate.components().all(|component| {
+        matches!(
+            component,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    })
+}
+
+/// Every regular file under `root`, for the unlisted-file check.
+fn walk_files(root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(directory) = stack.pop() {
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            let metadata = entry.metadata()?;
+            if metadata.is_dir() {
+                stack.push(path);
+            } else if metadata.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    Ok(files)
 }
 
 fn write(
@@ -405,9 +545,24 @@ fn all_records(store: &crate::store::Store) -> Result<Vec<Record>> {
         .collect()
 }
 
-/// One JSONL line: the record plus its outgoing relationships, so the package is
-/// usable without the database.
-fn knowledge_line(record: &Record) -> Value {
+/// One JSONL line: the record plus both directions of its relationships.
+///
+/// The package must be usable without the database (§13), so relationships are
+/// part of the authoritative content rather than being implied by prose. Outgoing
+/// links carry the relation type and target; incoming links are listed so a
+/// receiving agent can find, for example, which requirements a capability
+/// satisfies without scanning every line.
+fn knowledge_line(
+    record: &Record,
+    outgoing: &[crate::model::Relationship],
+    incoming: &[crate::model::Relationship],
+) -> Value {
+    let link = |relationship: &crate::model::Relationship, other: &str| {
+        json!({
+            "type": relationship.relation_type.as_str(),
+            "target": other,
+        })
+    };
     json!({
         "id": record.id,
         "kind": record.kind,
@@ -415,7 +570,76 @@ fn knowledge_line(record: &Record) -> Value {
         "status": record.status,
         "domain": record.domain,
         "body": crate::store::body_value(&record.body),
+        "relationships": outgoing
+            .iter()
+            .map(|relationship| link(relationship, &relationship.target))
+            .collect::<Vec<_>>(),
+        "referenced_by": incoming
+            .iter()
+            .map(|relationship| link(relationship, &relationship.source))
+            .collect::<Vec<_>>(),
     })
+}
+
+/// Orders tasks so every dependency precedes its dependents.
+///
+/// Kahn's algorithm over the task graph. Among ready tasks the lowest identifier
+/// is emitted first, so an unchanged project always exports the same order
+/// (AT-18). A cycle cannot be satisfied by any ordering, so it is reported with
+/// the tasks involved instead of being silently "ordered".
+fn topological_tasks<'a, I>(tasks: I) -> Result<Vec<&'a Record>>
+where
+    I: Iterator<Item = &'a Record>,
+{
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let tasks: Vec<&Record> = tasks.collect();
+    let ids: BTreeSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+    // Edges are read from the task bodies: `depends_on` names another task.
+    let mut dependencies: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for task in &tasks {
+        let mut required = BTreeSet::new();
+        if let crate::model::Body::Task(body) = &task.body {
+            for dependency in &body.depends_on {
+                if ids.contains(dependency.as_str()) {
+                    required.insert(dependency.as_str());
+                }
+            }
+        }
+        dependencies.insert(task.id.as_str(), required);
+    }
+
+    let mut ordered: Vec<&Record> = Vec::with_capacity(tasks.len());
+    let mut emitted: BTreeSet<&str> = BTreeSet::new();
+    while ordered.len() < tasks.len() {
+        let mut ready: Vec<&&Record> = tasks
+            .iter()
+            .filter(|task| !emitted.contains(task.id.as_str()))
+            .filter(|task| {
+                dependencies[task.id.as_str()]
+                    .iter()
+                    .all(|dependency| emitted.contains(dependency))
+            })
+            .collect();
+        if ready.is_empty() {
+            let blocked: Vec<&str> = tasks
+                .iter()
+                .filter(|task| !emitted.contains(task.id.as_str()))
+                .map(|task| task.id.as_str())
+                .collect();
+            return Err(Error::invalid(format!(
+                "task dependencies contain a cycle; no valid implementation order exists for: {}",
+                blocked.join(", ")
+            )));
+        }
+        // Deterministic: identifier order among the ready tasks.
+        ready.sort_by(|a, b| a.id.cmp(&b.id));
+        for task in ready {
+            emitted.insert(task.id.as_str());
+            ordered.push(task);
+        }
+    }
+    Ok(ordered)
 }
 
 fn render_feature(test: &Record, body: &crate::model::TestBody) -> String {

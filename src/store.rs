@@ -106,6 +106,46 @@ const MIGRATIONS: &[(&str, &str)] = &[
         CREATE INDEX records_inventory_source ON records(project, kind, json_extract(body, '$.source'));
         "#,
     ),
+    (
+        // Test outcomes are derived from execution results, never asserted
+        // (AT-16). `records.status` stays the test's *definition* status; this
+        // table is the only place a pass can exist, and it is projected from a
+        // `result` record that carried real execution metadata.
+        "0003_derived_verdicts",
+        r#"
+        CREATE TABLE verdicts (
+            project        TEXT NOT NULL,
+            test           TEXT NOT NULL,
+            outcome        TEXT NOT NULL,
+            result_id      TEXT NOT NULL,
+            executed_at    TEXT,
+            reference_build TEXT,
+            successor_build TEXT,
+            observed       TEXT NOT NULL,
+            recorded_at    TEXT NOT NULL,
+            PRIMARY KEY (project, test, result_id)
+        );
+        CREATE INDEX verdicts_test ON verdicts(project, test);
+        "#,
+    ),
+    (
+        // A scope exclusion removes work from the scope. Without an approving
+        // decision it is a unilateral reduction of the denominator (§12.2), so
+        // it must be recorded as its own row, not inferred from a status.
+        "0004_scope_approvals",
+        r#"
+        ALTER TABLE verdicts ADD COLUMN stale INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE scope_approvals (
+            project     TEXT NOT NULL,
+            record_id   TEXT NOT NULL,
+            approved_by TEXT NOT NULL,
+            rationale   TEXT NOT NULL,
+            approved_at TEXT NOT NULL,
+            reference_build TEXT,
+            PRIMARY KEY (project, record_id)
+        );
+        "#,
+    ),
 ];
 
 /// A project's on-disk layout (§9).
@@ -269,47 +309,194 @@ impl Store {
         let status = status.unwrap_or_else(|| crate::model::default_status(kind));
 
         let transaction = self.conn.transaction()?;
-        let existing_id: Option<String> = transaction
-            .query_row(
-                "SELECT id FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",
-                params![self.project, kind.as_str(), identity],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(id) = existing_id {
-            transaction.commit()?;
-            let record = self.get(&id)?;
-            return Ok((record, false));
-        }
-
-        let entity_type = match &body {
-            Body::Entity(entity) => Some(entity.entity_type.as_str()),
-            _ => None,
-        };
-        let domain = body.domain();
-        let id = Self::next_id(&self.project, &transaction, kind, entity_type)?;
-        let body_json = serde_json::to_string(&strip_kind(&body))?;
-        transaction.execute(
-            "INSERT INTO records (id, project, kind, identity, normalized, name, status, domain, body, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
-            params![
-                id,
-                self.project,
-                kind.as_str(),
-                identity,
-                normalized,
-                name,
-                status,
-                domain.map(Domain::code),
-                body_json,
-                now()
-            ],
+        let project = self.project.clone();
+        let (id, created) = ingest_row(
+            &project,
+            &transaction,
+            &body,
+            name,
+            &identity,
+            &normalized,
+            status,
         )?;
-        project_body(&transaction, &id, &self.project, &body)?;
-        index_fts(&transaction, &id, &self.project, name, &body_json)?;
         transaction.commit()?;
         let record = self.get(&id)?;
-        Ok((record, true))
+        Ok((record, created))
+    }
+
+    /// Records an execution result together with the verdict it justifies.
+    ///
+    /// The result body has already been validated, so a `passed` outcome carries
+    /// an execution time and a reference build. The referenced test must exist;
+    /// an outcome cannot be attached to nothing.
+    pub fn ingest_result(
+        &mut self,
+        result: crate::model::ResultBody,
+        name: &str,
+        status: Option<&str>,
+        relationships: &[(crate::model::RelationType, String)],
+    ) -> Result<(Record, bool, crate::model::Verdict)> {
+        // The single most important validation in the system: a pass must carry
+        // real execution evidence. `ingest_result` is a separate path from
+        // `ingest`, so it has to validate rather than assume the caller did.
+        result.validate()?;
+        let test_id = result.test.clone();
+        let test: Record = self
+            .conn
+            .query_row(
+                "SELECT id, project, kind, name, status, domain, body, created_at, updated_at
+                 FROM records WHERE id = ?1 AND project = ?2",
+                params![test_id, self.project],
+                row_to_record,
+            )
+            .map_err(|_| {
+                Error::invalid(format!(
+                    "result.test '{test_id}' is not a record in this project; record the test before its result"
+                ))
+            })?;
+        if test.kind != RecordKind::Test {
+            return Err(Error::invalid(format!(
+                "result.test '{test_id}' is a {} record, not a test",
+                test.kind
+            )));
+        }
+        let transaction = self.conn.transaction()?;
+        let project = self.project.clone();
+        let identity = record_identity(&Body::Result(result.clone()), name, &[]);
+        let normalized = normalize_identity(&format!("{name} {identity}"));
+        let status_value =
+            status.unwrap_or_else(|| crate::model::default_status(RecordKind::Result));
+        let (record_id, created) = ingest_row(
+            &project,
+            &transaction,
+            &Body::Result(result.clone()),
+            name,
+            &identity,
+            &normalized,
+            status_value,
+        )?;
+        if created {
+            // Results are always linked to the test they observed.
+            transaction.execute(
+                "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
+                 VALUES (?1, ?2, 'verified_by', ?3, ?4)",
+                params![project, test_id, record_id, now()],
+            )?;
+            for (relation_type, target) in relationships {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![project, record_id, relation_type.as_str(), target, now()],
+                )?;
+            }
+        }
+        let reference_build = result
+            .reference_build
+            .clone()
+            .or(transaction
+                .query_row(
+                    "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+                    params![project],
+                    |row| row.get(0),
+                )
+                .optional()?)
+            .unwrap_or_default();
+        let stale = !reference_build.is_empty()
+            && result
+                .reference_build
+                .as_deref()
+                .is_some_and(|declared| declared != reference_build);
+        transaction.execute(
+            "INSERT OR REPLACE INTO verdicts
+               (project, test, outcome, result_id, executed_at, reference_build,
+                successor_build, observed, recorded_at, stale)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                project,
+                test_id,
+                result.outcome.as_str(),
+                record_id,
+                result.executed_at,
+                reference_build,
+                result.successor_build,
+                result.observed,
+                now(),
+                stale as i64
+            ],
+        )?;
+        transaction.commit()?;
+        let verdict = self
+            .governing_verdict(&test_id)?
+            .ok_or_else(|| Error::integrity("verdict was written but cannot be read back"))?;
+        let record = self.get(&record_id)?;
+        Ok((record, created, verdict))
+    }
+
+    /// Inserts a record *and* its requested relationships in one transaction
+    /// (AT-07). A relationship that cannot be created rolls the record back, so a
+    /// failed ingestion never leaves half a discovery behind.
+    pub fn ingest_with(
+        &mut self,
+        body: Body,
+        name: &str,
+        status: Option<&str>,
+        relationships: &[(crate::model::RelationType, String)],
+    ) -> Result<(Record, bool)> {
+        let transaction = self.conn.transaction()?;
+        body.validate()?;
+        let kind = body.kind();
+        if let Some(status_value) = status
+            && !crate::model::status_allowed(kind, status_value)
+        {
+            return Err(Error::invalid(format!(
+                "status '{status_value}' is not valid for {} records",
+                kind
+            )));
+        }
+        let identity = record_identity(&body, name, &[]);
+        let normalized = normalize_identity(&format!("{name} {identity}"));
+        let status_value = status.unwrap_or_else(|| crate::model::default_status(kind));
+        let project = self.project.clone();
+        let (record_id, created) = ingest_row(
+            &project,
+            &transaction,
+            &body,
+            name,
+            &identity,
+            &normalized,
+            status_value,
+        )?;
+        if created {
+            for (relation_type, target) in relationships {
+                let target_exists: Option<String> = transaction
+                    .query_row(
+                        "SELECT id FROM records WHERE id = ?1 AND project = ?2",
+                        params![target, self.project],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if target_exists.is_none() {
+                    // Dropping the transaction rolls the record back with it.
+                    return Err(Error::invalid(format!(
+                        "cannot create relationship: {target} is not a record in this project"
+                    )));
+                }
+                transaction.execute(
+                    "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        self.project,
+                        record_id,
+                        relation_type.as_str(),
+                        target,
+                        now()
+                    ],
+                )?;
+            }
+        }
+        transaction.commit()?;
+        let record = self.get(&record_id)?;
+        Ok((record, created))
     }
 
     fn next_id(
@@ -408,10 +595,57 @@ impl Store {
                 record.kind
             )));
         }
+        // AT-16: a test's verdict is evidence, not an assertion. A pass can only
+        // arrive through a `result` record with execution metadata, and the
+        // gate reads the derived verdict, not this column.
+        if record.kind == RecordKind::Test {
+            return Err(Error::invalid(
+                "a test's verification status is derived from execution results \
+                 (ingest action=result with executed_at and observed); it cannot be \
+                 set directly. Record the missing test as a task or gap instead.",
+            ));
+        }
+        // A scope exclusion needs an approving decision (AUD-005).
+        if record.kind == RecordKind::Inventory
+            && matches!(status, "excluded" | "inaccessible")
+            && !self.has_scope_approval(id)?
+        {
+            return Err(Error::unauthorized(format!(
+                "inventory {id} cannot be marked '{status}' without an approved scope \
+                 decision: record the decision in project.json scope_decisions (or as a \
+                 decision record) and call ingest action=scope_approval"
+            )));
+        }
         self.conn.execute(
             "UPDATE records SET status = ?1, updated_at = ?2 WHERE id = ?3 AND project = ?4",
             params![status, now(), id, self.project],
         )?;
+        self.get(id)
+    }
+
+    /// Changes a record's display name, leaving its identifier untouched (AT-04).
+    ///
+    /// The deduplication identity is derived from the body, never from the name,
+    /// so a rename cannot fork a record into a duplicate.
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<Record> {
+        let before = self.get(id)?;
+        let identity: String = self.conn.query_row(
+            "SELECT identity FROM records WHERE id = ?1 AND project = ?2",
+            params![id, self.project],
+            |row| row.get(0),
+        )?;
+        self.conn.execute(
+            "UPDATE records SET name = ?1, normalized = ?2, updated_at = ?3
+             WHERE id = ?4 AND project = ?5",
+            params![
+                name,
+                normalize_identity(&format!("{name} {identity}")),
+                now(),
+                id,
+                self.project
+            ],
+        )?;
+        let _ = before;
         self.get(id)
     }
 
@@ -710,6 +944,157 @@ impl Store {
         })
     }
 
+    // -----------------------------------------------------------------------
+    // Derived verification verdicts (AT-16)
+    // -----------------------------------------------------------------------
+
+    /// Projects a validated execution result into the verdict table.
+    ///
+    /// Only a `result` record that passed `ResultBody::validate` reaches here, so
+    /// a verdict always has an observed value and, for a pass, an execution time.
+    /// The verdict carries the reference build it was taken against: a later
+    /// reference change marks it stale instead of silently inheriting readiness.
+    pub fn record_verdict(
+        &mut self,
+        result_id: &str,
+        result: &crate::model::ResultBody,
+    ) -> Result<()> {
+        let reference_build = self.meta("reference_build")?;
+        let reference_build = result
+            .reference_build
+            .clone()
+            .or(reference_build)
+            .unwrap_or_default();
+        self.conn.execute(
+            "INSERT OR REPLACE INTO verdicts
+               (project, test, outcome, result_id, executed_at, reference_build,
+                successor_build, observed, recorded_at, stale)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                self.project,
+                result.test,
+                result.outcome.as_str(),
+                result_id,
+                result.executed_at,
+                reference_build,
+                result.successor_build,
+                result.observed,
+                now(),
+                result.staleness.is_some() as i64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The verdict that currently governs a test.
+    ///
+    /// The most recent executed result decides. A pass that is stale (taken
+    /// against a superseded reference build) does not govern.
+    pub fn governing_verdict(&self, test: &str) -> Result<Option<crate::model::Verdict>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT outcome, result_id, executed_at, reference_build, observed, stale
+                 FROM verdicts
+                 WHERE project = ?1 AND test = ?2
+                 ORDER BY COALESCE(executed_at, recorded_at) DESC, recorded_at DESC
+                 LIMIT 1",
+                params![self.project, test],
+                |row| {
+                    Ok(crate::model::Verdict {
+                        outcome: row.get(0)?,
+                        result_id: row.get(1)?,
+                        executed_at: row.get(2)?,
+                        reference_build: row.get(3)?,
+                        observed: row.get(4)?,
+                        stale: row.get::<_, i64>(5)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Marks every verdict taken against a different reference build as stale.
+    /// Called when the project's reference build changes (AT-17).
+    pub fn invalidate_verdicts(&mut self, current_build: &str) -> Result<usize> {
+        let changed = self.conn.execute(
+            "UPDATE verdicts SET stale = 1
+             WHERE project = ?1 AND reference_build <> '' AND reference_build <> ?2",
+            params![self.project, current_build],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn stale_verdict_count(&self) -> Result<usize> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM verdicts WHERE project = ?1 AND stale = 1",
+            params![self.project],
+            |row| row.get(0),
+        )?)
+    }
+
+    // -----------------------------------------------------------------------
+    // Scope approvals (AUD-005)
+    // -----------------------------------------------------------------------
+
+    pub fn has_scope_approval(&self, record_id: &str) -> Result<bool> {
+        let found: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM scope_approvals WHERE project = ?1 AND record_id = ?2",
+                params![self.project, record_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn approve_scope(
+        &mut self,
+        record_id: &str,
+        approved_by: &str,
+        rationale: &str,
+    ) -> Result<()> {
+        let record = self.get(record_id)?;
+        if record.kind != RecordKind::Inventory {
+            return Err(Error::invalid("scope approvals apply to inventory items"));
+        }
+        self.conn.execute(
+            "INSERT OR REPLACE INTO scope_approvals
+               (project, record_id, approved_by, rationale, approved_at, reference_build)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                self.project,
+                record_id,
+                approved_by,
+                rationale,
+                now(),
+                self.meta("reference_build")?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Inventory items whose exclusion has no approval, or whose approval is for a
+    /// superseded reference build.
+    pub fn unapproved_exclusions(&self, current_build: &str) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT r.id FROM records r
+             WHERE r.project = ?1 AND r.kind = 'inventory' AND r.status IN ('excluded','inaccessible')
+               AND NOT EXISTS (
+                   SELECT 1 FROM scope_approvals a
+                   WHERE a.project = r.project AND a.record_id = r.id
+                     AND (a.reference_build IS NULL OR a.reference_build = '' OR a.reference_build = ?2)
+               )
+             ORDER BY r.id",
+        )?;
+        let rows = statement
+            .query_map(params![self.project, current_build], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(rows)
+    }
+
     pub fn artifacts(&self) -> Result<Vec<Artifact>> {
         let mut statement = self.conn.prepare(
             "SELECT sha256, byte_size, stored_path, original_name FROM artifacts WHERE project = ?1 ORDER BY created_at",
@@ -842,44 +1227,67 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 /// Derives the deduplication identity from the body's own content.
 fn record_identity(body: &Body, name: &str, extra: &[&str]) -> String {
-    let mut parts: Vec<String> = vec![body.kind().as_str().to_string(), name.to_string()];
-    match body {
+    // The display name is presentation, not identity: an entity renamed later
+    // must still dedupe against its former self (AT-04). Bodies that carry no
+    // intrinsic key of their own (an untitled note) fall back to the name.
+    let mut parts: Vec<String> = vec![body.kind().as_str().to_string()];
+    let intrinsic = match body {
         Body::Entity(entity) => {
-            parts.push(entity.entity_type.clone());
-            if let Some(scope) = &entity.scope {
-                parts.push(scope.platform.clone().unwrap_or_default());
-                parts.push(scope.reference_build.clone().unwrap_or_default());
-            }
+            Some(format!(
+                "{}|{}|{}|{}|{}",
+                entity.entity_type,
+                Domain::code(entity.domain),
+                entity
+                    .scope
+                    .as_ref()
+                    .and_then(|scope| scope.platform.clone())
+                    .unwrap_or_default(),
+                entity
+                    .scope
+                    .as_ref()
+                    .and_then(|scope| scope.reference_build.clone())
+                    .unwrap_or_default(),
+                // The description is the substantive content: two capabilities
+                // in the same domain are not the same capability just because
+                // they share a type and a scope.
+                entity
+                    .description
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or_default()
+            ))
         }
-        Body::Evidence(evidence) => {
-            // Upstream evidence keeps its exact evidence identity so re-import is
-            // a no-op; hand-recorded evidence is keyed by locator + observation.
-            if let Some(id) = &evidence.evidence_id {
-                parts.push(id.clone());
-            } else {
-                parts.push(evidence.source.as_str().to_string());
-                parts.push(evidence.source_locator.clone());
-                parts.push(evidence.observation.clone());
-            }
-        }
-        Body::Inventory(inventory) => {
-            parts.push(inventory.source.as_str().to_string());
-            parts.push(inventory.identity.clone());
-        }
-        Body::Claim(claim) => parts.push(claim.statement.clone()),
-        Body::Gap(gap) => parts.push(gap.description.clone()),
-        Body::Requirement(requirement) => parts.push(requirement.statement.clone()),
-        Body::Contract(contract) => {
-            parts.push(contract.contract_type.as_str().to_string());
-            parts.push(crate::ids::sha256_hex(contract.content.as_bytes()));
-        }
-        Body::Decision(decision) => parts.push(decision.title.clone()),
-        Body::Task(task) => parts.push(task.title.clone()),
-        Body::Test(test) => parts.push(test.procedure.clone()),
-        Body::Result(result) => {
-            parts.push(result.test.clone());
-            parts.push(result.executed_at.clone().unwrap_or_default());
-        }
+        Body::Evidence(evidence) => evidence.evidence_id.clone(),
+        Body::Inventory(inventory) => Some(format!(
+            "{}|{}",
+            inventory.source.as_str(),
+            inventory.identity
+        )),
+        Body::Claim(claim) => Some(claim.statement.clone()),
+        Body::Gap(gap) => Some(gap.description.clone()),
+        Body::Requirement(requirement) => Some(requirement.statement.clone()),
+        Body::Contract(contract) => Some(format!(
+            "{}|{}",
+            contract.contract_type.as_str(),
+            crate::ids::sha256_hex(contract.content.as_bytes())
+        )),
+        Body::Result(result) => Some(format!("{}|{}", result.test, result.observed)),
+        Body::Decision(decision) => Some(decision.title.clone()),
+        Body::Task(task) => Some(task.title.clone()),
+        Body::Test(test) => Some(test.procedure.clone()),
+    };
+    match intrinsic {
+        Some(key) if !key.trim().is_empty() => parts.push(key),
+        _ => parts.push(name.to_string()),
+    }
+    // Hand-recorded evidence has no upstream identity, so it is keyed by where
+    // it came from and what it says.
+    if let Body::Evidence(evidence) = body
+        && evidence.evidence_id.is_none()
+    {
+        parts.push(evidence.source.as_str().to_string());
+        parts.push(evidence.source_locator.clone());
+        parts.push(evidence.observation.clone());
     }
     parts.extend(extra.iter().map(|s| (*s).to_string()));
     let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -1098,6 +1506,59 @@ fn media_type_for(path: &Path) -> Option<&'static str> {
     }
 }
 
+/// Inserts one record inside `transaction`, returning its id and whether it was new.
+///
+/// Free-standing (rather than a method) so callers can hold a mutable borrow of
+/// the connection's transaction while still reading project-scoped state.
+fn ingest_row(
+    project: &str,
+    transaction: &rusqlite::Transaction<'_>,
+    body: &Body,
+    name: &str,
+    identity: &str,
+    normalized: &str,
+    status: &str,
+) -> Result<(String, bool)> {
+    let kind = body.kind();
+    let existing_id: Option<String> = transaction
+        .query_row(
+            "SELECT id FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",
+            params![project, kind.as_str(), identity],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing_id {
+        return Ok((id, false));
+    }
+
+    let entity_type = match body {
+        Body::Entity(entity) => Some(entity.entity_type.as_str()),
+        _ => None,
+    };
+    let domain = body.domain();
+    let id = Store::next_id(project, transaction, kind, entity_type)?;
+    let body_json = serde_json::to_string(&strip_kind(body))?;
+    transaction.execute(
+            "INSERT INTO records (id, project, kind, identity, normalized, name, status, domain, body, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            params![
+                id,
+                project,
+                kind.as_str(),
+                identity,
+                normalized,
+                name,
+                status,
+                domain.map(Domain::code),
+                body_json,
+                now()
+            ],
+        )?;
+    project_body(transaction, &id, project, body)?;
+    index_fts(transaction, &id, project, name, &body_json)?;
+    Ok((id, true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1124,7 +1585,12 @@ mod tests {
     #[test]
     fn migrations_apply_once() {
         let store = Store::open_in_memory("p").unwrap();
-        assert_eq!(store.schema_version().unwrap(), "0002_inventory_index");
+        // Opening a second connection to the same database must not re-run them.
+        assert_eq!(
+            store.schema_version().unwrap(),
+            MIGRATIONS.last().unwrap().0,
+            "the reported schema version is the newest applied migration"
+        );
     }
 
     #[test]
@@ -1167,7 +1633,7 @@ mod tests {
                 Body::Entity(crate::model::EntityBody {
                     entity_type: "capability".into(),
                     domain: Domain::Capabilities,
-                    description: None,
+                    description: Some("Merge several PDF files into one".into()),
                     attributes: None,
                     scope: None,
                     aliases: vec![],
@@ -1222,14 +1688,17 @@ mod tests {
     #[test]
     fn result_must_reference_a_test() {
         let mut store = Store::open_in_memory("p").unwrap();
-        let body = Body::Result(crate::model::ResultBody {
+        let result = crate::model::ResultBody {
             test: "TST-000999".into(),
             outcome: crate::model::Outcome::Passed,
             observed: "x".into(),
             executed_at: Some("2026-01-01T00:00:00Z".into()),
             tool_version: None,
             artifact_hashes: vec![],
-        });
-        assert!(store.ingest(body, "r", None, &[]).is_err());
+            reference_build: Some("1.0.0".into()),
+            successor_build: None,
+            staleness: None,
+        };
+        assert!(store.ingest_result(result, "r", None, &[]).is_err());
     }
 }

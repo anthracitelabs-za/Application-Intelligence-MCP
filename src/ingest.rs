@@ -30,6 +30,10 @@ pub enum Action {
     ImportSymbols,
     ImportArtifactInventory,
     RecordDocumentation,
+    /// Approves an inventory exclusion or an inaccessible item (AUD-005).
+    ScopeApproval,
+    /// Changes display metadata while keeping the permanent identifier (AT-04).
+    Rename,
 }
 
 impl Action {
@@ -54,12 +58,14 @@ impl Action {
             "import_symbols" => Self::ImportSymbols,
             "import_artifact_inventory" => Self::ImportArtifactInventory,
             "record_documentation" => Self::RecordDocumentation,
+            "scope_approval" => Self::ScopeApproval,
+            "rename" => Self::Rename,
             other => {
                 return Err(Error::invalid(format!(
                     "unknown ingest action '{other}'; expected one of entity, claim, evidence, \
                      inventory, gap, requirement, contract, decision, task, test, result, relate, \
                      status, artifact, import_rea_bundle, import_unwind_inventory, import_symbols, \
-                     import_artifact_inventory, record_documentation"
+                     import_artifact_inventory, record_documentation, scope_approval, rename"
                 )));
             }
         })
@@ -93,6 +99,8 @@ pub fn run(
         Action::ImportSymbols => import_symbols(project, params),
         Action::ImportArtifactInventory => import_artifact_inventory(project, params),
         Action::RecordDocumentation => record_documentation(project, workspace, params),
+        Action::ScopeApproval => scope_approval(project, params),
+        Action::Rename => rename(project, params),
     }
 }
 
@@ -138,11 +146,11 @@ fn ingest_entity(project: &mut Project, params: &Value) -> Result<Value> {
     let name = require_str(params, "name")?;
     let status = optional_str(params, "status");
     let relationships = relationships_from(params)?;
+    // Record and relationships commit together (AT-07).
     let (record, created) =
         project
             .store
-            .ingest(Body::Entity(body), &name, status.as_deref(), &[])?;
-    apply_relationships(&mut project.store, &record.id, &relationships)?;
+            .ingest_with(Body::Entity(body), &name, status.as_deref(), &relationships)?;
     Ok(record_response(&record, created))
 }
 
@@ -201,7 +209,23 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
     let status = optional_str(params, "status");
     let body: Body = match kind {
         BodyKind::Claim => {
-            Body::Claim(serde_json::from_value(params.clone()).map_err(body_error("claim"))?)
+            let claim: crate::model::ClaimBody =
+                serde_json::from_value(params.clone()).map_err(body_error("claim"))?;
+            // `contradicts` names other claims, so it is persisted as the
+            // relationship the gap report and the export both read (AT-03).
+            // Leaving it only inside the body made a contradiction invisible.
+            let body = Body::Claim(claim);
+            let mut requested = relationships_from(params)?;
+            if let Body::Claim(claim) = &body {
+                for other in &claim.contradicts {
+                    requested.push((crate::model::RelationType::Contradicts, other.clone()));
+                }
+            }
+            let (record, created) =
+                project
+                    .store
+                    .ingest_with(body, &name, status.as_deref(), &requested)?;
+            return Ok(record_response(&record, created));
         }
         BodyKind::Evidence => {
             Body::Evidence(serde_json::from_value(params.clone()).map_err(body_error("evidence"))?)
@@ -230,18 +254,24 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
         BodyKind::Result => {
             let result: crate::model::ResultBody =
                 serde_json::from_value(params.clone()).map_err(body_error("result"))?;
-            // A result carries its outcome as status so tests can gate on either.
             let status = Some(result.outcome.as_str().to_string());
-            let body = Body::Result(result);
             let relationships = relationships_from(params)?;
-            let (record, created) = project.store.ingest(body, &name, status.as_deref(), &[])?;
-            apply_relationships(&mut project.store, &record.id, &relationships)?;
-            return Ok(record_response(&record, created));
+            // A result is the only way a test can acquire a verdict (AT-16), so it
+            // is written with the verdict it justifies in the same transaction.
+            let (record, created, verdict) =
+                project
+                    .store
+                    .ingest_result(result, &name, status.as_deref(), &relationships)?;
+            let mut response = record_response(&record, created);
+            response["verdict"] = serde_json::to_value(verdict)?;
+            return Ok(response);
         }
     };
     let relationships = relationships_from(params)?;
-    let (record, created) = project.store.ingest(body, &name, status.as_deref(), &[])?;
-    apply_relationships(&mut project.store, &record.id, &relationships)?;
+    let (record, created) =
+        project
+            .store
+            .ingest_with(body, &name, status.as_deref(), &relationships)?;
     Ok(record_response(&record, created))
 }
 
@@ -479,4 +509,45 @@ pub fn test_result_params(test_id: &str) -> Value {
         "observed": "executed",
         "executed_at": "2026-12-02T00:00:00Z",
     })
+}
+
+/// Records an approved scope decision for an inventory item.
+///
+/// The specification requires that exclusions are approved rather than asserted
+/// (§12.2). The approval names who approved it and why, so a scope reduction is
+/// attributable and reviewable rather than an unexplained absence.
+fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
+    let record = require_str(params, "record")?;
+    let approved_by = require_str(params, "approved_by")?;
+    let rationale = require_str(params, "rationale")?;
+    if approved_by.trim().is_empty() || rationale.trim().len() < 12 {
+        return Err(Error::invalid(
+            "a scope approval must name the approver and give a substantive rationale (at least 12 characters)",
+        ));
+    }
+    project
+        .store
+        .approve_scope(&record, &approved_by, &rationale)?;
+    Ok(json!({
+        "record": record,
+        "approved_by": approved_by,
+        "rationale": rationale,
+        "approval": "recorded; the exclusion is now attributable in coverage and in the Build Package"
+    }))
+}
+
+/// Renames a record's display metadata without changing its identifier.
+///
+/// §8 requires identifiers to be permanent. Only presentation fields move; the
+/// identity, kind and body stay, so relationships, evidence links and earlier
+/// references keep pointing at the same record.
+fn rename(project: &mut Project, params: &Value) -> Result<Value> {
+    let id = require_str(params, "id")?;
+    let name = require_str(params, "name")?;
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(Error::invalid("a record name cannot be empty"));
+    }
+    let record = project.store.rename(&id, trimmed)?;
+    Ok(record_response(&record, false))
 }

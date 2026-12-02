@@ -66,6 +66,13 @@ impl Error {
         Self::new(ErrorCode::Conflict, message)
     }
 
+    /// A boundary was crossed: the caller lacks the authority the operation
+    /// requires (for example approving a scope exclusion, or writing outside the
+    /// workspace).
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Unauthorized, message)
+    }
+
     pub fn integrity(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Integrity, message)
     }

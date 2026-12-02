@@ -198,6 +198,7 @@ fn full_investigation_flow_produces_a_validated_package() {
             "name": "Compression contract",
             "contract_type": "behavioural",
             "format": "gherkin",
+            "status": "approved",
             "content": "Feature: Compression\n  Scenario: Shrink a PDF\n    Given a 10 MB PDF\n    When the user compresses it\n    Then the output is smaller than 5 MB"
         }
     }));
@@ -250,10 +251,19 @@ fn full_investigation_flow_produces_a_validated_package() {
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement_id, "type": "derived_from", "target": contract_id}}));
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement_id, "type": "verified_by", "target": test_id}}));
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": capability_id, "type": "derived_from", "target": requirement_id}}));
+    // G02 asks for direct evidence of the capability itself.
+    client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": capability_id, "type": "supported_by", "target": evidence_id}}));
     // A real investigation enumerates more than one capability; the gates require
     // that discovery actually happened, so record the rest of this product's
     // capability set and give each a requirement.
-    let capability_reason = "A real application exposes several user-visible operations, and \"one capability\" must never be enough to declare an investigation complete.";
+    let mut extra_requirement_ids: Vec<String> = Vec::new();
+    // Distinct capabilities must be distinct records: identity is content-derived,
+    // so each one states what it actually does rather than sharing boilerplate.
+    let capability_reason = |operation: &str| {
+        format!(
+            "The reference build performs the '{operation}' operation: a real application exposes several user-visible operations, and one capability must never be enough to declare an investigation complete."
+        )
+    };
     for (name, domain) in [
         ("Read PDF files", "MAP-02"),
         ("Annotate PDF files", "MAP-02"),
@@ -268,7 +278,7 @@ fn full_investigation_flow_produces_a_validated_package() {
                     "type": "capability",
                     "domain": domain,
                     "status": "sufficient",
-                    "description": capability_reason
+                    "description": capability_reason(name)
                 }
             }),
         );
@@ -289,8 +299,28 @@ fn full_investigation_flow_produces_a_validated_package() {
         );
         let extra_id = extra["record"]["id"].as_str().unwrap().to_string();
         client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": entity_id, "type": "derived_from", "target": extra_id}}));
-        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": extra_id, "type": "supported_by", "target": evidence_id}}));
+        // G02 asks whether discovery observed this capability, not whether some
+        // other capability was evidenced, so each one carries its own evidence.
+        let own_evidence = client.call(
+            "ingest",
+            json!({
+                "slug": "demo-app",
+                "action": "evidence",
+                "params": {
+                    "name": format!("{name} observed in the reference build"),
+                    "source": "runtime",
+                    "source_locator": format!("reference-build:menu/{name}"),
+                    "observation": format!("The reference build exposes the '{name}' operation"),
+                    "collection_method": "launched the reference build and opened the menu",
+                    "confidence": "observed"
+                }
+            }),
+        );
+        let own_evidence_id = own_evidence["record"]["id"].as_str().unwrap().to_string();
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": entity_id, "type": "supported_by", "target": own_evidence_id}}));
+        client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": extra_id, "type": "supported_by", "target": own_evidence_id}}));
         client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": extra_id, "type": "verified_by", "target": test_id}}));
+        extra_requirement_ids.push(extra_id);
     }
     // Every mandatory requirement needs a contract (G05).
     let shared_contract = client.call(
@@ -302,6 +332,7 @@ fn full_investigation_flow_produces_a_validated_package() {
                 "name": "Document operations contract",
                 "contract_type": "behavioural",
                 "format": "gherkin",
+                "status": "approved",
                 "content": "Feature: Document operations\n  Scenario: Open, annotate and read\n    Given a PDF document\n    Then the successor renders every page"
             }
         }),
@@ -310,7 +341,7 @@ fn full_investigation_flow_produces_a_validated_package() {
         .as_str()
         .unwrap()
         .to_string();
-    for requirement in &["REQ-000002", "REQ-000003"] {
+    for requirement in &extra_requirement_ids {
         client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": requirement, "type": "derived_from", "target": shared_contract_id}}));
     }
     for inventory_id in ["INV-000001", "INV-000002"] {
@@ -329,14 +360,17 @@ fn full_investigation_flow_produces_a_validated_package() {
                 "test": test_id,
                 "outcome": "passed",
                 "observed": "reference produced 4.1 MB, successor produced 4.0 MB, both 12 pages",
-                "executed_at": "2026-12-02T10:00:00Z"
+                "executed_at": "2026-12-02T10:00:00Z",
+                "reference_build": "1.0.0"
             }
         }),
     );
-    let _ = result;
-
-    // The test record itself must be marked passed for G08 to pass.
-    client.call("ingest", json!({"slug": "demo-app", "action": "status", "params": {"id": test_id, "status": "passed"}}));
+    assert_eq!(
+        result["record"]["kind"], "result",
+        "the execution result was recorded: {result}"
+    );
+    // G08 reads the derived verdict, not a hand-set test status: there is
+    // deliberately no supported way to declare a test passed.
 
     let validation = client.call("validate", json!({"slug": "demo-app"}));
     assert_eq!(validation["ready"], true, "validation: {validation}");
@@ -442,7 +476,7 @@ fn server_restart_preserves_investigation_state() {
         "unaccounted state survived restart: {gaps}"
     );
     let inspected = client.call("project", json!({"action": "inspect", "slug": "demo"}));
-    assert_eq!(inspected["schema_version"], "0002_inventory_index");
+    assert_eq!(inspected["schema_version"], "0004_scope_approvals");
     // Readiness is still honestly false after restart.
     let validation = client.call("validate", json!({"slug": "demo"}));
     assert_eq!(validation["ready"], false);

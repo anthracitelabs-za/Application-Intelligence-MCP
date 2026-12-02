@@ -1,10 +1,11 @@
-//! Framework acceptance tests AT-01..AT-04 and AT-20 over the real MCP binary
-//! (specification §15, Phase 11).
+//! Readiness regression tests over the real MCP binary.
 //!
-//! These are the tests that must fail if the platform can be talked into
-//! declaring a project ready without an actual investigation. They deliberately
-//! drive the public tools rather than the Rust API: the guarantee is about what
-//! an agent can accomplish through the protocol.
+//! These are *not* the framework acceptance tests of specification §19 (those
+//! live in `acceptance_at.rs` under their authoritative AT identifiers). These
+//! guard the specific failure mode the platform exists to prevent: an agent
+//! talking itself into "ready" without an investigation. They deliberately drive
+//! the public tools, because the guarantee is about what an agent can do through
+//! the protocol — not what the Rust API happens to allow.
 
 mod common;
 
@@ -48,8 +49,8 @@ fn ingest(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Va
 }
 
 #[test]
-fn at_01_an_empty_project_is_never_ready() {
-    // AT-01: no evidence of work, no readiness. Every gate that asks a question
+fn an_empty_project_is_never_ready() {
+    // No evidence of work, no readiness. Every gate that asks a question
     // about the application must fail rather than pass over an empty set.
     let dir = workspace("at01");
     let mut client = McpClient::start(&dir);
@@ -70,15 +71,15 @@ fn at_01_an_empty_project_is_never_ready() {
         );
     }
     assert_eq!(
-        gate(&report, "G02")["measured"]["capabilities_required"],
-        json!(3),
-        "the capability floor is reported, not hidden"
+        gate(&report, "G02")["passed"],
+        json!(false),
+        "an empty project cannot claim investigation: {report}"
     );
 }
 
 #[test]
-fn at_02_discovery_needs_both_legs_or_a_recorded_blocker() {
-    // AT-02/FR-07: documentation alone is not discovery, and technical work alone
+fn discovery_needs_both_legs_or_a_recorded_blocker() {
+    // FR-07: documentation alone is not discovery, and technical work alone
     // is not discovery. A recorded blocker is the only alternative.
     let dir = workspace("at02");
     let mut client = McpClient::start(&dir);
@@ -91,7 +92,8 @@ fn at_02_discovery_needs_both_legs_or_a_recorded_blocker() {
         json!({
             "name": "Share sheet documentation",
             "source": "documentation",
-            "identity": "docs:https://example.invalid/docs#share"
+            "identity": "docs:https://example.invalid/docs#share",
+            "status": "accounted"
         }),
     );
     let documentation_only = validate(&mut client, "legs");
@@ -109,7 +111,7 @@ fn at_02_discovery_needs_both_legs_or_a_recorded_blocker() {
             "name": "ShareActivity",
             "source": "runtime",
             "identity": "runtime:share:button",
-            "status": "excluded",
+            "status": "accounted",
             "note": "accounted by the documentation review for this fixture"
         }),
     );
@@ -122,8 +124,8 @@ fn at_02_discovery_needs_both_legs_or_a_recorded_blocker() {
 }
 
 #[test]
-fn at_03_imported_inventory_must_be_accounted_before_g02() {
-    // AT-03: importing a manifest does not investigate it.
+fn imported_inventory_must_be_accounted_before_the_investigation_gate() {
+    // Importing a manifest does not investigate it: importing a manifest does not investigate it.
     let dir = workspace("at03");
     let mut client = McpClient::start(&dir);
     create(&mut client, "inventory");
@@ -155,8 +157,8 @@ fn at_03_imported_inventory_must_be_accounted_before_g02() {
 }
 
 #[test]
-fn at_04_a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
-    // AT-04/AT-20: G06 without criteria or tests, and G08 without an executed
+fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
+    // G06/G08: G06 without criteria or tests, and G08 without an executed
     // result, must both block.
     let dir = workspace("at04");
     let mut client = McpClient::start(&dir);
@@ -245,8 +247,8 @@ fn at_04_a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
 }
 
 #[test]
-fn at_05_integrity_breaks_on_a_tampered_artifact() {
-    // AT-13/AT-05: G07 verifies stored bytes, not just rows.
+fn integrity_breaks_on_a_tampered_artifact() {
+    // G07: G07 verifies stored bytes, not just rows.
     let dir = workspace("at05");
     let mut client = McpClient::start(&dir);
     create(&mut client, "artifact");
