@@ -110,7 +110,7 @@ Pick the method per question, and prefer the tool that can answer it most direct
 REA/Ghidra analysis; if the environment cannot, record a `gap` with `kind: blocker` naming
 the missing capability. Android DEX uses JADX, not Ghidra.
 
-**REA evidence import.** Export with REA (`export_evidence_bundle` from the MCP session, or
+**REA evidence import.** Have REA export the bundle (from the MCP session, or
 `rea evidence-export` in the CLI), copy the bundle into the workspace, then
 `ingest action=import_rea_bundle {path}`. Never retype REA findings by hand: the bundle keeps
 evidence identity, tool versions, limitations and confidence intact.

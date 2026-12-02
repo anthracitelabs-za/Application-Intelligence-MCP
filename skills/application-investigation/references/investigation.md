@@ -30,7 +30,7 @@ result — if the engine cannot run, record a blocker.
 # In an REA MCP session, or with the rea CLI:
 open_binary <authorized path>            (provider: ghidra | jadx | ...)
 analyze / decompile / xrefs / ...        as needed for the question
-export_evidence_bundle <bundle path>     (or: rea evidence-export in.json out.json)
+rea evidence-export in.json out.json     (canonical bundle export)
 ```
 
 Then copy the bundle into the project workspace and
