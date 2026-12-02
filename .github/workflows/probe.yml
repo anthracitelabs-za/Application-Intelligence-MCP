@@ -1,24 +1,23 @@
 name: vendor-deps
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   vendor:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - run: cargo fetch --locked=false 2>&1 | tail -5
-      - name: Vendor into orphan branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch and vendor
         run: |
-          set -euo pipefail
-          cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml
-          du -sh vendor; find vendor -maxdepth 1 -type d | wc -l
+          set -uo pipefail
+          exec > >(tee -a /tmp/log) 2>&1
+          set -x
+          cargo fetch || { echo "::error::cargo fetch failed"; tail -c 4000 /tmp/log | tr '\n' ' ' | sed 's/::error:://g'; exit 1; }
+          cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || { echo "::error::cargo vendor failed"; tail -c 4000 /tmp/log | tr '\n' ' ' | sed 's/::error:://g'; exit 1; }
+          du -sh vendor
           git config user.name "vendor-bot"; git config user.email "vendor@invalid"
-          git checkout --orphan vendor-deps
-          git rm -r --cached . >/dev/null
-          git add -f vendor Cargo.lock
-          git commit -q -m "vendor: cargo dependencies for offline builds"
-          git push -f origin vendor-deps
+          git checkout --orphan vendor-deps || exit 1
+          git rm -r --cached . >/dev/null || true
+          git add -f vendor Cargo.lock || exit 1
+          git commit -q -m "vendor: cargo dependencies for offline builds" || exit 1
+          git push -f origin vendor-deps || { echo "::error::push failed"; tail -c 4000 /tmp/log | tr '\n' ' ' | sed 's/::error:://g'; exit 1; }
