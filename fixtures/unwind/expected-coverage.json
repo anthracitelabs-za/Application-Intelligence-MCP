@@ -1,0 +1,17 @@
+{
+  "note": "Documented set retains 4 of 7 candidates, so coverage is 57%. `missing` must name exactly the three undocumented items.",
+  "total": 7,
+  "covered": 4,
+  "coverage_pct": 57,
+  "documented": [
+    "class:src/compress.ts:Compressor",
+    "function:src/compress.ts:compress",
+    "file:src/compress.ts:compress.ts",
+    "endpoint:src/routes.ts:POST /compress"
+  ],
+  "missing": [
+    "CompressionJob",
+    "registerRoutes",
+    "routes.ts"
+  ]
+}

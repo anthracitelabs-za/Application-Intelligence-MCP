@@ -3,3 +3,4 @@ target/
 projects/
 .cargo/config.toml
 vendor-log.txt
+upstream/
