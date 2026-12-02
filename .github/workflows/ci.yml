@@ -62,7 +62,7 @@ jobs:
           echo "== publish" >> ./vendor-log.txt
           # A shallow single-branch checkout may not have `origin/main`; any base
           # commit is a valid parent for the dependency branch.
-          base="$(git rev-parse origin/main 2>/dev/null || git rev-parse HEAD)"
+          base="$(git rev-parse --verify --quiet origin/main^{commit} || git rev-parse HEAD)"
           echo "base=$base" >> ./vendor-log.txt
           out=/tmp/publish-out.txt
           if ! ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" >"$out" 2>&1; then

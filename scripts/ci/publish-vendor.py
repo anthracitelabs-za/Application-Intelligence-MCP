@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import traceback
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -34,8 +35,12 @@ def api(method, path, payload=None):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode(errors="replace")[:2000]
+        raise RuntimeError(f"{method} {path} -> {error.code}: {detail}") from None
 
 
 def blob(content):
