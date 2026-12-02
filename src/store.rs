@@ -249,10 +249,10 @@ impl Store {
         identity_extra: &[&str],
     ) -> Result<(Record, bool)> {
         let mut body = body;
-        if let Body::Inventory(inventory) = &mut body {
-            if inventory.display_name.trim().is_empty() {
-                inventory.display_name = name.to_string();
-            }
+        if let Body::Inventory(inventory) = &mut body
+            && inventory.display_name.trim().is_empty()
+        {
+            inventory.display_name = name.to_string();
         }
         body.validate()?;
         let kind = body.kind();

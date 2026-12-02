@@ -403,10 +403,9 @@ fn export_refuses_while_gates_fail_and_draft_export_is_marked_incomplete() {
         serde_json::from_str(&std::fs::read_to_string(manifest_path).unwrap()).unwrap();
     assert_eq!(manifest["validation"]["ready"], false);
     assert!(
-        manifest["validation"]["blocking_gates"]
+        !manifest["validation"]["blocking_gates"]
             .as_array()
             .unwrap()
-            .len()
-            > 0
+            .is_empty()
     );
 }
