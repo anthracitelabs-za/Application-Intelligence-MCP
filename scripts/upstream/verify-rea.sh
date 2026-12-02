@@ -49,55 +49,37 @@ if missing:
 print("required REA tools present:", ", ".join(required))
 PY
 
-echo "== evidence bundle round-trip through rea evidence-export"
-cat > "$workdir/bundle.json" <<'JSON'
-{
-  "evidence_format": 2,
-  "artifacts": [{"digest": {"sha256": "abababababababababababababababababababababababababababababababab"}, "format": "elf"}],
-  "providers": [{"id": "ghidra", "name": "Ghidra", "version": "11.4.2"}],
-  "environments": [],
-  "scenarios": [],
-  "captures": [],
-  "unknowns": [],
-  "records": [{
-    "evidence_format": 2,
-    "evidence_id": "ev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "subject": {"identity": {"kind": "file", "sha256": "abababababababababababababababababababababababababababababababab", "selection": null}, "name": "compress", "local_path": "/authorized/bin/compress"},
-    "provider": {"id": "ghidra", "name": "Ghidra", "version": "11.4.2"},
-    "analysis_profile": null,
-    "predicate_type": "rea.analysis",
-    "operation": "decompile",
-    "parameters": {"address": "0x1000"},
-    "raw_result": null,
-    "normalized_result": {"decompiled": "int main(void) { return 0; }"},
-    "confidence": "observed",
-    "authority": "shipped-artifact",
-    "environment": null,
-    "limitations": ["packed sections were not unpacked"],
-    "relationship_coverage": null,
-    "locations": [{"kind": "address", "address": "0x1000"}],
-    "evidence_links": []
-  }]
-}
-JSON
-"$rea" evidence-import "$workdir/bundle.json" > "$workdir/import.txt" 2>&1 || {
+echo "== evidence bundle round-trip through the rea evidence CLI"
+# fixtures/rea/evidence-bundle.json is a genuine canonical format-2 bundle: each
+# evidence_id is derived from that record's semantic content exactly as REA
+# computes it, so REA accepts it and re-exports an identical identity.
+bundle="$root/fixtures/rea/evidence-bundle.json"
+"$rea" evidence-import "$bundle" > "$workdir/import.txt" 2>&1 || {
   cat "$workdir/import.txt"
   annotate "rea evidence-import rejected the format-2 fixture"
   exit 1
 }
 cat "$workdir/import.txt"
-"$rea" evidence-export "$workdir/bundle.json" "$workdir/canonical.json" > "$workdir/export.txt" 2>&1 || {
+"$rea" evidence-export "$bundle" "$workdir/canonical.json" --overwrite > "$workdir/export.txt" 2>&1 || {
   cat "$workdir/export.txt"
   annotate "rea evidence-export failed"
   exit 1
 }
-python3 - "$workdir/canonical.json" <<'PY'
+cat "$workdir/export.txt"
+python3 - "$bundle" "$workdir/canonical.json" <<'PY'
 import json, sys
-bundle = json.load(open(sys.argv[1]))
-assert bundle["evidence_format"] == 2, bundle.get("evidence_format")
-assert len(bundle["records"]) == 1
-assert bundle["records"][0]["evidence_id"].startswith("ev_")
-print("canonical bundle verified:", bundle["records"][0]["evidence_id"])
+source = json.load(open(sys.argv[1]))
+canonical = json.load(open(sys.argv[2]))
+assert canonical["evidence_format"] == 2, canonical.get("evidence_format")
+assert len(canonical["records"]) == 1
+record = canonical["records"][0]
+assert record["evidence_id"].startswith("ev_")
+assert record["evidence_id"] == source["records"][0]["evidence_id"], (
+    "REA re-derived a different evidence identity; the fixture is no longer canonical"
+)
+assert record["confidence"] == "observed"
+assert record["limitations"] == ["packed sections were not unpacked"]
+print("canonical bundle verified:", record["evidence_id"])
 PY
 
 echo "REA verification passed"

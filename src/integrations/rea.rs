@@ -466,7 +466,11 @@ pub fn fixture_bundle() -> Value {
     serde_json::json!({
         "evidence_format": 2,
         "artifacts": [
-            {"digest": {"sha256": "ab".repeat(32)}, "format": "elf"}
+            {
+                "digest": {"sha256": "ab".repeat(32)},
+                "format": "elf",
+                "architecture": null,
+            }
         ],
         "providers": [{"id": "ghidra", "name": "Ghidra", "version": "11.4.2"}],
         "environments": [],
@@ -476,9 +480,17 @@ pub fn fixture_bundle() -> Value {
         "records": [
             {
                 "evidence_format": 2,
-                "evidence_id": "ev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                // Semantic identity: sha256 of the canonical semantic content, as REA
+                // computes it. fixtures/rea/evidence-bundle.json carries the same
+                // record and is accepted by the real `rea evidence-import`.
+                "evidence_id": "ev_8b7e0bda39f7f5f8c0098971e66f21808693be6b901808d821cc8b5c786e4b2e",
                 "subject": {
-                    "identity": {"kind": "file", "sha256": "ab".repeat(32), "selection": null},
+                    "identity": {
+                        "kind": "file",
+                        "sha256": "ab".repeat(32),
+                        "selection": null,
+                        "format": "elf",
+                    },
                     "name": "compress",
                     "local_path": "/authorized/bin/compress"
                 },
@@ -625,7 +637,7 @@ mod tests {
         let body = map_record(record).unwrap();
         assert_eq!(
             body.evidence_id.as_deref(),
-            Some("ev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            Some("ev_8b7e0bda39f7f5f8c0098971e66f21808693be6b901808d821cc8b5c786e4b2e")
         );
         assert_eq!(body.confidence, Confidence::Observed);
         assert_eq!(body.source, EvidenceSource::Binary);

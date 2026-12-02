@@ -1,0 +1,69 @@
+{
+  "artifacts": [
+    {
+      "architecture": null,
+      "digest": {
+        "sha256": "abababababababababababababababababababababababababababababababab"
+      },
+      "format": "elf"
+    }
+  ],
+  "captures": [],
+  "environments": [],
+  "evidence_format": 2,
+  "providers": [
+    {
+      "id": "ghidra",
+      "name": "Ghidra",
+      "version": "11.4.2"
+    }
+  ],
+  "records": [
+    {
+      "analysis_profile": null,
+      "authority": "shipped-artifact",
+      "confidence": "observed",
+      "environment": null,
+      "evidence_format": 2,
+      "evidence_id": "ev_8b7e0bda39f7f5f8c0098971e66f21808693be6b901808d821cc8b5c786e4b2e",
+      "evidence_links": [],
+      "limitations": [
+        "packed sections were not unpacked"
+      ],
+      "locations": [
+        {
+          "address": "0x1000",
+          "kind": "address"
+        }
+      ],
+      "normalized_result": {
+        "decompiled": "int main(void) { return 0; }"
+      },
+      "operation": "decompile",
+      "parameters": {
+        "address": "0x1000"
+      },
+      "predicate_type": "rea.analysis",
+      "provider": {
+        "id": "ghidra",
+        "name": "Ghidra",
+        "version": "11.4.2"
+      },
+      "raw_result": null,
+      "relationship_coverage": null,
+      "subject": {
+        "identity": {
+          "architecture": null,
+          "format": "elf",
+          "kind": "file",
+          "selection": null,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        },
+        "local_path": "/authorized/bin/compress",
+        "name": "compress"
+      }
+    }
+  ],
+  "scenarios": [],
+  "unknowns": []
+}

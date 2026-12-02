@@ -31,6 +31,33 @@ fn rea_evidence_contract_is_still_the_one_we_adapt() {
         format.contains("export const EVIDENCE_FORMAT_REVISION = 2;"),
         "REA evidence format revision changed; update src/integrations/rea.rs and this contract"
     );
+    // Evidence identity is derived from the record's semantic content, so a
+    // fixture only round-trips through the real REA CLI while that content and
+    // the derivation both hold. Pin the derivation alongside the format.
+    let digest = read(&rea.join("src/domain/canonicalDigest.ts"));
+    assert!(
+        digest.contains("sha256Hex") && digest.contains("JSON.stringify"),
+        "REA canonical digest changed shape; re-derive fixtures/rea/evidence-bundle.json"
+    );
+    let evidence_source = read(&rea.join("src/domain/evidence.ts"));
+    for member in [
+        "subject:",
+        "provider:",
+        "predicate_type:",
+        "operation:",
+        "parameters:",
+        "normalized_result:",
+        "confidence:",
+        "authority:",
+        "limitations:",
+        "locations:",
+        "evidence_links:",
+    ] {
+        assert!(
+            evidence_source.contains(member),
+            "REA evidence records no longer carry `{member}`"
+        );
+    }
     let bundle = read(&rea.join("src/domain/evidenceBundle.ts"));
     for member in [
         "evidence_format",
