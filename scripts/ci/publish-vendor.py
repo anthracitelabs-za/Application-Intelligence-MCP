@@ -16,6 +16,7 @@ import shutil
 import sys
 import traceback
 import urllib.request
+import zipfile
 
 REPOSITORY = os.environ["GITHUB_REPOSITORY"]
 TOKEN = os.environ["GH_TOKEN"]
@@ -45,23 +46,21 @@ def blob(content):
     )["sha"]
 
 
-def archive_entries(prefixes):
-    """Turns the vendored tree into one git archive blob.
+def archive_entries(source, destination):
+    """Packs a directory tree into zip64 chunks.
 
-    Uploading ~7000 individual blobs costs thousands of API round-trips and can
-    take ten minutes; a single tar passed through `git archive`-compatible
-    extraction is a handful of requests. The archive is extracted with
-    `git archive` in `checkout-vendor`, so both paths use the same format.
+    Uploading ~7000 individual blobs costs thousands of API round-trips; a single
+    archive is a handful of requests. Zip64 is used because a dependency set can
+    exceed the 4 GB offset limit of plain zip, and `zipfile` writes the
+    directory metadata needed to restore executables and empty directories.
     """
-    import subprocess
-
-    result = subprocess.run(
-        ["tar", "--create", "--format=gnu", *prefixes],
-        check=True,
-        capture_output=True,
-    )
-    print(f"archive: {len(result.stdout)} bytes", file=sys.stderr)
-    return result.stdout
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as bundle:
+        for root, dirs, files in os.walk(source):
+            dirs.sort()
+            for name in sorted(files):
+                full = os.path.join(root, name)
+                bundle.write(full, full)
+    print(f"archive: {os.path.getsize(destination)} bytes", file=sys.stderr)
 
 
 def publish_tree(entries, base, message):
@@ -91,21 +90,42 @@ def publish_diagnostics(base, note):
 
 def main():
     status, base = sys.argv[1], sys.argv[2]
-    # The archive member list must be relative to the repository root.
     shutil.copyfile(LOG, "vendor-log.txt")
     if status != "0":
         print("published diagnostics:", publish_diagnostics(base, "dependency fetch failed"))
         return 1
+    archive_entries("vendor", "/tmp/vendor-deps.zip")
     entries = [
-        {
-            "path": "vendor-deps.tar",
-            "mode": "100644",
-            "type": "blob",
-            "sha": blob(archive_entries(["vendor", "Cargo.lock", "vendor-log.txt"])),
-        },
         {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
         {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open("vendor-log.txt", "rb").read())},
     ]
+    # GitHub rejects blobs above ~100 MB; 16 MB chunks stay well inside the limit
+    # and keep each request short enough not to hit the API gateway timeout. The
+    # chunk count is stored in its own small file so the consumer needs no index.
+    with open("/tmp/vendor-deps.zip", "rb") as archive:
+        index = 0
+        while True:
+            chunk = archive.read(16 * 1024 * 1024)
+            if not chunk:
+                break
+            entries.append(
+                {
+                    "path": f"vendor-deps.zip.part{index:03d}",
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": blob(chunk),
+                }
+            )
+            index += 1
+    entries.append(
+        {
+            "path": "vendor-deps.zip.parts",
+            "mode": "100644",
+            "type": "blob",
+            "sha": blob(str(index).encode()),
+        }
+    )
+    print(f"archive is {index} chunks", file=sys.stderr)
     commit = publish_tree(entries, base, "vendor: cargo dependencies for offline builds")
     print(f"published dependency archive as {commit}")
     return 0
@@ -113,11 +133,12 @@ def main():
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
-    except BaseException:
+        code = main()
+    except Exception:
         traceback.print_exc()
         try:
             print("published diagnostics:", publish_diagnostics(sys.argv[2], "publish failed"))
         except Exception as nested:
             print("could not publish diagnostics:", nested)
-        raise
+        sys.exit(1)
+    sys.exit(code)
