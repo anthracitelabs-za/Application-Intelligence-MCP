@@ -58,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          echo "== publish" >> /tmp/job-log.txt
+          cp /tmp/job-log.txt ./vendor-log.txt; echo "== publish" >> ./vendor-log.txt
           ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$(git rev-parse origin/main)"
 
   quality:

@@ -12,6 +12,7 @@ Environment: GH_TOKEN, GITHUB_REPOSITORY. Usage: publish-vendor.py <status> <bas
 import base64
 import json
 import os
+import shutil
 import sys
 import traceback
 import urllib.request
@@ -59,6 +60,7 @@ def archive_entries(prefixes):
         check=True,
         capture_output=True,
     )
+    print(f"archive: {len(result.stdout)} bytes", file=sys.stderr)
     return result.stdout
 
 
@@ -89,13 +91,20 @@ def publish_diagnostics(base, note):
 
 def main():
     status, base = sys.argv[1], sys.argv[2]
+    # The archive member list must be relative to the repository root.
+    shutil.copyfile(LOG, "vendor-log.txt")
     if status != "0":
         print("published diagnostics:", publish_diagnostics(base, "dependency fetch failed"))
         return 1
     entries = [
-        {"path": "vendor-deps.tar", "mode": "100644", "type": "blob", "sha": blob(archive_entries(["vendor", "Cargo.lock", LOG]))},
+        {
+            "path": "vendor-deps.tar",
+            "mode": "100644",
+            "type": "blob",
+            "sha": blob(archive_entries(["vendor", "Cargo.lock", "vendor-log.txt"])),
+        },
         {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
-        {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open(LOG, "rb").read())},
+        {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open("vendor-log.txt", "rb").read())},
     ]
     commit = publish_tree(entries, base, "vendor: cargo dependencies for offline builds")
     print(f"published dependency archive as {commit}")
