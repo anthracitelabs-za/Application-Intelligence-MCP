@@ -58,8 +58,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          cp /tmp/job-log.txt ./vendor-log.txt; echo "== publish" >> ./vendor-log.txt
-          ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$(git rev-parse origin/main)"
+          cp /tmp/job-log.txt ./vendor-log.txt
+          echo "== publish" >> ./vendor-log.txt
+          # A shallow single-branch checkout may not have `origin/main`; any base
+          # commit is a valid parent for the dependency branch.
+          base="$(git rev-parse origin/main 2>/dev/null || git rev-parse HEAD)"
+          echo "base=$base" >> ./vendor-log.txt
+          ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" 2>&1 | tee -a ./vendor-log.txt
 
   quality:
     runs-on: ubuntu-latest
