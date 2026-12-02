@@ -63,6 +63,12 @@ jobs:
           git checkout --orphan vendor-deps >/dev/null 2>&1
           git rm -r --cached . >/dev/null 2>&1
           cp /tmp/log ./vendor-log.txt
+          # Never force-push the working branch, even if the orphan checkout
+          # fails: the forced update would discard the branch's commits.
+          if [ "$(git rev-parse --abbrev-ref HEAD)" != "vendor-deps" ] || [ "$(git rev-list --count HEAD)" != 0 ]; then
+            echo "refusing to publish: unexpected repository state" | tee -a vendor-log.txt
+            exit 1
+          fi
           if [ "$status" = 0 ]; then
             git add -f vendor Cargo.lock vendor-log.txt
             git commit -q -m "vendor: dependency set for ${GITHUB_SHA:-manual}" || true
