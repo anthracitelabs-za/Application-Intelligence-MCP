@@ -34,7 +34,15 @@ import json, sys
 tools = json.load(open(sys.argv[1]))
 names = sorted(tool["name"] for tool in tools)
 print(f"REA exposes {len(names)} tools")
-required = ["analyze", "open_binary", "export_evidence_bundle", "import_evidence_bundle"]
+required = [
+    "open_binary",
+    "inspect_analysis_view",
+    "inspect_api_contract",
+    "inspect_adb_package",
+    "capture_adb_screen",
+    "evaluate_reconstruction_coverage",
+    "verify_reconstruction",
+]
 missing = [name for name in required if name not in names]
 if missing:
     raise SystemExit(f"REA is missing expected tools: {missing}\nFound: {names}")

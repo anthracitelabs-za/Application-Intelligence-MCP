@@ -38,7 +38,7 @@ The machine-readable form of this table is `upstream.lock.json` in the repositor
   `rea compare <left> <right>`. Records are sorted by `evidence_id`; the format is
   canonical and deterministic.
 * **Conclusion:** the Rust core must not re-implement analysis. It imports REA
-  evidence bundles (CLI export or MCP `export_evidence_bundle`) and maps evidence
+  evidence bundles (`rea evidence-export` / `rea evidence-import`) and maps evidence
   fields onto the canonical model, preserving identifiers verbatim
   (`ext:<evidence_id>`).
 
