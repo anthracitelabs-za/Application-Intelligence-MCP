@@ -26,6 +26,7 @@ rea="$workdir/node_modules/.bin/rea"
 
 echo "== rea --version"
 "$rea" --version
+echo "== node $(node --version) at $(command -v node)"
 
 echo "== rea mcp tool discovery"
 node "$root/scripts/upstream/mcp-probe.mjs" "$rea" "mcp" > "$workdir/tools.json"
@@ -56,13 +57,13 @@ echo "== evidence bundle round-trip through the rea evidence CLI"
 bundle="$root/fixtures/rea/evidence-bundle.json"
 "$rea" evidence-import "$bundle" > "$workdir/import.txt" 2>&1 || {
   cat "$workdir/import.txt"
-  annotate "rea evidence-import rejected the format-2 fixture"
+  annotate "rea evidence-import rejected the fixture: $(tr '\n' ' ' < "$workdir/import.txt" | head -c 1500)"
   exit 1
 }
 cat "$workdir/import.txt"
 "$rea" evidence-export "$bundle" "$workdir/canonical.json" --overwrite > "$workdir/export.txt" 2>&1 || {
   cat "$workdir/export.txt"
-  annotate "rea evidence-export failed"
+  annotate "rea evidence-export failed: $(tr '\n' ' ' < "$workdir/export.txt" | head -c 1500)"
   exit 1
 }
 cat "$workdir/export.txt"
