@@ -54,12 +54,18 @@ def archive_entries(source, destination):
     exceed the 4 GB offset limit of plain zip, and `zipfile` writes the
     directory metadata needed to restore executables and empty directories.
     """
+    # Crates in the registry can carry timestamps before 1980, which zip cannot
+    # represent; clamp them rather than failing the publication.
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as bundle:
         for root, dirs, files in os.walk(source):
             dirs.sort()
             for name in sorted(files):
                 full = os.path.join(root, name)
-                bundle.write(full, full)
+                info = zipfile.ZipInfo(full, date_time=(1980, 1, 1, 0, 0, 0))
+                info.external_attr = (os.stat(full).st_mode & 0xFFFF) << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with open(full, "rb") as handle:
+                    bundle.writestr(info, handle.read())
     print(f"archive: {os.path.getsize(destination)} bytes", file=sys.stderr)
 
 
