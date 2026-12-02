@@ -71,14 +71,19 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 
 ## Verification status (2026-12-02)
 
-* Local: `cargo test --offline` → 50 passing (37 lib, 5 protocol, 3 Unwind parity,
-  5 upstream contract); `cargo fmt --check` clean; `cargo clippy --all-targets -D
-  warnings` clean.
-* CI run 46945340830: `vendor`, `quality`, `security` and `upstream` all success.
+* Local: `cargo test --offline` → 55 passing (37 lib, 5 protocol, 5 acceptance
+  gates, 3 Unwind parity, 5 upstream contract); `cargo fmt --check` clean;
+  `cargo clippy --all-targets -D warnings` clean.
+* CI run 46949261947: `vendor`, `quality`, `security` and `upstream` all success.
   The upstream job clones the pinned revisions, runs the contract tests, installs
   `rea-agents` 7.0.0, probes its MCP tool list, round-trips a canonical evidence
   bundle through `rea evidence-import`/`evidence-export`, and re-runs the Unwind
   coverage parity check against the pinned scanner.
+* Adversarial audit found a real readines hole: an empty project passed G02, G04
+  and G08 because every measurement was a ratio over zero. Fixed by measuring
+  substance — G02 needs discovery to have enumerated capabilities, G04 needs a
+  capability, G06 needs a mandatory requirement, G08 needs an executed test —
+  and covered by `tests/acceptance_gates.rs` (AT-01..AT-05).
 * Fixed along the way: the REA tool names we asserted did not exist (REA exposes
   `open_binary`/`inspect_analysis_view`/ADB and reconstruction tools, and exports
   bundles through its CLI); the evidence fixture used a placeholder id that real
@@ -96,8 +101,9 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 
 ## Next actions
 
-1. Adversarial review of the gates and coverage arithmetic against the specification
-   (Phase 11): look for ways a partially investigated project could report ready.
+1. Continue the adversarial review: the vacuous-project hole is closed and
+   covered; next look at coverage arithmetic and export (draft packages must
+   state their blocking gates) and at scope-exclusion approvals.
 2. Benchmark ladder levels 1–6 (specification §14), starting with the smallest
    open-source application and ending with Adobe Acrobat Mobile.
 3. AT-01..AT-20 acceptance-test traceability table in `docs/`.
