@@ -31,7 +31,14 @@ fetch() {
     git -C "$target" remote add origin "$repository"
   fi
   if ! git -C "$target" cat-file -e "$revision^{commit}" 2>/dev/null; then
-    git -C "$target" fetch -q --depth 1 origin "$revision"
+    # Some hosts refuse fetching an unadvertised SHA; fall back to a shallow
+    # fetch of every branch head, then verify the pinned revision is present.
+    git -C "$target" fetch -q --depth 1 origin "$revision" 2>/dev/null \
+      || git -C "$target" fetch -q --depth 1 origin '+refs/heads/*:refs/remotes/origin/*'
+    if ! git -C "$target" cat-file -e "$revision^{commit}" 2>/dev/null; then
+      echo "could not fetch pinned revision $revision of $name" >&2
+      exit 1
+    fi
   fi
   git -C "$target" -c advice.detachedHead=false checkout -q "$revision"
   echo "$name $(git -C "$target" rev-parse HEAD)"
