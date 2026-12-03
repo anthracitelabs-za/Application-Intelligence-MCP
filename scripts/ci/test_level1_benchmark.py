@@ -436,6 +436,22 @@ class FrozenCandidateTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("evaluator", result.stderr)
 
+    def test_source_only_verification_still_checks_digests(self):
+        """Scoping the check must not turn it into a no-op."""
+        directory = tempfile.mkdtemp(prefix="freeze-source-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        copy_path = os.path.join(directory, "manifest.json")
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        manifest["artifacts"]["ground_truth_structured"]["sha256"] = "0" * 64
+        with open(copy_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+                                 "--verify", copy_path, "--source-only"],
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ground_truth_structured", result.stderr)
+
     def test_the_toolchain_and_upstream_revisions_are_recorded(self):
         with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
             manifest = json.load(handle)

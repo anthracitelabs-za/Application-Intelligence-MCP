@@ -33,6 +33,11 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEVEL1 = os.path.join(ROOT, "benchmark", "level1")
 
+# Build outputs are not tracked in git and are absent on a fresh checkout. They are
+# still part of the candidate identity: a manifest that ignored them would say nothing
+# about what was actually executed.
+BUILD_OUTPUTS = {"mcp_binary", "reference_1_0_0", "reference_1_1_0"}
+
 # Everything the run depends on. Order matters only for readability.
 FROZEN_FILES = {
     "mcp_binary": "target/release/application-intelligence-mcp",
@@ -152,19 +157,37 @@ def build() -> dict:
     return manifest
 
 
-def verify(path: str) -> int:
+def verify(path: str, source_only: bool = False) -> int:
+    """Re-derive the candidate and compare it with the recorded manifest.
+
+    Two modes exist because the artifacts are not all available in the same place.
+
+    Default: everything must be present and match. This is what a maintainer runs
+    before and after an acceptance run.
+
+    --source-only: git-tracked artifacts must match; build outputs need only match if
+    they happen to be present. A CI job that builds the benchmark apparatus but not
+    the MCP binary still proves the ground truth, evaluator and reference sources are
+    the ones the manifest names, which is the claim worth making there.
+
+    The earlier version compared the frozen commit against HEAD with `git diff`. That
+    was wrong twice over: it reported every later commit as a change, so a PR merge
+    ref could never verify, and it duplicated what the digests already establish while
+    being far more fragile. The artifact digests are the check.
+    """
     with open(path, encoding="utf-8") as handle:
         recorded = json.load(handle)
     current = build()
 
-    problems = []
-    if recorded.get("digest") != recorded and False:  # placeholder, digest checked below
-        pass
-
+    problems, notes = [], []
     for name, entry in recorded.get("artifacts", {}).items():
         now = current["artifacts"].get(name)
+        is_build = name in BUILD_OUTPUTS
         if not now:
-            problems.append(f"{name}: recorded but now missing")
+            if is_build and source_only:
+                notes.append(f"{name}: not built here (source-only verification)")
+            else:
+                problems.append(f"{name}: recorded but now missing")
         elif now["sha256"] != entry["sha256"]:
             problems.append(
                 f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
@@ -173,27 +196,15 @@ def verify(path: str) -> int:
         if name not in recorded.get("artifacts", {}):
             problems.append(f"{name}: present now but absent from the manifest")
 
-    # The manifest cannot record the commit it is committed at: generating it creates
-    # a new commit. What matters is that the code has not changed since the frozen
-    # commit. So the frozen commit must be an ancestor of HEAD with no changes other
-    # than the manifest itself. Comparing commit ids directly made verification
-    # impossible by construction, which the first run demonstrated.
-    frozen_commit = recorded["candidate"]["commit"]
-    if frozen_commit != current["candidate"]["commit"]:
-        if not git_ok("merge-base", "--is-ancestor", frozen_commit, "HEAD"):
-            problems.append(f"frozen commit {frozen_commit[:7]} is not an ancestor of HEAD")
-        else:
-            changed = git("diff", "--name-only", frozen_commit, "HEAD",
-                          "--", ".", ":!acceptance/manifest.json",
-                          ":!acceptance/manifest.json")
-            if changed:
-                names = [n for n in changed.splitlines() if n.strip()]
-                problems.append(
-                    f"files changed since the frozen commit {frozen_commit[:7]}: "
-                    f"{names[:10]}")
+    if recorded.get("missing"):
+        problems.append(f"the manifest itself recorded absent artifacts: "
+                        f"{recorded['missing']}")
 
     if current["candidate"]["dirty"]:
         problems.append("the working tree is dirty; a frozen candidate must be clean")
+
+    for note in notes:
+        print("  note: " + note)
 
     if problems:
         print("the frozen candidate has changed:", file=sys.stderr)
@@ -204,7 +215,8 @@ def verify(path: str) -> int:
         return 1
 
     print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
-          f"({len(recorded['artifacts'])} artifacts)")
+          f"({len(recorded['artifacts'])} artifacts"
+          f"{', source only' if source_only else ''})")
     return 0
 
 
@@ -212,10 +224,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out")
     parser.add_argument("--verify")
+    parser.add_argument("--source-only", action="store_true",
+                        help="do not require build outputs to be present")
     args = parser.parse_args()
 
     if args.verify:
-        return verify(args.verify)
+        return verify(args.verify, args.source_only)
 
     manifest = build()
     text = json.dumps(manifest, indent=2, sort_keys=False) + "\n"

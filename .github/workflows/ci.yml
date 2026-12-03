@@ -167,6 +167,13 @@ jobs:
             --from reference/target/release/ledgerctl \
             --to versions/1.1.0/target/release/ledgerctl \
             --report /tmp/version-change.json
+      - name: Verify the frozen acceptance candidate
+        # The manifest names the ground truth, evaluator and reference sources by
+        # digest. If any of them moved without a new manifest, this fails here rather
+        # than silently invalidating evidence later. Build outputs are not required in
+        # this job, so the check is scoped to git-tracked artifacts.
+        run: python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only
+
       - name: Benchmark apparatus tests
         run: python3 scripts/ci/test_level1_benchmark.py
       # AUD-042: the version-change transition must be demonstrated through the
