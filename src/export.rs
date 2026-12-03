@@ -41,6 +41,8 @@ pub struct ExportReport {
     pub total_bytes: u64,
     pub coverage_pct: u32,
     pub ready: bool,
+    /// Gates that fail in a draft package. Empty for a ready package.
+    pub blocking_gates: Vec<&'static str>,
 }
 
 /// Exports the Build Package. Refuses to export when validation fails, because a
@@ -295,7 +297,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     )?;
 
     // AGENTS.md — receiving-agent instructions.
-    let agents = render_agents(project, &records, report.ready);
+    let agents = render_agents(project, &records, report.ready, &report.blocking_gates);
     write(
         &package_dir,
         "AGENTS.md",
@@ -375,6 +377,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         total_bytes,
         coverage_pct: report.coverage_pct,
         ready: report.ready,
+        blocking_gates: report.blocking_gates,
     })
 }
 
@@ -909,7 +912,12 @@ fn render_architecture(project: &Project, records: &[Record]) -> Result<String> 
     Ok(out)
 }
 
-fn render_agents(project: &Project, records: &[Record], ready: bool) -> String {
+fn render_agents(
+    project: &Project,
+    records: &[Record],
+    ready: bool,
+    blocking_gates: &[&str],
+) -> String {
     let test_count = records
         .iter()
         .filter(|r| r.kind == RecordKind::Test)
@@ -922,10 +930,25 @@ fn render_agents(project: &Project, records: &[Record], ready: bool) -> String {
         .iter()
         .filter(|r| r.kind == RecordKind::Task)
         .count();
+    // A draft package must announce itself. A receiving agent that reads only
+    // this file must never believe it holds a complete specification, so the
+    // blocking gates are stated here rather than only in manifest.json.
+    let draft_banner = if ready {
+        String::new()
+    } else {
+        format!(
+            "> **This is a draft package, not a complete specification.**\n> \
+             Gates {gates} fail, so requirements, tests or evidence are still missing.\n> \
+             Do not implement from it as though it were complete, and do not treat \n> \
+             the absence of a requirement as a decision that the successor need not \n> \
+             provide it.\n\n",
+            gates = blocking_gates.join(", ")
+        )
+    };
     format!(
         "# Build Package — receiving agent instructions
 
-You are implementing a successor to **{reference}** from this package alone.
+{draft}You are implementing a successor to **{reference}** from this package alone.
 It contains {requirements} requirements, {tests} tests and {tasks} tasks.
 
 ## Read in this order
@@ -953,6 +976,7 @@ It contains {requirements} requirements, {tests} tests and {tasks} tasks.
 - Verify with the Gherkin features in `tests/`. A test is only passed when it was
   actually executed and its observed result recorded (see `tests/` `# oracle`).
 ",
+        draft = draft_banner,
         reference = project.info.reference_application,
         requirements = requirement_count,
         tests = test_count,

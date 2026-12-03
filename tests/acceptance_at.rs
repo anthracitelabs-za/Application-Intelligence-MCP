@@ -916,3 +916,34 @@ fn the_traceability_document_only_cites_tests_that_exist() {
         "the traceability document cites tests that do not exist: {missing:?}"
     );
 }
+
+/// A receiving agent that reads only AGENTS.md must be told when the package is
+/// a draft. Otherwise an incomplete package reads as a complete specification and
+/// every missing requirement looks like an unnecessary one.
+#[test]
+fn a_draft_package_announces_that_it_is_a_draft() {
+    let dir = workspace("draft");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    entity(&mut client, "p", "Compress PDF", "capability");
+
+    let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    assert_eq!(
+        package["ready"], false,
+        "this project is not ready: {package}"
+    );
+    let package_dir = std::path::PathBuf::from(package["package_dir"].as_str().unwrap());
+    let agents = std::fs::read_to_string(package_dir.join("AGENTS.md")).unwrap();
+    assert!(
+        agents.contains("draft package, not a complete specification"),
+        "a draft must say so: {agents}"
+    );
+    let blocking = package["blocking_gates"].as_array().unwrap();
+    assert!(!blocking.is_empty(), "a draft names its blocking gates");
+    for gate in blocking {
+        assert!(
+            agents.contains(gate.as_str().unwrap()),
+            "AGENTS.md names blocking gate {gate}: {agents}"
+        );
+    }
+}

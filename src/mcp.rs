@@ -420,6 +420,8 @@ impl ApplicationIntelligence {
                 "files": report.files,
                 "total_bytes": report.total_bytes,
                 "ready": report.ready,
+                // A draft export must say why it is a draft, not just that it is.
+                "blocking_gates": report.blocking_gates,
                 "coverage_pct": report.coverage_pct,
             }))
         })
