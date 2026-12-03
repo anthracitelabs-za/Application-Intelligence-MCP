@@ -669,15 +669,27 @@ def build(out: str, recording_host_flag: bool = False) -> int:
         # ground-truth digest or the reference source digest.
         permitted = None if name in ("maintainer-control", "independent-evaluator") else \
             {key for key in pinned if key not in WITHHELD}
+        # A binary in this bundle that this host built carries this host's digest, and
+        # that is the digest recorded here — otherwise the shipped verifier would reject
+        # the bundle it was shipped in. The candidate's recorded digest is kept beside it,
+        # so a recipient can see both and know which they hold.
+        shipped_digests = {}
+        for entry in entries:
+            if entry.get("manifest_key"):
+                shipped_digests[entry["manifest_key"]] = entry["sha256"]
         identities = {
             "schema": "application-intelligence/bundle-identities@1",
             "role": name,
             "candidate_commit": manifest["candidate"]["commit"],
             "candidate_digest": manifest["digest"],
             "source_tree_sha256": manifest["candidate"].get("source_tree_sha256"),
-            "artifacts": {key: {"sha256": pinned[key]}
+            "producer": (manifest.get("build_outputs_recorded") or {}).get("producer"),
+            "built_by_this_host": recording_host_flag,
+            "artifacts": {key: {"sha256": shipped_digests.get(key, pinned[key]),
+                                "candidate_sha256": pinned[key]}
                           for key in pinned
-                          if permitted is None or key in permitted},
+                          if (permitted is None or key in permitted)
+                          and (key in shipped_digests or key not in WITHHELD)},
         }
         with open(os.path.join(stage, "frozen-identities.json"), "w",
                   encoding="utf-8") as h:

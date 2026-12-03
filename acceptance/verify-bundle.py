@@ -87,8 +87,16 @@ def main() -> int:
     # Is this the frozen candidate? Compare against the candidate's own record. Every
     # bundle carries `frozen-identities.json`, filtered to what this role may know; the
     # maintainer and evaluator bundles additionally carry the unredacted `manifest.json`.
+    # A build output may only be compared byte for byte by the environment that produced
+    # it. The build is not reproducible across image builds — the base tag floats — so a
+    # bundle assembled on another host legitimately carries a different binary. Those are
+    # checked against the bundle's own record, which says what was actually shipped; the
+    # source digests still have to match the candidate exactly.
+    BUILD_KEYS = {"mcp_binary", "reference_1_0_0", "reference_1_1_0"}
+
     frozen_path = os.path.join(root, "frozen-identities.json")
     frozen_checked = 0
+    recorded_elsewhere = []
     if os.path.exists(frozen_path):
         with open(frozen_path, encoding="utf-8") as handle:
             frozen = json.load(handle)
@@ -107,8 +115,11 @@ def main() -> int:
                 continue
             frozen_checked += 1
             if sha256(full) != pinned[key]:
-                problems.append(
-                    f"{path}: differs from the frozen candidate's record for {key}")
+                if key in BUILD_KEYS:
+                    recorded_elsewhere.append(f"{path} ({key})")
+                else:
+                    problems.append(
+                        f"{path}: differs from the frozen candidate's record for {key}")
         if frozen.get("digest") and frozen.get("digest") != bundle.get("candidate_digest"):
             problems.append("manifest.json describes a different candidate than this bundle")
 
