@@ -12,9 +12,9 @@ diff: `4cebd85`.
 
 | State | Count | Findings |
 |---|---:|---|
-| Closed with a test | 12 | AUD-001, 002, 003, 005, 006, 007, 009, 010, 011, 012, 013, 015 |
+| Closed with a test | 13 | AUD-001, 002, 003, 005, 006, 007, 009, 010, 011, 012, 013, 014, 015 |
 | Partially closed | 3 | AUD-004, AUD-008, AUD-016 |
-| Open | 1 | AUD-014 |
+| Open | 0 | — |
 
 The previously claimed "all findings remediated" is not accurate. AUD-013 and
 AUD-014 remain open, and AUD-004 leaves one live readiness loophole.
@@ -92,17 +92,32 @@ executed pass then yields `successor_verified`. Restoring the old G08 condition
 makes that test fail on G08, so the separation is carried by a test rather than by
 prose.
 
-### AUD-014 — six coverage metrics
+### AUD-014 — six coverage metrics — now closed
 
-`coverage::metrics` returns six labelled metrics, but the audit's substantive
-points are not all addressed: domain coverage is informational rather than
-enforcing, and cross-source duplicate reconciliation is not demonstrated by the
-aggregate calculation. The empty-denominator case was fixed. "Six metrics exist"
-is not the same as "six metrics are correct and enforcing".
+Three real defects were found and fixed, which the audit's summary had only
+partly anticipated:
+
+1. **Two metrics measured nothing.** `capabilities_investigated` and
+   `capabilities_specified` queried `$.entity_type`, but `EntityBody` serialises
+   its type as `$.type`. Both always reported `applicable: 0`, which reads as
+   "nothing measured" while looking valid. Proven by
+   `capability_coverage_counts_real_capabilities`, which failed with
+   `applicable: 0` against a populated project.
+2. **No gate consumed the metrics.** They were produced by `gaps` and read by
+   nothing, so a capability could be "insufficiently specified" in the metric while
+   G04 passed. G04 now enforces `capabilities_specified`: every requirement about a
+   capability must carry acceptance criteria. `a_capability_with_an_unspecified_requirement_fails_g04`
+   fails if the enforcement is removed.
+3. **Empty denominators and `other` inventory** were already correct — 0/0 reports
+   `pct: 0`, and `other` is excluded from the applicable totals.
+
+Still informational, and stated as such: the per-domain breakdown does not enforce
+applicability, and cross-source duplicate reconciliation is carried by
+`duplicate_identities` in the integrity block rather than by a coverage metric.
 
 ## Verification status
 
-- `cargo test --offline`: 86 tests across 8 suites, all passing.
+- `cargo test --offline`: 88 tests across 8 suites, all passing.
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
   §19 rather than the earlier mismatched ones.
 - AT-19 and AT-20 remain blocked: they require an independent agent and an

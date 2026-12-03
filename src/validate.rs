@@ -452,7 +452,6 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         "capabilities_with_requirements".into(),
         capabilities_with_requirements,
     );
-    let g04_passed = capabilities > 0 && capabilities == capabilities_with_requirements;
     let mut g04_failures = Vec::new();
     if capabilities == 0 {
         g04_failures.push(
@@ -480,6 +479,27 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             names.join(", ")
         ));
     }
+    // §12.2 metric, enforced rather than merely reported: a capability counts as
+    // specified only when *every* requirement about it carries acceptance
+    // criteria. G04 used its own query for this, so the headline number and the
+    // gate could answer the same question differently.
+    let specified = crate::coverage::metrics(project)?
+        .into_iter()
+        .find(|metric| metric.id == "capabilities_specified");
+    if let Some(metric) = &specified
+        && metric.applicable > 0
+        && metric.satisfied < metric.applicable
+    {
+        g04_failures.push(format!(
+            "{} of {} capabilities are specified: at least one requirement about them has no \
+             acceptance criteria, so it is not implementation-ready",
+            metric.satisfied, metric.applicable
+        ));
+    }
+
+    let g04_passed = capabilities > 0
+        && capabilities == capabilities_with_requirements
+        && g04_failures.is_empty();
 
     // G05 — Contracts: mandatory requirements have contracts of the required
     // kinds where behaviour/interfaces/data are involved.

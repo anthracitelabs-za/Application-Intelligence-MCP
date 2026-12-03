@@ -654,3 +654,124 @@ fn a_package_is_ready_before_any_successor_test_can_pass() {
         "{after}"
     );
 }
+
+#[test]
+fn capability_coverage_counts_real_capabilities() {
+    // AUD-014: two of the six metrics queried `$.entity_type`, but EntityBody
+    // serialises its type as `$.type`. A capability therefore never counted, and
+    // the denominator stayed zero — the metric reported nothing while looking valid.
+    let dir = workspace("at07");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+
+    let report = client.call("gaps", json!({ "slug": "full", "filter": "all" }));
+    let identified = &report["coverage_metrics"];
+    let metric = |key: &str| {
+        identified
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|metric| metric["id"] == json!(key))
+            .unwrap_or_else(|| panic!("no metric {key} in {identified}"))
+            .clone()
+    };
+
+    let investigated = metric("capabilities_investigated");
+    assert_eq!(
+        investigated["applicable"],
+        json!(1),
+        "the capability must be counted: {investigated}"
+    );
+    assert_eq!(
+        investigated["satisfied"],
+        json!(1),
+        "it is marked sufficient: {investigated}"
+    );
+
+    let specified = metric("capabilities_specified");
+    assert_eq!(
+        specified["applicable"],
+        json!(1),
+        "a capability with a requirement must be counted: {specified}"
+    );
+    assert_eq!(
+        specified["satisfied"],
+        json!(1),
+        "a requirement with criteria specifies it: {specified}"
+    );
+}
+
+#[test]
+fn a_capability_with_an_unspecified_requirement_fails_g04() {
+    // AUD-014: the "capabilities specified" metric measured something no gate
+    // enforced, so a capability could count as investigated while the requirement
+    // derived from it was not implementation-ready. A non-mandatory requirement
+    // needs no criteria, which is exactly how the gap reached readiness.
+    let dir = workspace("at08");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+
+    let capability = record_id(&ingest(
+        &mut client,
+        "full",
+        "entity",
+        json!({
+            "name": "Merge documents",
+            "type": "capability",
+            "domain": "MAP-03",
+            "status": "sufficient",
+            "description": "The reference merges two documents"
+        }),
+    ));
+    // Optional, so the model accepts it with no acceptance criteria.
+    let requirement = record_id(&ingest(
+        &mut client,
+        "full",
+        "requirement",
+        json!({
+            "name": "Merge two documents",
+            "statement": "The successor may merge two open documents.",
+            "mandatory": false
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({ "source": capability, "type": "derived_from", "target": requirement }),
+    );
+
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        gate(&report, "G04")["measured"]["capabilities"],
+        json!(2),
+        "both capabilities are counted: {report}"
+    );
+    assert_eq!(
+        gate(&report, "G04")["passed"],
+        json!(false),
+        "a requirement with no acceptance criteria is not implementation-ready: {report}"
+    );
+    assert!(
+        gate(&report, "G04")["failures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|failure| failure.as_str().unwrap().contains("acceptance criteria")),
+        "the failure names the real problem: {report}"
+    );
+
+    // And the metric the gate now reads agrees with it.
+    let coverage = client.call("gaps", json!({ "slug": "full", "filter": "all" }));
+    let specified = coverage["coverage_metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|metric| metric["id"] == json!("capabilities_specified"))
+        .unwrap()
+        .clone();
+    assert_eq!(specified["applicable"], json!(2), "{specified}");
+    assert_eq!(specified["satisfied"], json!(1), "{specified}");
+}

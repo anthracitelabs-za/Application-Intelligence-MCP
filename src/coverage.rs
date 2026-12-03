@@ -207,11 +207,11 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
     // 2. Required capabilities sufficiently investigated.
     let capabilities: usize = store.count_where(
         RecordKind::Entity,
-        "json_extract(body, '$.entity_type') = 'capability'",
+        "json_extract(body, '$.type') = 'capability'",
     )?;
     let sufficient: usize = store.count_where(
         RecordKind::Entity,
-        "json_extract(body, '$.entity_type') = 'capability' AND status = 'sufficient'",
+        "json_extract(body, '$.type') = 'capability' AND status = 'sufficient'",
     )?;
 
     // 3. Required capabilities specified: a capability is specified when it has
@@ -222,7 +222,7 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
         .prepare(
             "SELECT COUNT(*) FROM records cap
              WHERE cap.project = ?1 AND cap.kind = 'entity'
-               AND json_extract(cap.body, '$.entity_type') = 'capability'
+               AND json_extract(cap.body, '$.type') = 'capability'
                AND EXISTS (
                    SELECT 1 FROM relationships rel
                    JOIN records req ON req.id = rel.target AND req.kind = 'requirement'
