@@ -63,6 +63,17 @@ def patched_packages(root: str) -> set[str]:
 
 
 def lock_packages(root: str) -> dict[str, str]:
+    """Registry crates Cargo.lock requires, mapped to their registry checksum.
+
+    The value is the `checksum` Cargo.lock records, not the source URL. That digest
+    is the registry's attestation of the published tarball and the root of trust for
+    everything below it (AUD-016/029); reading the lockfile for names alone left the
+    anchor unverified, so the register and the vendor tree could agree with each
+    other while both disagreed with what the registry actually published.
+
+    An empty string means the entry carries no checksum, which is refused by the
+    caller rather than treated as "no constraint".
+    """
     with open(os.path.join(root, "Cargo.lock"), "rb") as handle:
         lock = tomllib.load(handle)
     packages: dict[str, str] = {}
@@ -70,7 +81,8 @@ def lock_packages(root: str) -> dict[str, str]:
         source = package.get("source", "")
         if not source.startswith("registry+"):
             continue
-        packages[f"{package['name']} {package['version']}"] = source
+        checksum = package.get("checksum", "")
+        packages[f"{package['name']} {package['version']}"] = str(checksum).strip()
     return packages
 
 
@@ -169,6 +181,16 @@ def main() -> None:
     if missing:
         fail("Cargo.lock requires crates that are not vendored: " + ", ".join(missing))
 
+    # Every registry crate must be pinned by a checksum in Cargo.lock. Without one
+    # there is nothing to compare the register against, and "no checksum recorded"
+    # is not a weaker constraint — it is no constraint.
+    unpinned = sorted(key for key, checksum in locked.items() if not checksum)
+    if unpinned:
+        fail(
+            "Cargo.lock records no checksum for these registry crates, so their "
+            "published archives cannot be verified: " + ", ".join(unpinned)
+        )
+
     if args.strict:
         register_path = os.path.join(root, "vendor.lock.json")
         if not os.path.exists(register_path):
@@ -193,6 +215,17 @@ def main() -> None:
                 open(os.path.join(path, ".cargo-checksum.json"), "rb")
             ).get("package"):
                 fail(f"{key}: the vendored archive is not the one the register pins")
+            # The register's archive digest is only meaningful if it is the digest
+            # of the tarball the registry published, and Cargo.lock is where the
+            # registry's own answer is recorded. Comparing the two closes the loop
+            # from the lockfile through the reviewed register to the vendored files
+            # (AUD-016/029).
+            if archive is not None and archive != locked.get(key):
+                fail(
+                    f"{key}: Cargo.lock records checksum {locked.get(key) or '(none)'} "
+                    f"but the register pins archive {archive}; the vendored crate is "
+                    "not the archive the lockfile resolves to"
+                )
             if content is None:
                 fail(f"{key} has no content digest in the reviewed register")
             if content != content_digest(path):
