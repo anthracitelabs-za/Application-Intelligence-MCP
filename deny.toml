@@ -44,7 +44,10 @@ confidence-threshold = 0.93
 
 [bans]
 multiple-versions = "warn"
-wildcard = "deny"
+# `wildcards`, not `wildcard`: the older key was silently accepted by cargo-deny
+# 0.18 and rejected as an unexpected key by 0.22, which meant the ban never ran as
+# written.
+wildcards = "deny"
 highlight = "all"
 # No crate may be duplicated across incompatible major versions without review.
 skip = []
