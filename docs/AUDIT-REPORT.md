@@ -14,7 +14,7 @@ diff: `4cebd85`.
 |---|---:|---|
 | Closed with a test | 30 | AUD-001…016, 017…033 (see the table below) |
 | Partially closed | 0 | — |
-| Open, blocked on something outside this repository | 2 | AUD-032 §10 benchmark, AUD-033 branch consolidation |
+| Blocked on a decision or external input | 2 | §10 benchmark (AUD-032/033), branch consolidation (AUD-034) |
 
 Every finding in both audit rounds is closed with a reproduction test except the two
 listed. Neither is a code defect:
@@ -23,7 +23,7 @@ listed. Neither is a code defect:
   independent agents. Fabricating parity evidence against fixtures would be the
   failure the audit was written to prevent, so it stays blocked and is reported as
   blocked.
-- **Branch consolidation (AUD-033)** needs a maintainer decision: `main` holds two
+- **Branch consolidation (AUD-034)** needs a maintainer decision: `main` holds two
   files from an unrelated root commit, and `arena/…` holds the entire 88-commit
   history with no common ancestor. Choosing which history survives is not a decision
   an agent should make, and it cannot be made reversible once pushed.
@@ -196,6 +196,41 @@ Three real defects were found by getting CI green rather than by suppressing it:
   0.23.0, cargo-deny 0.18.3 against 0.22.2.
 
 CI run 47027873899: vendor, security, quality and upstream all pass.
+
+### AUD-034 — branch consolidation — blocked on a maintainer decision
+
+Stated plainly, because the numbers are not what a reader would assume:
+
+| Ref | Contents |
+|---|---|
+| `origin/main` | one commit, `b6d1aa1 "Add files via upload"`, **2 files**: the specification markdown and a README. No source. |
+| `origin/arena/f00d2995-…` (this branch) | 89 commits from `4cebd855` onward — the entire codebase, tests, CI, docs. |
+| `origin/vendor-deps` | the vendored dependency archive; republished by CI, mutable by design. |
+| `refs/tags/vendor-deps-<digest>` | immutable archive snapshots, one per reviewed Cargo.lock. |
+
+`main` and this branch have **no common ancestor** — `git merge-base` returns
+nothing — so this is not a fast-forward or a merge conflict. Consolidating means one
+history becomes the other's ancestor, and there are two ways to do it with opposite
+consequences:
+
+1. **Make `main` point at this branch's history** (`git push --force origin HEAD:main`).
+   Fast, preserves all 89 commits and every test they introduced, and the two files on
+   `main` already exist here under their committed names. It rewrites what `main`
+   means, with no way back except reflog.
+2. **Merge with `--allow-unrelated-histories`.** Preserves both roots, but leaves a
+   permanent merge commit joining two unrelated trees, and `main`'s spec file
+   (`Application-Intelligence-MCP-v1.0.md`) would land beside the copy under
+   `docs/spec/` with no automatic decision about which is authoritative.
+
+I have not done either. Both are irreversible in the sense that matters — they change
+a shared `main` — and choosing which history survives is the maintainer's call, not a
+side effect of finishing an audit. This is recorded as blocked rather than quietly
+resolved in whichever direction was easier.
+
+The one thing that did not need a decision is done: the audit's §3 concern was that
+work lived on branches without a single authoritative ref. Within this branch, that is
+now true — every finding has a commit, a test and a row in this document, and the
+vendor archive is content-addressed by tag rather than by branch tip (AUD-016).
 
 ## Second audit round — AUD-017 through AUD-032
 
