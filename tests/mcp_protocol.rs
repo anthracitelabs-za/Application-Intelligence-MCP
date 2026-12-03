@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{McpClient, workspace};
+use common::{McpClient, provenance, workspace};
 use serde_json::{Value, json};
 
 const SEVEN: [&str; 7] = [
@@ -363,7 +363,11 @@ fn full_investigation_flow_produces_a_validated_package() {
                 "executed_at": "2026-12-02T10:00:00Z",
                 // Must match the project's reference build: a result that does not
                 // is correctly stale under AUD-020.
-                "reference_build": "BUILD-001"
+                "reference_build": "BUILD-001",
+                // AUD-018: what ran it, where, and against which procedure revision.
+                "runner_id": provenance()["runner_id"],
+                "environment": provenance()["environment"],
+                "test_revision": provenance()["test_revision"],
             }
         }),
     );

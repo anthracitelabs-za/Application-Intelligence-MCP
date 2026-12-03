@@ -11,7 +11,7 @@ mod common;
 
 use serde_json::{Value, json};
 
-use common::{McpClient, workspace};
+use common::{McpClient, provenance, workspace};
 
 fn create(client: &mut McpClient, slug: &str) {
     let project = client.call(
@@ -268,6 +268,10 @@ fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "observed": "page counts equal"
         }),
     );
@@ -416,6 +420,10 @@ fn accounted_inventory_without_evidence_blocks_readiness() {
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "observed": "page counts equal"
         }),
     );
@@ -641,6 +649,10 @@ fn a_package_is_ready_before_any_successor_test_can_pass() {
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "observed": "page counts equal"
         }),
     );
@@ -952,6 +964,10 @@ fn a_result_declared_against_an_old_build_is_marked_stale() {
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "0.9.0",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "observed": "page counts equal"
         }),
     );
@@ -997,6 +1013,10 @@ fn a_later_failure_revokes_an_earlier_pass() {
             "observed": "page counts equal",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "test": test
         }),
     );
@@ -1092,6 +1112,10 @@ fn results_from_different_successor_builds_cannot_be_combined() {
             "observed": "12 pages both sides",
             "executed_at": "2026-12-02T10:00:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "successor_build": "2.0.0-a",
             "test": first
         }),
@@ -1106,6 +1130,10 @@ fn results_from_different_successor_builds_cannot_be_combined() {
             "observed": "round trip byte identical",
             "executed_at": "2026-12-02T10:05:00Z",
             "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
             "successor_build": "2.0.0-b",
             "test": second_id
         }),
@@ -1116,5 +1144,137 @@ fn results_from_different_successor_builds_cannot_be_combined() {
         report["successor"]["verified"],
         json!(false),
         "evidence from two different successor builds cannot verify either one: {report}"
+    );
+}
+
+#[test]
+fn a_pass_must_carry_execution_provenance() {
+    // AUD-018 / RT-03: a bare `passed` with an observation and a timestamp is
+    // accepted as verification, though nothing in it says what ran the test, on
+    // what environment, or against which revision of the procedure. A verdict
+    // that cannot be attributed cannot be reproduced or independently checked.
+    let dir = workspace("rt03");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "prov");
+    let requirement = record_id(&ingest(
+        &mut client,
+        "prov",
+        "requirement",
+        json!({
+            "name": "Export to PDF",
+            "statement": "The successor must export to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["a PDF is produced"]
+        }),
+    ));
+    let test = record_id(&ingest(
+        &mut client,
+        "prov",
+        "test",
+        json!({
+            "name": "PDF parity",
+            "kind": "differential",
+            "procedure": "export and compare page counts",
+            "expected": "equal page counts",
+            "oracle": "page count equality"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "prov",
+        "relate",
+        json!({ "source": requirement, "type": "verified_by", "target": test }),
+    );
+
+    // States nothing about the runner, environment or procedure revision.
+    let error = client.call_error(
+        "ingest",
+        json!({
+            "slug": "prov",
+            "action": "result",
+            "params": {
+                "name": "Parity run",
+                "test": test,
+                "outcome": "passed",
+                "executed_at": "2026-12-02T10:00:00Z",
+                "reference_build": "1.0.0 (1)",
+                "observed": "page counts equal"
+            }
+        }),
+    );
+    assert_eq!(
+        error["data"]["code"],
+        json!("invalid_input"),
+        "an unattributed pass must be rejected: {error}"
+    );
+}
+
+#[test]
+fn a_recorded_verdict_exposes_its_execution_provenance() {
+    // AUD-018: storing the attribution is only half of it. An independent
+    // reviewer must be able to read what ran the procedure, where, and against
+    // which revision without going back to the raw result record.
+    let dir = workspace("prov2");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "prov2");
+    let requirement = record_id(&ingest(
+        &mut client,
+        "prov2",
+        "requirement",
+        json!({
+            "name": "Export to PDF",
+            "statement": "The successor must export to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["a PDF is produced"]
+        }),
+    ));
+    let test = record_id(&ingest(
+        &mut client,
+        "prov2",
+        "test",
+        json!({
+            "name": "PDF parity",
+            "kind": "differential",
+            "procedure": "export and compare",
+            "expected": "equal page counts",
+            "oracle": "page count equality"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "prov2",
+        "relate",
+        json!({ "source": requirement, "type": "verified_by", "target": test }),
+    );
+    let recorded = ingest(
+        &mut client,
+        "prov2",
+        "result",
+        json!({
+            "name": "Parity run",
+            "test": test,
+            "outcome": "passed",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0 (1)",
+            "observed": "12 pages each side",
+            "runner_id": "scripts/parity/run.py@3f9a1c2",
+            "environment": "linux-x86_64, container parity-2026-12-02",
+            "test_revision": "1"
+        }),
+    );
+    assert_eq!(
+        recorded["verdict"]["runner_id"],
+        json!("scripts/parity/run.py@3f9a1c2"),
+        "the verdict carries its runner: {recorded}"
+    );
+    assert_eq!(
+        recorded["verdict"]["environment"],
+        json!("linux-x86_64, container parity-2026-12-02"),
+        "the verdict carries its environment: {recorded}"
+    );
+    assert_eq!(
+        recorded["verdict"]["test_revision"],
+        json!("1"),
+        "the verdict carries the procedure revision: {recorded}"
     );
 }

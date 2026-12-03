@@ -177,6 +177,18 @@ const MIGRATIONS: &[(&str, &str)] = &[
         CREATE INDEX records_revalidate ON records(project, revalidate);
         "#,
     ),
+    (
+        // AUD-018: a verdict must say what executed the procedure, where, and
+        // against which revision of it. Storing the attribution beside the
+        // outcome keeps the verdict self-describing: an independent reviewer can
+        // judge reproducibility without reconstructing the result record.
+        "0009_execution_provenance",
+        r#"
+        ALTER TABLE verdicts ADD COLUMN runner_id TEXT;
+        ALTER TABLE verdicts ADD COLUMN environment TEXT;
+        ALTER TABLE verdicts ADD COLUMN test_revision TEXT;
+        "#,
+    ),
 ];
 
 /// Reads a `COUNT(*)` result as `usize`.
@@ -468,8 +480,9 @@ impl Store {
         transaction.execute(
             "INSERT OR REPLACE INTO verdicts
                (project, test, outcome, result_id, executed_at, reference_build,
-                successor_build, observed, recorded_at, stale)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                successor_build, observed, recorded_at, stale, runner_id,
+                environment, test_revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 project,
                 test_id,
@@ -480,7 +493,10 @@ impl Store {
                 result.successor_build,
                 result.observed,
                 now(),
-                stale as i64
+                stale as i64,
+                result.runner_id,
+                result.environment,
+                result.test_revision
             ],
         )?;
         transaction.commit()?;
@@ -1143,7 +1159,8 @@ impl Store {
         self.conn.execute(
             "INSERT OR REPLACE INTO verdicts
                (project, test, outcome, result_id, executed_at, reference_build,
-                successor_build, observed, recorded_at, stale)
+                successor_build, observed, recorded_at, stale, runner_id,
+                environment, test_revision)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 self.project,
@@ -1170,7 +1187,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT outcome, result_id, executed_at, reference_build, successor_build,
-                        observed, stale
+                        observed, stale, runner_id, environment, test_revision
                  FROM verdicts
                  WHERE project = ?1 AND test = ?2 AND stale = 0
                  ORDER BY COALESCE(executed_at, recorded_at) DESC, recorded_at DESC
@@ -1185,6 +1202,9 @@ impl Store {
                         successor_build: row.get(4)?,
                         observed: row.get(5)?,
                         stale: row.get::<_, i64>(6)? != 0,
+                        runner_id: row.get(7)?,
+                        environment: row.get(8)?,
+                        test_revision: row.get(9)?,
                     })
                 },
             )
@@ -1202,7 +1222,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT outcome, result_id, executed_at, reference_build, successor_build,
-                        observed, stale
+                        observed, stale, runner_id, environment, test_revision
                  FROM verdicts
                  WHERE project = ?1 AND test = ?2
                  ORDER BY recorded_at DESC, rowid DESC
@@ -1217,6 +1237,9 @@ impl Store {
                         successor_build: row.get(4)?,
                         observed: row.get(5)?,
                         stale: row.get::<_, i64>(6)? != 0,
+                        runner_id: row.get(7)?,
+                        environment: row.get(8)?,
+                        test_revision: row.get(9)?,
                     })
                 },
             )
@@ -2028,6 +2051,9 @@ mod tests {
             artifact_hashes: vec![],
             reference_build: Some("1.0.0".into()),
             successor_build: None,
+            runner_id: None,
+            environment: None,
+            test_revision: None,
             staleness: None,
         };
         assert!(store.ingest_result(result, "r", None, &[]).is_err());

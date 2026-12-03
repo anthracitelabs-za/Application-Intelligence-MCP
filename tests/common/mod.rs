@@ -129,6 +129,20 @@ impl Drop for McpClient {
     }
 }
 
+/// The provenance a `passed` result must carry (AUD-018).
+///
+/// A verdict that does not say what ran it, where, or against which revision of
+/// the procedure is an assertion. Fixtures that mean "this test genuinely ran
+/// and passed" use these values rather than repeating them, so the meaning of a
+/// pass is defined once.
+pub fn provenance() -> serde_json::Value {
+    serde_json::json!({
+        "runner_id": "scripts/parity/run.py@3f9a1c2",
+        "environment": "linux-x86_64, container parity-2026-12-02",
+        "test_revision": "1"
+    })
+}
+
 /// A workspace directory that lives for the duration of one test.
 pub fn workspace(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(

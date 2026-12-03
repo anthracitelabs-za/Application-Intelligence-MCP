@@ -10,7 +10,7 @@ mod common;
 
 use serde_json::{Value, json};
 
-use common::{McpClient, workspace};
+use common::{McpClient, provenance, workspace};
 
 fn create(client: &mut McpClient, slug: &str) {
     client.call(
@@ -666,7 +666,16 @@ fn at_16_an_unexecuted_test_cannot_be_marked_passed() {
             "outcome": "passed",
             "observed": "reference 4.1 MB, successor 4.0 MB, 12 pages each",
             "executed_at": "2026-12-02T10:00:00Z",
-            "reference_build": "1.0.0 (1)"
+            "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
+            // AUD-018: a pass must say what ran it, where, and against which
+            // revision of the procedure.
+            "runner_id": "scripts/parity/compress.py@3f9a1c2",
+            "environment": "linux-x86_64, container parity-2026-12-02",
+            "test_revision": "1"
         }),
     );
     assert_eq!(
@@ -721,7 +730,14 @@ fn at_17_a_reference_version_change_marks_findings_for_revalidation() {
             "outcome": "passed",
             "observed": "4.1 MB at 12 pages",
             "executed_at": "2026-12-02T10:00:00Z",
-            "reference_build": "1.0.0 (1)"
+            "reference_build": "1.0.0 (1)",
+            // AUD-018: what ran it, where, and against which procedure revision.
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"],
+            "runner_id": "scripts/parity/compress.py@3f9a1c2",
+            "environment": "linux-x86_64, container parity-2026-12-02",
+            "test_revision": "1"
         }),
     );
     // Changing the reference application invalidates verdicts taken against it.

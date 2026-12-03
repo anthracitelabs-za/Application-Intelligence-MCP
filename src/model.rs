@@ -996,6 +996,19 @@ pub struct ResultBody {
     /// The successor build the run was taken against, for parity runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor_build: Option<String>,
+    /// The runner that executed the procedure, as an identifier the investigator
+    /// can point at again: a script path, a CI job name, an agent identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_id: Option<String>,
+    /// The environment the run took place in: OS, device, emulator, container.
+    /// A differential result that does not say where it ran cannot be reproduced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// The revision of the test procedure that was executed. A procedure edited
+    /// after it passed describes a different test, so the verdict is tied to the
+    /// revision rather than to the test alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_revision: Option<String>,
     /// Set when the platform itself invalidated an earlier verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staleness: Option<String>,
@@ -1011,6 +1024,15 @@ pub struct Verdict {
     /// The successor build this result was executed against, when the agent named
     /// one. Readiness needs it to tell one program's evidence from a mixture.
     pub successor_build: Option<String>,
+    /// What executed the procedure, where, and against which revision of it
+    /// (AUD-018). Carried on the verdict so an independent reviewer can see the
+    /// attribution without going back to the result record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_revision: Option<String>,
     pub observed: String,
     pub stale: bool,
 }
@@ -1067,6 +1089,28 @@ impl ResultBody {
                 "a passed result must record reference_build so the verdict can be \
                  revalidated when the reference application changes (AT-17)",
             ));
+        }
+        // AUD-018: a pass that does not say what ran it, where, or against which
+        // revision of the procedure is an assertion, not an execution record. The
+        // same rule as executed_at, extended to the rest of the provenance the
+        // evidence model already asks of every observation (§8.2).
+        if self.outcome == Outcome::Passed {
+            let missing: Vec<&str> = [
+                ("runner_id", self.runner_id.as_deref()),
+                ("environment", self.environment.as_deref()),
+                ("test_revision", self.test_revision.as_deref()),
+            ]
+            .into_iter()
+            .filter(|(_, value)| value.unwrap_or("").trim().is_empty())
+            .map(|(name, _)| name)
+            .collect();
+            if !missing.is_empty() {
+                return Err(Error::invalid(format!(
+                    "a passed result must record {}: a verdict that cannot be attributed \
+                     cannot be reproduced or independently checked (AUD-018)",
+                    missing.join(", ")
+                )));
+            }
         }
         for hash in &self.artifact_hashes {
             if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -1261,6 +1305,9 @@ mod tests {
             artifact_hashes: vec![],
             reference_build: Some("1.0.0".into()),
             successor_build: None,
+            runner_id: None,
+            environment: None,
+            test_revision: None,
             staleness: None,
         };
         assert!(body.validate().is_err());
