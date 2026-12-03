@@ -23,6 +23,7 @@ authorised run by a party that did not build the package.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LEVEL1 = os.path.join(ROOT, "benchmark", "level1")
@@ -1080,5 +1082,141 @@ def _write_package(records: list) -> str:
     return directory
 
 
+class DistributionBundleTest(unittest.TestCase):
+    """The bundles are the deliverable, so they are tested as bundles.
+
+    Every assertion here exists because of a defect that the previous handoff had, or
+    that this one had while it was being built:
+
+      * it reported `complete` while the evaluator it shipped could not import its own
+        dependencies;
+      * binaries extracted from the archive arrived without the executable bit;
+      * a file added to a sealed bundle went unnoticed because the leak check asked what
+        the sender had listed rather than what was on disk.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.mkdtemp(prefix="dist-")
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "acceptance", "distribute.py"),
+             "--out", cls.directory],
+            capture_output=True, text=True, timeout=600, cwd=ROOT)
+        cls.result = result
+        with open(os.path.join(cls.directory, "distribution.json"), encoding="utf-8") as h:
+            cls.report = json.load(h)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.directory, True)
+
+    def extract(self, name):
+        target = tempfile.mkdtemp(prefix=f"{name}-")
+        self.addCleanup(shutil.rmtree, target, True)
+        with zipfile.ZipFile(os.path.join(self.directory, f"{name}.zip")) as archive:
+            archive.extractall(target)
+            for info in archive.infolist():
+                mode = info.external_attr >> 16
+                if mode:
+                    os.chmod(os.path.join(target, info.filename), mode & 0o777)
+        return target
+
+    def test_the_distribution_is_complete_and_proven(self):
+        self.assertEqual(self.result.returncode, 0, self.result.stderr)
+        self.assertTrue(self.report["complete"])
+        self.assertEqual(sorted(self.report["bundles"]), sorted([
+            "maintainer-control", "investigation-agent", "package-consumer",
+            "reconstruction-agent", "independent-evaluator"]))
+
+    def test_every_bundle_verifies_against_the_frozen_candidate(self):
+        for name in self.report["bundles"]:
+            with self.subTest(bundle=name):
+                target = self.extract(name)
+                result = subprocess.run([sys.executable, "verify.py"], cwd=target,
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_binaries_in_a_bundle_are_executable(self):
+        """zipfile.extractall drops modes; if the archive does too, nothing runs."""
+        target = self.extract("investigation-agent")
+        for relative in ("bin/ledgerctl", "bin/application-intelligence-mcp"):
+            path = os.path.join(target, relative)
+            self.assertTrue(os.access(path, os.X_OK), f"{relative} is not executable")
+            result = subprocess.run([path, "--help"], capture_output=True, text=True,
+                                    timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_evaluator_runs_from_its_bundle_and_verifies_ground_truth(self):
+        target = self.extract("independent-evaluator")
+        # Run with cwd set to the bundle and no reference to the repository: this is the
+        # check whose absence let a bundle report complete with a broken evaluator.
+        result = subprocess.run(
+            [sys.executable, "evaluator.py", "--reference", "./reference/ledgerctl",
+             "--verify-ground-truth"],
+            cwd=target, capture_output=True, text=True, timeout=300)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ground truth verified", result.stdout)
+
+    def test_a_tampered_file_is_rejected(self):
+        target = self.extract("independent-evaluator")
+        with open(os.path.join(target, "reference", "ledgerctl"), "ab") as handle:
+            handle.write(b"X")
+        result = subprocess.run([sys.executable, "verify.py"], cwd=target,
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("arrived with sha256", result.stderr)
+
+    def test_a_self_consistent_substitution_is_rejected(self):
+        """Right size, right bundle manifest, wrong binary: only the frozen digest catches it."""
+        target = self.extract("investigation-agent")
+        substitute = os.path.join(ROOT, "benchmark", "level1", "versions", "1.1.0",
+                                  "target", "release", "ledgerctl")
+        if not os.path.exists(substitute):
+            self.skipTest("the 1.1.0 reference has not been built here")
+        shutil.copy2(substitute, os.path.join(target, "bin", "ledgerctl"))
+        with open(os.path.join(target, "bundle-manifest.json"), encoding="utf-8") as h:
+            bundle = json.load(h)
+        fresh = hashlib.sha256(open(os.path.join(target, "bin", "ledgerctl"), "rb").read())
+        for entry in bundle["files"]:
+            if entry["path"] == "bin/ledgerctl":
+                entry["sha256"] = fresh.hexdigest()
+        with open(os.path.join(target, "bundle-manifest.json"), "w", encoding="utf-8") as h:
+            json.dump(bundle, h)
+        result = subprocess.run([sys.executable, "verify.py"], cwd=target,
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("differs from the frozen candidate", result.stderr)
+
+    def test_withheld_material_added_after_sealing_is_rejected(self):
+        """The leak check must read the tree, not the sender's list of files."""
+        target = self.extract("package-consumer")
+        shutil.copy2(os.path.join(ROOT, "benchmark", "level1", "contracts.py"),
+                     os.path.join(target, "contracts.py"))
+        result = subprocess.run([sys.executable, "verify.py"], cwd=target,
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("present but not part of this bundle", result.stderr)
+
+    def test_a_restricted_role_may_write_its_own_output(self):
+        target = self.extract("package-consumer")
+        with open(os.path.join(target, "reports", "consumer-brief.json"), "w") as handle:
+            handle.write("{}")
+        result = subprocess.run([sys.executable, "verify.py"], cwd=target,
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_restricted_bundle_contains_withheld_material(self):
+        for name in ("investigation-agent", "package-consumer", "reconstruction-agent"):
+            with self.subTest(bundle=name):
+                with zipfile.ZipFile(os.path.join(self.directory, f"{name}.zip")) as z:
+                    names = z.namelist()
+                for forbidden in ("contracts.py", "evaluator.py", "scoring.py",
+                                  "reference_check.py", "differential.py",
+                                  "reference-behaviours.txt"):
+                    self.assertNotIn(forbidden, [os.path.basename(n) for n in names])
+                self.assertFalse(any(n.endswith("src/main.rs") for n in names))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

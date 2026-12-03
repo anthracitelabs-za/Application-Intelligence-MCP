@@ -91,6 +91,11 @@ FROZEN_FILES = {
     "chain": "acceptance/run-chain.sh",
     "rehearsal": "acceptance/rehearse-launch.sh",
     "handoff": "acceptance/handoff.py",
+    # The distribution is part of the candidate too: a bundle assembled by a different
+    # generator is a different handoff, even if every file inside it is identical.
+    "distribution": "acceptance/distribute.py",
+    "bundle_verifier": "acceptance/verify-bundle.py",
+    "master_skill": "skills/application-investigation/SKILL.md",
     "isolation_allowlist": "acceptance/isolation-allowlist.json",
     "rea_driver": "acceptance/rea-evidence.py",
     "mcp_ingest": "acceptance/mcp-ingest.py",

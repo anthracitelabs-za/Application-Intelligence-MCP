@@ -160,3 +160,54 @@ def assess(report: dict, package_ids: set) -> dict:
                      "reconstruction instructions. AT-19 is not accepted without it."),
         },
     }
+
+
+def main() -> int:
+    """Validate a brief against the package it cites, from the command line.
+
+    The consumer bundle told the recipient to run this and it had no entry point, so
+    the only way to check a brief was to import the module by hand. A validation tool
+    a recipient cannot invoke is not a validation tool.
+    """
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", required=True,
+                        help="directory containing knowledge.jsonl")
+    parser.add_argument("--brief", required=True, help="consumer brief JSON")
+    args = parser.parse_args()
+
+    identifiers = load_package(args.package)
+    if not identifiers:
+        print(f"no records found in {args.package}/knowledge.jsonl", file=sys.stderr)
+        return 2
+
+    try:
+        with open(args.brief, encoding="utf-8") as handle:
+            report = json.load(handle)
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"cannot read {args.brief}: {error}", file=sys.stderr)
+        return 2
+
+    result = assess(report, identifiers)
+
+    print(json.dumps(result, indent=2))
+    print()
+    print(f"package records: {len(identifiers)}")
+    print(f"valid claims:    {result['valid_claims']}/{result['total_claims']} "
+          f"(minimum {MINIMUM_CITED_CLAIMS} cited)")
+    if result["problems"]:
+        print()
+        for problem in result["problems"]:
+            print(f"  - {problem}")
+    print()
+    print("structural check only: whether these claims are *true* is the evaluator's "
+          "judgement, not this tool's.")
+    return 0 if result["structurally_acceptable"] else 1
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(main())

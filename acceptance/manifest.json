@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "574304e246da22abc8f3ea93af13740f3ad3105f",
+    "commit": "b96994b1bf5c4199d2e81776be203fce60b47703",
     "branch": "integration/main-consolidation",
-    "tree": "0a4f7543bb6378583748a0c4dd309e57550a65f5",
-    "dirty": false,
-    "source_tree_sha256": "f8a334bebe3a2c511c7356a83bae6e54e19ce31c7a5e384345aa9ab880fdabee",
+    "tree": "2ca7d0724275176ba3c46ecd871e16cc89008b3b",
+    "dirty": true,
+    "source_tree_sha256": "8ebe81648fc65ce27bc73e8e5a7a4a24412bb42219da1c8b830bf6143cb7c744",
     "tracked_files": 138
   },
   "artifacts": {
@@ -76,8 +76,8 @@
     },
     "consumer_brief": {
       "path": "benchmark/level1/consumer_brief.py",
-      "sha256": "f2280f453486a4af160f0d85b883afa5d95ae2591ee2b89976201723eefbd8cf",
-      "bytes": 6125
+      "sha256": "981661d50af4ab1c2986b69de678200b12fa75510a273400fef49c323e54a77a",
+      "bytes": 7867
     },
     "differential": {
       "path": "benchmark/level1/differential.py",
@@ -133,6 +133,21 @@
       "path": "acceptance/handoff.py",
       "sha256": "f8d116ee6aa0b2ac717956e583bc5d6954da97db78f2470ec3c4a0e37c1a35d6",
       "bytes": 9957
+    },
+    "distribution": {
+      "path": "acceptance/distribute.py",
+      "sha256": "7b6f4640fd23b0916639e72aa6f5da16f3245dea2d011cf254a2f41753fef31f",
+      "bytes": 28007
+    },
+    "bundle_verifier": {
+      "path": "acceptance/verify-bundle.py",
+      "sha256": "523cca5b1f952de2dd163909f88e26b11822143968f630577fec522bb3fd6856",
+      "bytes": 5354
+    },
+    "master_skill": {
+      "path": "skills/application-investigation/SKILL.md",
+      "sha256": "35aaae47ceadc0cba2833802357641b5d30d067892511ab43e6a79c9113beac5",
+      "bytes": 14085
     },
     "isolation_allowlist": {
       "path": "acceptance/isolation-allowlist.json",
@@ -222,5 +237,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "8241ed788f72f48727c31b52aebbb5135fe3a6ffda6015fbbb9dfd9dd0717088"
+  "digest": "dda826dbd6b543c05b78b5a044272fad59191673b913a66d1a5a6469b5ed7903"
 }
