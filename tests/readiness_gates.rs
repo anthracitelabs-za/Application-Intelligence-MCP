@@ -246,6 +246,7 @@ fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
             "name": "PDF parity run 1",
             "test": test_id,
             "outcome": "not_run",
+            "executed_at": "2026-12-01T09:00:00Z",
             "observed": "blocked until the successor exists"
         }),
     );
@@ -965,5 +966,155 @@ fn a_result_declared_against_an_old_build_is_marked_stale() {
         gate(&report, "G08")["measured"]["mandatory_tests_passed"],
         json!(0),
         "a stale verdict cannot verify anything: {report}"
+    );
+}
+
+#[test]
+fn a_later_failure_revokes_an_earlier_pass() {
+    // AUD-017 / RT-01: verdicts are keyed by result_id, so they accumulate. The
+    // gate asks whether *any* passing verdict exists, which means a test that
+    // passed once and failed afterwards still counts as verified. A subsequent
+    // failure must revoke the earlier pass.
+    let dir = workspace("rt01");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let test = complete_investigation(&mut client);
+
+    let base = json!({
+        "test": test,
+        "executed_at": "2026-12-02T10:00:00Z",
+        "reference_build": "1.0.0 (1)",
+        "observed": "page counts equal"
+    });
+    // A pass...
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        json!({
+            "name": "PDF parity run 1",
+            "outcome": "passed",
+            "observed": "page counts equal",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0 (1)",
+            "test": test
+        }),
+    );
+    let passed = validate(&mut client, "full");
+    assert_eq!(
+        passed["successor"]["mandatory_tests_passed"],
+        json!(1),
+        "the pass registers: {passed}"
+    );
+
+    // ...then a failure, later, against the same build.
+    let mut failed_result = base.clone();
+    failed_result["outcome"] = json!("failed");
+    failed_result["observed"] = json!("page counts differ: 12 vs 9");
+    failed_result["executed_at"] = json!("2026-12-02T12:00:00Z");
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        json!({
+            "name": "PDF parity run 2",
+            "outcome": "failed",
+            "observed": "page counts differ: 12 vs 9",
+            "executed_at": "2026-12-02T12:00:00Z",
+            "reference_build": "1.0.0 (1)",
+            "test": test
+        }),
+    );
+
+    let revoked = validate(&mut client, "full");
+    assert_eq!(
+        revoked["successor"]["mandatory_tests_passed"],
+        json!(0),
+        "the later failure revokes the earlier pass: {revoked}"
+    );
+    assert_eq!(
+        revoked["successor"]["verified"],
+        json!(false),
+        "a revoked test cannot verify a successor: {revoked}"
+    );
+}
+
+#[test]
+fn results_from_different_successor_builds_cannot_be_combined() {
+    // AUD-017 / RT-02: two tests pass, each against a *different* successor build.
+    // Neither build was verified: the evidence describes two different programs.
+    // Readiness must not assemble them into one verified successor.
+    let dir = workspace("rt02");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let first = complete_investigation(&mut client);
+
+    // A second mandatory test, so a combination is possible at all.
+    let second = ingest(
+        &mut client,
+        "full",
+        "test",
+        json!({
+            "name": "Archive round-trip",
+            "requirement": "REQ-1",
+            "kind": "acceptance",
+            "expected": "output is byte identical to the input",
+            "oracle": "byte comparison of input and output",
+            "procedure": "compress then decompress and compare"
+        }),
+    );
+    let second_id = record_id(&second);
+    // Link it to the same mandatory requirement, so it counts as a mandatory test.
+    let requirements = client.call(
+        "inspect",
+        json!({ "slug": "full", "action": "list", "kind": "requirement" }),
+    );
+    let requirement_id = requirements["records"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": requirement_id, "type": "verified_by", "target": second_id
+        }),
+    );
+
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        json!({
+            "name": "PDF parity on successor 2.0.0-a",
+            "outcome": "passed",
+            "observed": "12 pages both sides",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0 (1)",
+            "successor_build": "2.0.0-a",
+            "test": first
+        }),
+    );
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        json!({
+            "name": "Archive round-trip on successor 2.0.0-b",
+            "outcome": "passed",
+            "observed": "round trip byte identical",
+            "executed_at": "2026-12-02T10:05:00Z",
+            "reference_build": "1.0.0 (1)",
+            "successor_build": "2.0.0-b",
+            "test": second_id
+        }),
+    );
+
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["successor"]["verified"],
+        json!(false),
+        "evidence from two different successor builds cannot verify either one: {report}"
     );
 }

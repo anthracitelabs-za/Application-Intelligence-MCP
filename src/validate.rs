@@ -636,38 +636,15 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         RecordKind::Gap,
         "status IN ('open','blocked') AND json_extract(body, '$.severity') = 'high'",
     )?;
-    let mandatory_tests: usize = store
-        .conn
-        .prepare(
-            "SELECT COUNT(DISTINCT t.id) FROM records t
-             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
-             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
-             WHERE t.project = ?1 AND t.kind = 'test' AND json_extract(r.body, '$.mandatory') = 1",
-        )?
-        .query_row(rusqlite::params![store.project], |row| {
-            crate::store::count_from_row(row, 0)
-        })?;
     // A pass exists only as a derived verdict from a validated execution result
     // (AT-16). Reading `records.status` here is what allowed an agent to assert
     // its own success. A stale verdict (taken against a superseded reference
     // build) does not count.
-    let mandatory_tests_passed: usize = store
-        .conn
-        .prepare(
-            "SELECT COUNT(DISTINCT t.id) FROM records t
-             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
-             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
-             WHERE t.project = ?1 AND t.kind = 'test'
-               AND json_extract(r.body, '$.mandatory') = 1
-               AND EXISTS (
-                   SELECT 1 FROM verdicts v
-                   WHERE v.project = t.project AND v.test = t.id
-                     AND v.outcome = 'passed' AND v.stale = 0
-               )",
-        )?
-        .query_row(rusqlite::params![store.project], |row| {
-            crate::store::count_from_row(row, 0)
-        })?;
+    // Asked through the governing verdict rather than "was this ever passed": a
+    // test that passed and later failed is not passing, and the gate that decides
+    // successor verification must not outvote that (AUD-017).
+    let (mandatory_test_ids, mandatory_tests_passed, revoked) = store.mandatory_test_verdicts()?;
+    let mandatory_tests = mandatory_test_ids.len();
     let reference_build = store.meta("reference_build")?.unwrap_or_default();
     let unapproved = store.unapproved_exclusions(&reference_build)?;
     let stale_verdicts = store.stale_verdict_count()?;
@@ -676,7 +653,10 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     g08_measured.insert("stale_verdicts".into(), stale_verdicts);
     g08_measured.insert("open_high_severity_blockers".into(), open_blockers);
     g08_measured.insert("mandatory_tests".into(), mandatory_tests);
-    g08_measured.insert("mandatory_tests_passed".into(), mandatory_tests_passed);
+    g08_measured.insert(
+        "mandatory_tests_passed".into(),
+        mandatory_tests_passed.len(),
+    );
     g08_measured.insert("mandatory_requirements".into(), mandatory_reqs);
     let behavioural_gap = coverage.accounted_without_evidence;
     let mut g08_failures = Vec::new();
@@ -698,6 +678,15 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "{stale_verdicts} verdicts were taken against a superseded reference build and must be re-executed"
         ));
     }
+    // A revoked pass is the failure the agent will otherwise not see: the number
+    // went down and nothing says why. Name the tests (AUD-017).
+    if !revoked.is_empty() {
+        g08_failures.push(format!(
+            "{} mandatory acceptance tests fail on their current governing result after an earlier pass was revoked ({}); a later failure overrides an earlier pass",
+            revoked.len(),
+            revoked.join(", ")
+        ));
+    }
     if open_blockers > 0 {
         g08_failures.push(format!(
             "{open_blockers} high-severity gaps are still open or blocked"
@@ -715,6 +704,18 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              not package readiness, decides whether they pass",
             unverified_ids.len(),
             unverified_ids.join(", ")
+        ));
+    }
+    // Evidence drawn from different successor builds verifies none of them: the
+    // passes describe separate programs, and combining them would claim a build
+    // nobody tested (AUD-017).
+    let successor_builds = store.governing_successor_builds()?;
+    let mixed_builds = successor_builds.len() > 1;
+    if mixed_builds {
+        g08_failures.push(format!(
+            "mandatory test results came from {} different successor builds ({}); a verified successor must be one build, not an assembly of several",
+            successor_builds.len(),
+            successor_builds.join(", ")
         ));
     }
     let g08_passed = g08_failures.is_empty();
@@ -814,9 +815,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     }
     let package_ready = blocking_gates.is_empty();
     let successor = SuccessorVerification {
-        verified: package_ready && unverified_ids.is_empty(),
+        verified: package_ready && unverified_ids.is_empty() && !mixed_builds,
         mandatory_tests,
-        mandatory_tests_passed,
+        mandatory_tests_passed: mandatory_tests_passed.len(),
         failures: successor_failures(package_ready, &unverified_ids),
     };
     let lifecycle = if successor.verified {

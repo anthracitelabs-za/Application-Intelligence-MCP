@@ -485,7 +485,7 @@ impl Store {
         )?;
         transaction.commit()?;
         let verdict = self
-            .governing_verdict(&test_id)?
+            .latest_verdict_any(&test_id)?
             .ok_or_else(|| Error::integrity("verdict was written but cannot be read back"))?;
         let record = self.get(&record_id)?;
         Ok((record, created, verdict))
@@ -644,6 +644,64 @@ impl Store {
             .query_map(params![self.project, kind.as_str(), needle], row_to_record)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Mandatory acceptance tests, split by what their governing verdict says.
+    ///
+    /// Returns every mandatory test, those whose governing verdict is a pass, and
+    /// those whose governing verdict exists but is not a pass (a revoked pass or a
+    /// recorded failure). A test with no verdict at all is in the first list only:
+    /// not-yet-run is successor verification's business, not a revoked pass.
+    ///
+    /// This is the single source for "how many mandatory acceptance tests pass".
+    /// Answering it in several places is how a later failure came to be outvoted
+    /// by an earlier pass (AUD-017).
+    pub fn mandatory_test_verdicts(&self) -> Result<(Vec<String>, Vec<String>, Vec<String>)> {
+        let mut statement = self.conn.prepare(
+            "SELECT DISTINCT t.id FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test'
+               AND json_extract(r.body, '$.mandatory') = 1
+             ORDER BY t.id",
+        )?;
+        let ids: Vec<String> = statement
+            .query_map(rusqlite::params![self.project], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let mut passing = Vec::new();
+        let mut revoked = Vec::new();
+        for id in &ids {
+            match self.governing_verdict(id)? {
+                Some(v) if v.outcome == "passed" => passing.push(id.clone()),
+                Some(v) => revoked.push(format!("{id} (latest: {})", v.outcome)),
+                None => {}
+            }
+        }
+        Ok((ids, passing, revoked))
+    }
+
+    /// The distinct successor builds the mandatory acceptance tests were run
+    /// against, from their governing verdicts.
+    ///
+    /// One name means the tests describe one program. Two names mean the passes
+    /// were assembled from different builds, and no single successor inherits
+    /// them: verification is a claim about *a* build (AUD-017).
+    pub fn governing_successor_builds(&self) -> Result<Vec<String>> {
+        let (ids, _, _) = self.mandatory_test_verdicts()?;
+        let mut builds: Vec<String> = Vec::new();
+        for id in &ids {
+            if let Some(verdict) = self.governing_verdict(id)? {
+                if verdict.outcome != "passed" {
+                    continue;
+                }
+                if let Some(build) = verdict.successor_build {
+                    if !build.is_empty() && !builds.contains(&build) {
+                        builds.push(build);
+                    }
+                }
+            }
+        }
+        Ok(builds)
     }
 
     /// Mandatory requirements that carry no supporting evidence, by identifier.
@@ -1111,9 +1169,10 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT outcome, result_id, executed_at, reference_build, observed, stale
+                "SELECT outcome, result_id, executed_at, reference_build, successor_build,
+                        observed, stale
                  FROM verdicts
-                 WHERE project = ?1 AND test = ?2
+                 WHERE project = ?1 AND test = ?2 AND stale = 0
                  ORDER BY COALESCE(executed_at, recorded_at) DESC, recorded_at DESC
                  LIMIT 1",
                 params![self.project, test],
@@ -1123,8 +1182,41 @@ impl Store {
                         result_id: row.get(1)?,
                         executed_at: row.get(2)?,
                         reference_build: row.get(3)?,
-                        observed: row.get(4)?,
-                        stale: row.get::<_, i64>(5)? != 0,
+                        successor_build: row.get(4)?,
+                        observed: row.get(5)?,
+                        stale: row.get::<_, i64>(6)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// The verdict just written for a test, stale or not.
+    ///
+    /// `governing_verdict` answers "what governs", and a stale verdict governs
+    /// nothing. Ingestion needs the opposite: the row it just wrote, so it can be
+    /// reported back to the caller that declared an outdated build.
+    fn latest_verdict_any(&self, test: &str) -> Result<Option<crate::model::Verdict>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT outcome, result_id, executed_at, reference_build, successor_build,
+                        observed, stale
+                 FROM verdicts
+                 WHERE project = ?1 AND test = ?2
+                 ORDER BY recorded_at DESC, rowid DESC
+                 LIMIT 1",
+                params![self.project, test],
+                |row| {
+                    Ok(crate::model::Verdict {
+                        outcome: row.get(0)?,
+                        result_id: row.get(1)?,
+                        executed_at: row.get(2)?,
+                        reference_build: row.get(3)?,
+                        successor_build: row.get(4)?,
+                        observed: row.get(5)?,
+                        stale: row.get::<_, i64>(6)? != 0,
                     })
                 },
             )

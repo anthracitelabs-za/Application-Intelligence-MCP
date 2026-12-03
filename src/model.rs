@@ -1008,6 +1008,9 @@ pub struct Verdict {
     pub result_id: String,
     pub executed_at: Option<String>,
     pub reference_build: Option<String>,
+    /// The successor build this result was executed against, when the agent named
+    /// one. Readiness needs it to tell one program's evidence from a mixture.
+    pub successor_build: Option<String>,
     pub observed: String,
     pub stale: bool,
 }
