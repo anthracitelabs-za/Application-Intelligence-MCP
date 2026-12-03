@@ -1,0 +1,16 @@
+name: rustc probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print rustc identity
+        run: |
+          rustc --version
+          rustc -vV
+          cargo --version
+          uname -a
+          echo "---"
+          cat rust-toolchain.toml
