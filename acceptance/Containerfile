@@ -26,7 +26,9 @@ ARG NODE_VERSION=24.22.1
 ARG GHIDRA_VERSION=12.2
 ARG GHIDRA_DATE=20261016
 ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
-ARG JDK_VERSION=25.0.5.1+2
+ARG JDK_TAG=25.0.5.1_2
+ARG JDK_URL_TAG=jdk-25.0.5.1%2B2
+# Recorded from the published .sha256.txt beside the release asset.
 ARG JDK_SHA256=verify
 ARG PNPM_VERSION=9.15.9
 
@@ -57,12 +59,18 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # --- JDK 25 (Ghidra 12.2 requires it) -------------------------------------------
+# /bin/sh in the builder is dash, which does not support ${var//a/b} and exits 2.
+# The tag and the filename form are passed as separate arguments instead of being
+# derived inside the RUN.
 RUN set -eux; \
     curl -fsSLo /tmp/jdk.tar.gz \
-      "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-${JDK_VERSION//+/%2B}/OpenJDK25U-jdk_x64_linux_hotspot_${JDK_VERSION//+/_}.tar.gz"; \
-    if [ "$JDK_SHA256" != "verify" ]; then \
-      echo "$JDK_SHA256  /tmp/jdk.tar.gz" | sha256sum -c -; \
-    fi; \
+      "https://github.com/adoptium/temurin25-binaries/releases/download/${JDK_URL_TAG}/OpenJDK25U-jdk_x64_linux_hotspot_${JDK_TAG}.tar.gz"; \
+    # Fail closed. A placeholder checksum that silently skips verification is the
+    # same class of defect as a test that skips and reports success.
+    case "$JDK_SHA256" in \
+      ""|verify) echo "JDK_SHA256 is not pinned; record the published digest" >&2; exit 1 ;; \
+    esac; \
+    echo "$JDK_SHA256  /tmp/jdk.tar.gz" | sha256sum -c -; \
     mkdir -p /opt/jdk; \
     tar -xzf /tmp/jdk.tar.gz -C /opt/jdk --strip-components=1; \
     rm /tmp/jdk.tar.gz

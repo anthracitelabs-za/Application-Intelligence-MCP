@@ -52,6 +52,26 @@ jobs:
           } | tee /tmp/candidate-inputs.txt
           echo "digest=pending" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve published checksums
+        # The development environment cannot reach release-asset hosts, so the digest
+        # is read here, where it can, and published to the run summary. It is recorded
+        # in the Containerfile; a build never proceeds on an unverified download.
+        run: |
+          set -euo pipefail
+          url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz.sha256.txt"
+          if digest="$(curl -fsSL "$url" | awk '{print $1}')"; then
+            echo "jdk_sha256=$digest" | tee -a /tmp/candidate-inputs.txt
+            {
+              echo "## Published checksums"
+              echo "| artifact | sha256 |"
+              echo "|---|---|"
+              echo "| OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz | \`$digest\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=JDK SHA-256::$digest"
+          else
+            echo "::warning title=checksum unavailable::could not read $url"
+          fi
+
       - name: Build
         run: |
           set -euo pipefail
