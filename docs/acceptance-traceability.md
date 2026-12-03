@@ -102,16 +102,29 @@ A failed gate always blocks readiness.
 |---|---|---|---|---|
 | G01 — Discovery | Applicable discovery methods completed | `validate.rs` | `tests/readiness_gates.rs`: `discovery_needs_both_legs_or_a_recorded_blocker`, `imported_inventory_must_be_accounted_before_the_investigation_gate` | tested |
 | G02 — Investigation | Known mandatory elements sufficiently investigated | `validate.rs` | `tests/readiness_gates.rs`: `a_mandatory_requirement_needs_criteria_a_test_and_a_result` | tested |
-| G03 — Evidence | Material claims have supporting evidence | `validate.rs` | `tests/readiness_gates.rs` evidence tests | tested |
-| G04 — Specification | Mandatory capabilities have implementation-ready requirements | `validate.rs` | `tests/readiness_gates.rs` specification tests | tested |
-| G05 — Contracts | Required contracts exist and are approved | `validate.rs` | `tests/mcp_protocol.rs` (approved contract required) | tested |
-| G06 — Verification readiness | Measurable acceptance criteria exist | `validate.rs` | `tests/readiness_gates.rs` | tested |
-| G07 — Integrity | Identifiers, schemas, relationships, artifacts validate | `validate.rs`, `export.rs` | `tests/readiness_gates.rs`: `integrity_breaks_on_a_tampered_artifact` | tested |
-| G08 — Independent audit | No unresolved mandatory blockers | `validate.rs` + verdicts | `tests/mcp_protocol.rs` | tested |
+| G03 — Evidence | Material claims have supporting evidence | `validate.rs` | `tests/readiness_gates.rs`: `an_optional_requirement_cannot_mask_an_unsupported_mandatory_one`, `evidence_must_name_something_that_exists` | tested |
+| G04 — Specification | Mandatory capabilities have implementation-ready requirements | `validate.rs` | `tests/readiness_gates.rs`: `a_capability_with_an_unspecified_requirement_fails_g04` | tested |
+| G05 — Contracts | Required contracts exist and are approved | `validate.rs` | `tests/mcp_protocol.rs`: the full-flow test requires an approved contract for every declared category; `tests/readiness_gates.rs`: `complete_investigation` | tested |
+| G06 — Verification readiness | Measurable acceptance criteria exist | `validate.rs` | `tests/readiness_gates.rs`: `a_mandatory_requirement_needs_criteria_a_test_and_a_result` | tested |
+| G07 — Integrity | Identifiers, schemas, relationships, artifacts validate | `validate.rs`, `export.rs` | `tests/readiness_gates.rs`: `integrity_breaks_on_a_tampered_artifact`, `evidence_must_name_something_that_exists` | tested |
+| G08 — Independent audit | No unresolved mandatory blockers | `validate.rs` + verdicts | `tests/mcp_protocol.rs`: the governing-verdict flow; `tests/readiness_gates.rs`: `a_result_declared_against_an_old_build_is_marked_stale`, `coverage_and_gates_agree_on_which_tests_pass` | tested |
 
 `an_empty_project_is_never_ready` pins the floor: no combination of empty inputs
 produces `ready`. The earlier arbitrary three-capability floor was removed; G02
 now tests the approved discovery and sufficiency criteria instead.
+
+**AUD-032.** This table previously cited "`tests/readiness_gates.rs` evidence tests"
+and "specification tests" — prose that named no function. Those rows read as traced
+and were not: nothing could be followed from the claim to a test, and if the test had
+been renamed or deleted the document would have gone on asserting coverage. Every row
+now names a real function, and
+`the_traceability_document_names_real_tests_for_every_gate` enforces it: a gate row
+that cites only a file, or cites a function that does not exist, fails the build.
+
+The check proves a *link exists*, not that the cited test covers the gate it is
+listed against — it cannot tell a relevant test from an irrelevant one. That
+judgement rests on reading the tests, and the four evidence levels above are the
+scale it is made on.
 
 ---
 

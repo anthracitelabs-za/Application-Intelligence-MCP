@@ -933,6 +933,101 @@ fn the_traceability_document_only_cites_tests_that_exist() {
     );
 }
 
+/// AUD-032: the traceability document is quoted as evidence, so each row must cite
+/// something that exists.
+///
+/// The earlier guard checked only `at_…` identifiers. The gate table cited
+/// "`tests/readiness_gates.rs` evidence tests" and "specification tests" — prose
+/// that names no function. Those rows looked traced and were not: the document
+/// asserted coverage and a reader had no way to follow the claim to a test. Every
+/// backticked identifier in the gate and phase tables must be a real test function,
+/// so a rename or a deletion cannot leave the matrix claiming evidence it lost.
+#[test]
+fn the_traceability_document_names_real_tests_for_every_gate() {
+    let document = std::fs::read_to_string("docs/acceptance-traceability.md")
+        .expect("docs/acceptance-traceability.md is authoritative and must exist");
+    let sources = [
+        include_str!("acceptance_at.rs"),
+        include_str!("readiness_gates.rs"),
+        include_str!("mcp_protocol.rs"),
+        include_str!("upstream_contract.rs"),
+        include_str!("unwind_parity.rs"),
+        include_str!("export_safety.rs"),
+    ]
+    .join("\n");
+
+    // Only the sections that claim test evidence: the gate table (§3) and the phase
+    // table (§4). Section 5 deliberately cites nothing.
+    let start = document
+        .find("## 3. Completion gates")
+        .expect("gate table exists");
+    let end = document.find("## 5. Open items").expect("open items exist");
+    let claimed = &document[start..end];
+
+    let mut cited = Vec::new();
+    let mut missing = Vec::new();
+    for piece in claimed.split('`').skip(1).step_by(2) {
+        // Skip file names, module paths and prose; the claim is the function name.
+        // Test functions are snake_case and never contain a path separator, a dot or
+        // a space.
+        if piece.contains('/') || piece.contains('.') || piece.contains(' ') || piece.contains('`')
+        {
+            continue;
+        }
+        if !piece.starts_with(|c: char| c.is_ascii_lowercase()) || !piece.contains('_') {
+            continue;
+        }
+        cited.push(piece.to_string());
+        if !sources.contains(&format!("fn {piece}(")) {
+            missing.push(piece.to_string());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the traceability document cites names that are not test functions: {missing:?}"
+    );
+
+    // Each gate row must cite at least one real test, not just a source file.
+    for gate in ["G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08"] {
+        let row_start = claimed
+            .find(&format!("| {gate} "))
+            .unwrap_or_else(|| panic!("the gate table has no row for {gate}"));
+        let row = &claimed[row_start
+            ..claimed[row_start..]
+                .find('\n')
+                .map(|i| row_start + i)
+                .unwrap_or(claimed.len())];
+        let names: Vec<&str> = row
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|piece| {
+                piece.starts_with(|c: char| c.is_ascii_lowercase())
+                    && !piece.contains('/')
+                    && !piece.contains('.')
+                    && piece.contains('_')
+            })
+            .collect();
+        assert!(
+            !names.is_empty(),
+            "{gate} cites no test function, only a file: {row}"
+        );
+        for name in names {
+            assert!(
+                sources.contains(&format!("fn {name}(")),
+                "{gate} cites {name}, which is not a test function"
+            );
+        }
+    }
+    // Eight gate rows plus the phase rows; a floor well under the real count so the
+    // assertion catches a table that has been emptied, not ordinary editing.
+    assert!(
+        cited.len() >= 10,
+        "expected the gate and phase tables to cite test functions, found {}: {cited:?}",
+        cited.len()
+    );
+}
+
 /// A receiving agent that reads only AGENTS.md must be told when the package is
 /// a draft. Otherwise an incomplete package reads as a complete specification and
 /// every missing requirement looks like an unnecessary one.

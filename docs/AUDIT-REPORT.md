@@ -194,8 +194,10 @@ any correction was attempted.
 | AUD-027 | **Fixed** | evidence existence separated from validity; source-appropriate locators |
 | AUD-026 | **Fixed** | revalidation can complete; explicit `revalidate` action |
 | AUD-024 | **Fixed** | requirements declare contract categories; G05 requires each |
-| AUD-025, 016/029, 028 | Verified, open | |
-| AUD-032 | In progress | this document |
+| AUD-025 | **Fixed** | runs record kind/version/runner; only live and e2e count as observing the reference |
+| AUD-016/029 | **Fixed** | Cargo.lock checksum compared to the registered archive; two tests reproduce the gap |
+| AUD-028 | **Fixed** | per-target runners, `--locked --offline`, SBOM, provenance attestation, signing fails closed |
+| AUD-032 | **Fixed** | gate table cites real tests; `the_traceability_document_names_real_tests_for_every_gate` |
 
 ### AUD-017 — governing verdict — FIXED
 
