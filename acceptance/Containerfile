@@ -47,8 +47,11 @@ ENV PATH=/opt/ghidra/support:/opt/ghidra:/usr/local/bin:${PATH}
 # base layer with an opaque exit code.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git xz-utils unzip zip build-essential pkg-config \
-        libssl-dev python3 python3-venv jq file binutils strace gdb \
+        libssl-dev python3 python3-venv jq file binutils strace gdb procps \
     && rm -rf /var/lib/apt/lists/*
+# procps is not optional for REA. Before launching any child process it inspects process
+# ownership with `ps`, and debian:bookworm-slim omits procps, so every analysis operation
+# failed with `spawn ps ENOENT` in a message that names the requirement exactly.
 
 # Optional investigation tools. Recorded as installed or unavailable; the verifier
 # reports which, so their absence is visible rather than inferred.

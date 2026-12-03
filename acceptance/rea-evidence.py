@@ -72,6 +72,14 @@ def main() -> int:
     except json.JSONDecodeError:
         print("open_binary returned non-JSON:", payload[:400])
         return 1
+    # A tool result can carry an error in its body while the JSON-RPC call succeeds.
+    # Taking `result` at face value is how a failure reads as data — the message here
+    # named the real cause (spawn ps ENOENT) and it was briefly reported as a 0-record
+    # success instead.
+    if isinstance(opened_data, dict) and "error" in opened_data:
+        print("open_binary returned an error payload:",
+              json.dumps(opened_data["error"])[:700])
+        return 1
     print("REA opened:", json.dumps(opened_data)[:1200])
 
     # Ask REA to export its evidence bundle if it exposes such a tool; otherwise write

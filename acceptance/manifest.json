@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "74394b1cf608791f6c5b6b6e546c60771cac6b4f",
+    "commit": "c62dc3f1e45bfd44844db2eaac25bc9cb29d8ee7",
     "branch": "integration/main-consolidation",
-    "tree": "6a860642abdf9c0c4c2cb22c1c54dd80837d5795",
-    "dirty": false,
-    "source_tree_sha256": "b7c89adeff5cf2f93eeaaa42db54bdfc4785aa11ea6d9ec794d9c5bd6c427688",
+    "tree": "f67658a8e1ea1bfbc5b7774ca17639d4b96f7009",
+    "dirty": true,
+    "source_tree_sha256": "54bf2534eec0d310ffa5901788a589c5b17232f6a2f3fa7cf829c7acc41afa51",
     "tracked_files": 135
   },
   "artifacts": {
@@ -106,8 +106,8 @@
     },
     "containerfile": {
       "path": "acceptance/Containerfile",
-      "sha256": "d4d33868fa87af72f1afa4e3d2ec83619d72855943c1c5eda10e0621ebc788e1",
-      "bytes": 8338
+      "sha256": "efbf4ff10b2cfd03a31d56bca9335f97c3902d1356ab8b02033b255d436c7751",
+      "bytes": 8605
     },
     "provisioning": {
       "path": "acceptance/provision-role.sh",
@@ -192,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "28daaacde238be01bacb1db60b6cc4603c706c783a11c928ec79c717226f6fd3"
+  "digest": "dfe73bdfc4e765d3bd026d47be4cd0db30f09efa838b8954b118a5531b41296b"
 }
