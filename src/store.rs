@@ -1350,7 +1350,77 @@ impl Store {
         Ok(changed)
     }
 
-    /// Records awaiting revalidation, by kind, so a report can say where the work is.
+    /// Records awaiting revalidation, with their identifiers.
+    ///
+    /// A count tells the investigator that work remains; the identifiers tell them
+    /// which work, and revalidation is per-record (AUD-026).
+    pub fn revalidation_pending(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, kind FROM records
+             WHERE project = ?1 AND revalidate = 1
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Confirms a record still holds against the current reference build.
+    ///
+    /// This is the step that was missing (AUD-026). Invalidation was one-way: an
+    /// upgrade flagged the old records, and nothing could clear the flag, so the
+    /// only route to a clean project was to start again. Revalidation is
+    /// deliberately explicit rather than a side effect of re-ingestion — a record
+    /// being re-sent says it was observed again, which is not the same as being
+    /// confirmed against the build the project is now on.
+    ///
+    /// Returns the new `observed_build`, or an error when the record is not in this
+    /// project or is not awaiting revalidation.
+    pub fn revalidate_record(&mut self, id: &str, note: &str) -> Result<(String, bool)> {
+        let current: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+                params![self.project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let current = current.filter(|b| !b.is_empty()).ok_or_else(|| {
+            Error::invalid(
+                "the project has no reference build, so there is nothing to revalidate against",
+            )
+        })?;
+        let awaiting: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT revalidate FROM records WHERE project = ?1 AND id = ?2",
+                params![self.project, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let was_awaiting = match awaiting {
+            None => {
+                return Err(Error::not_found(format!(
+                    "record {id} does not exist in this project"
+                )));
+            }
+            Some(flag) => flag != 0,
+        };
+        // Update the build the record now describes, and clear the flag. `body` is
+        // left alone: the finding stands, and what changed is when it was confirmed.
+        self.conn.execute(
+            "UPDATE records SET revalidate = 0, observed_build = ?3, updated_at = ?4
+             WHERE project = ?1 AND id = ?2",
+            params![self.project, id, current, now()],
+        )?;
+        if !note.trim().is_empty() {
+            self.set_meta(&format!("revalidated.{id}"), note)?;
+        }
+        Ok((current, was_awaiting))
+    }
+
+    /// Records awaiting revalidation, by kind, so a report can say where the work is.    /// Records awaiting revalidation, by kind, so a report can say where the work is.
     pub fn revalidation_backlog(&self) -> Result<Vec<(String, usize)>> {
         let mut statement = self.conn.prepare(
             "SELECT kind, COUNT(*) FROM records

@@ -23,6 +23,7 @@ pub enum Action {
     Test,
     Result,
     Obligation,
+    Revalidate,
     Relate,
     Status,
     Artifact,
@@ -62,6 +63,7 @@ impl Action {
             "import_artifact_inventory" => Self::ImportArtifactInventory,
             "record_documentation" => Self::RecordDocumentation,
             "scope_approval" => Self::ScopeApproval,
+            "revalidate" => Self::Revalidate,
             "rename" => Self::Rename,
             "disclosure" => Self::Disclosure,
             other => {
@@ -106,6 +108,7 @@ pub fn run(
         Action::ImportArtifactInventory => import_artifact_inventory(project, params),
         Action::RecordDocumentation => record_documentation(project, workspace, params),
         Action::ScopeApproval => scope_approval(project, params),
+        Action::Revalidate => revalidate(project, params),
         Action::Disclosure => disclosure(project, params),
         Action::Rename => rename(project, params),
     }
@@ -520,6 +523,28 @@ pub fn test_result_params(test_id: &str) -> Value {
         "observed": "executed",
         "executed_at": "2026-12-02T00:00:00Z",
     })
+}
+
+/// Confirms a record still holds against the current reference build (AUD-026).
+///
+/// Separate from re-ingestion on purpose. Re-sending a record says it was observed
+/// again; revalidating says the observation was checked against the build the
+/// project is on now. Only the second can clear an invalidation, or the flag would
+/// clear itself whenever discovery re-ran, which is the opposite of a control.
+fn revalidate(project: &mut Project, params: &Value) -> Result<Value> {
+    let id = require_str(params, "id")?;
+    let note = optional_str(params, "note").unwrap_or_default();
+    let (build, was_awaiting) = project.store.revalidate_record(&id, &note)?;
+    Ok(json!({
+        "id": id,
+        "revalidated_against": build,
+        "was_awaiting_revalidation": was_awaiting,
+        "note": if note.is_empty() {
+            "the record now describes the current reference build".to_string()
+        } else {
+            format!("the record now describes the current reference build: {note}")
+        }
+    }))
 }
 
 /// Compares two byte strings without leaking where they first differ.

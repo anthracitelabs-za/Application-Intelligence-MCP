@@ -2031,3 +2031,70 @@ fn evidence_must_name_something_that_exists() {
         "a description of where documentation might be is not a citation: {vague}"
     );
 }
+
+#[test]
+fn an_invalidated_record_can_be_revalidated() {
+    // AUD-026 / RT-15: changing the reference build marks records as needing
+    // revalidation. Nothing cleared the flag. The lifecycle was one-way: a record
+    // observed against 1.0 stayed invalid after being re-observed against 2.0, so
+    // the only way to a clean project was to start again. A lifecycle that cannot
+    // recover is not a lifecycle.
+    let dir = workspace("rt15");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "ExportAsPdf symbol",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x4120",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
+            "collection_method": "static analysis",
+            "observation": "The symbol is present",
+            "confidence": "observed"
+        }),
+    ));
+
+    // The reference is upgraded.
+    client.call(
+        "project",
+        json!({ "action": "update", "slug": "full", "reference_build": "2.0.0 (1)" }),
+    );
+    let invalidated = validate(&mut client, "full");
+    assert!(
+        invalidated["revalidation"]["pending"].as_u64().unwrap_or(0) > 0,
+        "the upgrade marks the record for revalidation: {invalidated}"
+    );
+
+    // Revalidation is explicit: re-ingesting would create a *second* finding (the
+    // observation genuinely differs), leaving the original invalid forever.
+    let revalidated = ingest(
+        &mut client,
+        "full",
+        "revalidate",
+        json!({
+            "id": evidence,
+            "note": "re-observed at the same offset in 2.0.0 (1); the symbol is still present"
+        }),
+    );
+    assert_eq!(
+        revalidated["revalidated_against"],
+        json!("2.0.0 (1)"),
+        "revalidated against the build the project is now on: {revalidated}"
+    );
+    assert_eq!(
+        revalidated["was_awaiting_revalidation"],
+        json!(true),
+        "it really was invalidated first: {revalidated}"
+    );
+
+    let after = validate(&mut client, "full");
+    assert_eq!(
+        after["revalidation"]["pending"],
+        json!(0),
+        "re-observation against the current build clears revalidation: {after}"
+    );
+}
