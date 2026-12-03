@@ -65,6 +65,16 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def git_ok(*args: str) -> bool:
+    """True when a git predicate succeeds. `--is-ancestor` prints nothing on success,
+    so reading its stdout reported every ancestor as missing."""
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
+                              text=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def git(*args: str) -> str:
     try:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
@@ -170,7 +180,7 @@ def verify(path: str) -> int:
     # impossible by construction, which the first run demonstrated.
     frozen_commit = recorded["candidate"]["commit"]
     if frozen_commit != current["candidate"]["commit"]:
-        if not git("merge-base", "--is-ancestor", frozen_commit, "HEAD"):
+        if not git_ok("merge-base", "--is-ancestor", frozen_commit, "HEAD"):
             problems.append(f"frozen commit {frozen_commit[:7]} is not an ancestor of HEAD")
         else:
             changed = git("diff", "--name-only", frozen_commit, "HEAD",
