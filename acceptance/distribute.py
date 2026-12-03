@@ -677,6 +677,13 @@ def build(out: str, recording_host_flag: bool = False) -> int:
         for entry in entries:
             if entry.get("manifest_key"):
                 shipped_digests[entry["manifest_key"]] = entry["sha256"]
+        # A recipient must be able to tell a substituted binary from the one that was
+        # shipped. So the record carries three things, and the verifier requires the
+        # shipped file to match the *bundle's* record, while the bundle's record is
+        # compared with the candidate's whenever this bundle was built by the candidate's
+        # producer. A host that built different bytes declares that, and the declaration is
+        # a property of the build, not of the file — so rewriting the bundle manifest to
+        # match a planted binary no longer launders it.
         identities = {
             "schema": "application-intelligence/bundle-identities@1",
             "role": name,
@@ -685,8 +692,11 @@ def build(out: str, recording_host_flag: bool = False) -> int:
             "source_tree_sha256": manifest["candidate"].get("source_tree_sha256"),
             "producer": (manifest.get("build_outputs_recorded") or {}).get("producer"),
             "built_by_this_host": recording_host_flag,
-            "artifacts": {key: {"sha256": shipped_digests.get(key, pinned[key]),
-                                "candidate_sha256": pinned[key]}
+            "build_outputs": {key: {"candidate_sha256": pinned[key],
+                                    "built_sha256": shipped_digests.get(key)}
+                              for key in pinned
+                              if key in shipped_digests},
+            "artifacts": {key: {"sha256": shipped_digests.get(key, pinned[key])}
                           for key in pinned
                           if (permitted is None or key in permitted)
                           and (key in shipped_digests or key not in WITHHELD)},

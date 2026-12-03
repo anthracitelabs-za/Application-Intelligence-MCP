@@ -97,11 +97,14 @@ def main() -> int:
     frozen_path = os.path.join(root, "frozen-identities.json")
     frozen_checked = 0
     recorded_elsewhere = []
+    build_records = {}
     if os.path.exists(frozen_path):
         with open(frozen_path, encoding="utf-8") as handle:
             frozen = json.load(handle)
         pinned = {key: value["sha256"] for key, value in frozen.get("artifacts", {}).items()
                   if isinstance(value, dict) and "sha256" in value}
+        build_records = frozen.get("build_outputs") or {}
+        built_by_this_host = frozen.get("built_by_this_host")
         if frozen.get("role") not in (None, role):
             problems.append(
                 f"frozen-identities.json was issued for role {frozen.get('role')!r}, "
@@ -114,12 +117,32 @@ def main() -> int:
             if not os.path.exists(full):
                 continue
             frozen_checked += 1
-            if sha256(full) != pinned[key]:
-                if key in BUILD_KEYS:
-                    recorded_elsewhere.append(f"{path} ({key})")
-                else:
+            actual = sha256(full)
+            if actual == pinned[key]:
+                pass
+            elif key not in BUILD_KEYS:
+                problems.append(
+                    f"{path}: differs from the frozen candidate's record for {key}")
+            elif built_by_this_host:
+                # This bundle was assembled where the candidate was recorded. Its binaries
+                # must be the candidate's, byte for byte.
+                problems.append(
+                    f"{path}: differs from the frozen candidate's record for {key}")
+            else:
+                # Built elsewhere: the binary must be the one this bundle says it built.
+                # A planted binary whose digest was written into the bundle manifest does
+                # not match this independent record, which was sealed before distribution.
+                expected = (build_records.get(key) or {}).get("built_sha256")
+                if expected is None:
                     problems.append(
-                        f"{path}: differs from the frozen candidate's record for {key}")
+                        f"{path}: built elsewhere, but the bundle carries no record of what "
+                        f"it built, so a substitution cannot be detected")
+                elif actual != expected:
+                    problems.append(
+                        f"{path}: hashes {actual[:12]} but this bundle records building "
+                        f"{expected[:12]} for {key} — the file was substituted")
+                else:
+                    recorded_elsewhere.append(f"{path} ({key})")
         if frozen.get("digest") and frozen.get("digest") != bundle.get("candidate_digest"):
             problems.append("manifest.json describes a different candidate than this bundle")
 

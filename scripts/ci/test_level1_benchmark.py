@@ -1337,8 +1337,16 @@ class DistributionBundleTest(unittest.TestCase):
             json.dump(bundle, h)
         result = subprocess.run([sys.executable, "verify.py"], cwd=target,
                                 capture_output=True, text=True, timeout=120)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs from the frozen candidate", result.stderr)
+        self.assertNotEqual(result.returncode, 0,
+                            "a substituted binary with a rewritten bundle manifest was "
+                            "accepted; the record sealed at build time must catch it")
+        # Either message is a rejection: the candidate's own record catches it where the
+        # bundle was built by the candidate's producer, and the sealed build record catches
+        # it where it was not. The property is that a planted binary is detected.
+        self.assertTrue(
+            "differs from the frozen candidate" in result.stderr
+            or "was substituted" in result.stderr,
+            f"a substituted binary was not identified: {result.stderr[-400:]}")
 
     def test_withheld_material_added_after_sealing_is_rejected(self):
         """The leak check must read the tree, not the sender's list of files."""
