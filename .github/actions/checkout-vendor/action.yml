@@ -50,15 +50,30 @@ runs:
         mkdir -p .cargo
         # Written with printf and explicit \n: a heredoc on a Windows runner can produce
         # CRLF, which cargo rejects as a malformed configuration file.
-        printf '%s\n' \
-          '[source.crates-io]' \
-          'replace-with = "vendored-sources"' \
-          '' \
-          '[source.vendored-sources]' \
-          'directory = "vendor"' \
-          '' \
-          '[net]' \
-          'offline = true' > .cargo/config.toml
+        #
+        # `>` here replaced the checked-in .cargo/config.toml wholesale, which silently
+        # discarded the rustflags it defines — the ones that keep the build artifacts
+        # content-addressed. Every CI build then omitted them, so the runner reproduced
+        # neither the binary nor the digest, and the bundles job failed claiming the
+        # machine could not reproduce a candidate it had just reproduced differently.
+        #
+        # If the repository already ships a cargo configuration, it wins: the vendored
+        # sources are configured by the file, and this step only checks they resolve.
+        if [ -s .cargo/config.toml ]; then
+          echo "keeping the checked-in .cargo/config.toml"
+          grep -q 'vendored-sources' .cargo/config.toml \
+            || { echo "::error::the checked-in .cargo/config.toml does not configure vendored sources"; exit 1; }
+        else
+          printf '%s\n' \
+            '[source.crates-io]' \
+            'replace-with = "vendored-sources"' \
+            '' \
+            '[source.vendored-sources]' \
+            'directory = "vendor"' \
+            '' \
+            '[net]' \
+            'offline = true' > .cargo/config.toml
+        fi
         ls vendor | wc -l
     - name: Verify vendored dependencies
       shell: bash
