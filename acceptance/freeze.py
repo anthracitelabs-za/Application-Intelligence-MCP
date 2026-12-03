@@ -90,6 +90,12 @@ FROZEN_FILES = {
     "environment_verifier": "acceptance/verify-environment.sh",
     "chain": "acceptance/run-chain.sh",
     "rehearsal": "acceptance/rehearse-launch.sh",
+    "handoff": "acceptance/handoff.py",
+    "isolation_allowlist": "acceptance/isolation-allowlist.json",
+    "rea_driver": "acceptance/rea-evidence.py",
+    "mcp_ingest": "acceptance/mcp-ingest.py",
+    "acceptance_workflow": ".github/workflows/acceptance-environment.yml",
+    "platform_workflow": ".github/workflows/platform-rehearsal.yml",
     # Role instructions define what an independent agent is asked to do. They are
     # acceptance inputs, so a silent edit must change the candidate.
     "instruction_investigation": "benchmark/level1/instructions/01-investigation.md",

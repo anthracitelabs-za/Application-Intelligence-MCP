@@ -633,6 +633,83 @@ class FrozenCandidateTest(unittest.TestCase):
 
 
 
+class IndependentHandoffTest(unittest.TestCase):
+    """The handoff must be usable and must not contain an agent's answers (item 8).
+
+    A handoff that ships the maintainer a collection of untested scripts, or that arrives
+    with a "report" already written, is worse than none: the first fails at use, the
+    second manufactures the independence the procedure exists to test.
+    """
+
+    def build(self):
+        directory = tempfile.mkdtemp(prefix="handoff-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = os.path.join(directory, "handoff")
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "handoff.py"),
+                                 "--out", target],
+                                capture_output=True, text=True, timeout=300)
+        return target, result
+
+    def test_the_handoff_generates_complete(self):
+        target, result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        with open(os.path.join(target, "handoff.json"), encoding="utf-8") as handle:
+            handoff = json.load(handle)
+        self.assertEqual(handoff["missing"], [],
+                         "the handoff is missing required pieces and says so")
+        self.assertEqual(len(handoff["roles"]), 4)
+
+    def test_the_handoff_contains_no_agent_conclusions(self):
+        """Every role's output must be produced by the independent party, not shipped."""
+        target, _ = self.build()
+        with open(os.path.join(target, "handoff.json"), encoding="utf-8") as handle:
+            handoff = json.load(handle)
+        for role in handoff["roles"].values():
+            self.assertIn("outputs", role)
+            self.assertNotIn("conclusion", role)
+            self.assertNotIn("findings", role)
+        # No pre-written report files anywhere in the tree.
+        for base, _dirs, names in os.walk(os.path.join(target, "roles")):
+            for name in names:
+                self.assertNotIn("report", name.lower(),
+                                 f"{name} looks like a pre-written agent report")
+
+    def test_every_command_in_the_handoff_resolves_to_a_real_interface(self):
+        target, _ = self.build()
+        with open(os.path.join(target, "handoff.json"), encoding="utf-8") as handle:
+            commands = json.load(handle)["commands"]
+        for script in ("evaluator.py", "differential.py"):
+            self.assertIn(script, commands["evaluate"] + commands.get("differential", ""))
+            path = os.path.join(ROOT, "benchmark", "level1", script)
+            result = subprocess.run([sys.executable, path, "--help"],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertIn(result.returncode, (0, 2))
+        # The flags the handoff tells the maintainer to use must be real ones.
+        help_text = subprocess.run([sys.executable,
+                                    os.path.join(ROOT, "benchmark", "level1", "evaluator.py"),
+                                    "--help"], capture_output=True, text=True).stdout
+        for flag in ("--reference", "--package", "--consumer-report",
+                     "--semantic-assessment"):
+            self.assertIn(flag, commands["evaluate"])
+            self.assertIn(flag, help_text, f"the handoff uses {flag}, evaluator does not offer it")
+
+    def test_the_handoff_states_what_isolation_it_did_not_establish(self):
+        target, _ = self.build()
+        with open(os.path.join(target, "handoff.json"), encoding="utf-8") as handle:
+            isolation = json.load(handle)["isolation"]
+        for gap in ("network isolation", "connector isolation",
+                    "conversation-context isolation", "credential isolation"):
+            self.assertIn(gap, isolation["not_established_here"])
+
+    def test_the_handoff_artifacts_are_hashed(self):
+        target, _ = self.build()
+        with open(os.path.join(target, "handoff.json"), encoding="utf-8") as handle:
+            artifacts = json.load(handle)["artifacts"]
+        self.assertGreaterEqual(len(artifacts), 8)
+        for name, entry in artifacts.items():
+            self.assertEqual(len(entry["sha256"]), 64, f"{name} has no digest")
+
+
 class CiBuildHygieneTest(unittest.TestCase):
     """CI must not rewrite tracked files while building (found by CI, not by review).
 
