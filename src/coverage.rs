@@ -289,23 +289,12 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
         .query_row(rusqlite::params![store.project], |row| {
             crate::store::count_from_row(row, 0)
         })?;
-    let passed: usize = store
-        .conn
-        .prepare(
-            "SELECT COUNT(DISTINCT t.id) FROM records t
-             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
-             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
-             WHERE t.project = ?1 AND t.kind = 'test'
-               AND json_extract(r.body, '$.mandatory') = 1
-               AND EXISTS (
-                   SELECT 1 FROM verdicts v
-                   WHERE v.project = t.project AND v.test = t.id
-                     AND v.outcome = 'passed' AND v.stale = 0
-               )",
-        )?
-        .query_row(rusqlite::params![store.project], |row| {
-            crate::store::count_from_row(row, 0)
-        })?;
+    // AUD-030: the same governing verdict G08 uses. This metric asked "was this
+    // ever passed", so a test that passed and then failed stayed counted here
+    // after it had been removed from the gate — the headline number and the gate
+    // disagreeing about the same question.
+    let (_, passing_tests, _) = store.mandatory_test_verdicts()?;
+    let passed = passing_tests.len();
 
     Ok(vec![
         Metric::new(
@@ -503,7 +492,20 @@ pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<V
                  WHERE rel.source = r.id AND rel.type = 'verified_by'
                    AND EXISTS (SELECT 1 FROM verdicts v
                                WHERE v.project = r.project AND v.test = t.id
-                                 AND v.outcome = 'passed' AND v.stale = 0)) AS test_count
+                                 AND v.outcome = 'passed' AND v.stale = 0
+                                 -- AUD-030: only the newest applicable verdict
+                                 -- counts, so a revoked pass stops being a gap
+                                 -- that claims the test passed.
+                                 AND NOT EXISTS (
+                                     SELECT 1 FROM verdicts later
+                                     WHERE later.project = v.project
+                                       AND later.test = v.test
+                                       AND later.stale = 0
+                                       AND (COALESCE(later.executed_at, later.recorded_at),
+                                            later.recorded_at, later.rowid)
+                                         > (COALESCE(v.executed_at, v.recorded_at),
+                                            v.recorded_at, v.rowid)
+                                 ))) AS test_count
              FROM records r
              WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(body, '$.mandatory') = 1
              ORDER BY r.id LIMIT ?2",

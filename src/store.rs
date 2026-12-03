@@ -790,29 +790,22 @@ impl Store {
     /// ready to build" (a reference-side one). Returning identifiers rather than a
     /// count means a failure can name the tests and the work is unambiguous.
     pub fn mandatory_tests_without_verdict(&self) -> Result<Vec<String>> {
+        // AUD-030: "not currently passing" is the governing verdict, not the
+        // absence of any passing row. A test that passed once and then failed has
+        // a verdict, and it is not a passing one.
+        let (_, passing, _) = self.mandatory_test_verdicts()?;
         let mut statement = self.conn.prepare(
-            "SELECT t.id FROM records t
+            "SELECT DISTINCT t.id FROM records t
              JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
              JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
              WHERE t.project = ?1 AND t.kind = 'test'
                AND json_extract(r.body, '$.mandatory') = 1
-               AND NOT EXISTS (
-                   SELECT 1 FROM verdicts v
-                   WHERE v.project = t.project AND v.test = t.id
-                     AND v.outcome = 'passed' AND v.stale = 0
-               )
-             GROUP BY t.id
              ORDER BY t.id",
         )?;
-        let rows = statement.query_map(rusqlite::params![self.project], |row| {
-            let id: String = row.get(0)?;
-            Ok(id)
-        })?;
-        let mut ids = Vec::new();
-        for row in rows {
-            ids.push(row?);
-        }
-        Ok(ids)
+        let ids: Vec<String> = statement
+            .query_map(rusqlite::params![self.project], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(ids.into_iter().filter(|id| !passing.contains(id)).collect())
     }
 
     pub fn set_status(&mut self, id: &str, status: &str) -> Result<Record> {

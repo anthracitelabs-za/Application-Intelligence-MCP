@@ -1375,3 +1375,63 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
         "the owner's approval is recorded: {approved}"
     );
 }
+
+#[test]
+fn coverage_and_gates_agree_on_which_tests_pass() {
+    // AUD-030 / RT-11: readiness is answered in several places — the gates, the
+    // six coverage metrics, `inspect` and the package manifest. They must be one
+    // predicate. A test that passed and then failed has to disappear from all of
+    // them, not just from the one that was fixed.
+    let dir = workspace("rt11");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let test = complete_investigation(&mut client);
+
+    let base = |outcome: &str, at: &str, observed: &str| {
+        json!({
+            "name": format!("PDF parity {outcome}"),
+            "test": test,
+            "outcome": outcome,
+            "executed_at": at,
+            "reference_build": "1.0.0 (1)",
+            "observed": observed,
+            "runner_id": provenance()["runner_id"],
+            "environment": provenance()["environment"],
+            "test_revision": provenance()["test_revision"]
+        })
+    };
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        base("passed", "2026-12-02T10:00:00Z", "equal"),
+    );
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        base("failed", "2026-12-02T12:00:00Z", "12 vs 9"),
+    );
+
+    let report = validate(&mut client, "full");
+    // The six §12.2 metrics are reported by `gaps`, which is also what the package
+    // manifest records.
+    let metrics = client.call("gaps", json!({ "slug": "full", "filter": "all" }));
+    let metric = metrics["coverage_metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == json!("tests_passed"))
+        .expect("the tests_passed metric exists")
+        .clone();
+    assert_eq!(
+        metric["satisfied"],
+        json!(0),
+        "the coverage metric agrees with the gate that the test is failing: {report}"
+    );
+    assert_eq!(
+        gate(&report, "G08")["measured"]["mandatory_tests_passed"],
+        json!(0),
+        "G08 agrees: {report}"
+    );
+}
