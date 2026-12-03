@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "d879abef2f7f71ead2652cdb71646b270b9ccf01",
+    "commit": "a1baff4e59a52a71781e0b6158fb3e04bee2286e",
     "branch": "integration/main-consolidation",
-    "tree": "a10212452e2708af5b499bd4728dc99479bb2021",
-    "dirty": false,
-    "source_tree_sha256": "e3a7ceeb5a12b1264a983cc76126171e514017fea7bd1ea699e2c73105dcd56e",
+    "tree": "8241e452d2539e3b2824a4d501040e3e347ff977",
+    "dirty": true,
+    "source_tree_sha256": "7434c06c9c57144e3a39fb75333f8b541693cea6dd63470d0a99ad00ab5a470a",
     "tracked_files": 154
   },
   "artifacts": {
@@ -183,6 +183,21 @@
       "path": "benchmark/level1/instructions/04-evaluator.md",
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
+    },
+    "reference_1_0_0": {
+      "path": "benchmark/level1/reference/target/release/ledgerctl",
+      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
+      "bytes": 496096
+    },
+    "mcp_binary": {
+      "path": "target/release/application-intelligence-mcp",
+      "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
+      "bytes": 6754032
+    },
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496536
     }
   },
   "toolchain": {
@@ -231,5 +246,9 @@
     "benchmark/level1/reference/target/release/ledgerctl",
     "benchmark/level1/versions/1.1.0/target/release/ledgerctl"
   ],
-  "digest": "bda446491ff3ffe58ea44e7adc8230f656545bd51894b6b1f20ef50dd48a7ad1"
+  "digest": "fdd89d94916789d4a972b1428ac3bd08c706269d54788154b4d8be90da118fd0",
+  "build_outputs_recorded": {
+    "where": "acceptance-environment run 47163551107, inside the pinned image",
+    "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
+  }
 }

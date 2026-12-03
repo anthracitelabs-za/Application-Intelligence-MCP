@@ -479,6 +479,26 @@ def main() -> int:
         return 0
 
     manifest = build()
+    # Preserve recorded build outputs that this machine has not built. Erasing them would
+    # silently change which executables the candidate names, which is the opposite of what
+    # freezing means. The digests stay as recorded; `missing` records that this host could
+    # not confirm them.
+    if args.out and os.path.exists(args.out):
+        with open(args.out, encoding="utf-8") as handle:
+            previous = json.load(handle)
+        carried = []
+        for name in BUILD_OUTPUTS:
+            if name in manifest["artifacts"]:
+                continue
+            recorded = previous.get("artifacts", {}).get(name)
+            if recorded:
+                manifest["artifacts"][name] = recorded
+                carried.append(name)
+        if carried:
+            print(f"  carried {len(carried)} build output(s) recorded elsewhere: "
+                  f"{', '.join(carried)}")
+        if previous.get("build_outputs_recorded"):
+            manifest["build_outputs_recorded"] = previous["build_outputs_recorded"]
     if args.image_digest:
         manifest["image"]["image_digest"] = args.image_digest
 

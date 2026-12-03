@@ -488,6 +488,35 @@ class CandidateIntegrityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("containerfile", result.stderr)
 
+    def test_freezing_without_the_binaries_does_not_erase_them(self):
+        """A freeze on a host that has not built the artifacts must not drop their record.
+
+        The first version rebuilt the manifest from this disk. Nothing is built in this
+        sandbox, so all three build outputs vanished from a manifest that had named them —
+        the candidate silently stopped describing the executables it was frozen against.
+        """
+        directory = tempfile.mkdtemp(prefix="carry-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        source = os.path.join(ROOT, "acceptance", "manifest.json")
+        working = os.path.join(directory, "manifest.json")
+        with open(source, encoding="utf-8") as handle:
+            before = json.load(handle)
+        with open(working, "w", encoding="utf-8") as handle:
+            json.dump(before, handle)
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+             "--out", working], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(working, encoding="utf-8") as handle:
+            after = json.load(handle)
+        for name in ("mcp_binary", "reference_1_0_0", "reference_1_1_0"):
+            if os.path.exists(os.path.join(ROOT, before["artifacts"][name]["path"])):
+                continue
+            self.assertIn(name, after["artifacts"],
+                          f"{name} was recorded but is absent here and was erased")
+            self.assertEqual(before["artifacts"][name]["sha256"],
+                             after["artifacts"][name]["sha256"])
+
     def test_recording_build_outputs_changes_only_the_binaries(self):
         """Re-recording must edit the manifest, not rebuild it from this disk.
 
