@@ -71,10 +71,18 @@ def main() -> int:
     text = imported["result"].get("content", [{}])[0].get("text", "")
     print("   import:", text.replace("\n", " ")[:300])
     data = json.loads(text)
-    ids = data.get("ids") or data.get("created") or []
+    # The ids are under report.records. The import had in fact succeeded -
+    # created {claim: 1, evidence: 1}, records EVD-000001 and CLM-000001 - and this
+    # script reported failure because it looked for them at the top level. Reading a
+    # result means reading its actual shape.
+    report = data.get("report") or {}
+    ids = report.get("records") or []
     if not ids:
-        print("   import returned no record ids:", json.dumps(data)[:400])
+        print("   import created nothing:", json.dumps(data)[:500])
         return 1
+    created = report.get("created") or {}
+    print(f"   created: {created}; relationships: {report.get('relationships')}; "
+          f"duplicates: {report.get('duplicates')}")
 
     first = ids[0] if isinstance(ids[0], str) else json.dumps(ids[0])
     found = json.loads(call("tools/call", {"name": "search",
