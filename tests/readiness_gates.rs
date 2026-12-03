@@ -294,3 +294,110 @@ fn integrity_breaks_on_a_tampered_artifact() {
         "the corrupt artifact is named: {report}"
     );
 }
+
+#[test]
+fn accounted_inventory_without_evidence_blocks_readiness() {
+    // AUD-004: `accounted` is a status the investigating agent assigns to itself.
+    // Inventory carrying that status with no supporting evidence must not leave
+    // the project "ready", or the agent decides its own completeness.
+    let dir = workspace("at05");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "unsupported");
+
+    // A complete-looking investigation: both discovery legs, a mandatory
+    // requirement with criteria and an executed, passing test.
+    ingest(
+        &mut client,
+        "unsupported",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted",
+            "location": "libdoc.so+0x4120"
+        }),
+    );
+    ingest(
+        &mut client,
+        "unsupported",
+        "inventory",
+        json!({
+            "name": "Export documentation",
+            "source": "documentation",
+            "identity": "docs:export",
+            "status": "accounted"
+        }),
+    );
+    let requirement = ingest(
+        &mut client,
+        "unsupported",
+        "requirement",
+        json!({
+            "name": "Export a document as PDF",
+            "statement": "The successor must export an open document to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["one page per document page"]
+        }),
+    );
+    let requirement_id = requirement["record"]["id"].as_str().unwrap().to_string();
+    let test = ingest(
+        &mut client,
+        "unsupported",
+        "test",
+        json!({
+            "name": "PDF page-count parity",
+            "kind": "differential",
+            "procedure": "export, reopen, count pages",
+            "expected": "one page per source page",
+            "oracle": "page count equality"
+        }),
+    );
+    let test_id = test["record"]["id"].as_str().unwrap().to_string();
+    ingest(
+        &mut client,
+        "unsupported",
+        "relate",
+        json!({ "source": requirement_id, "type": "verified_by", "target": test_id }),
+    );
+    ingest(
+        &mut client,
+        "unsupported",
+        "result",
+        json!({
+            "name": "PDF parity run 1",
+            "test": test_id,
+            "outcome": "passed",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0",
+            "observed": "page counts equal"
+        }),
+    );
+
+    let report = validate(&mut client, "unsupported");
+    // G02 is the gate that must carry this: accounting is an investigation
+    // claim, and the investigating agent assigns `accounted` to itself.
+    assert_eq!(
+        gate(&report, "G02")["measured"]["accounted_without_evidence"],
+        json!(2),
+        "both inventory items are unsubstantiated: {report}"
+    );
+    assert_eq!(
+        gate(&report, "G02")["passed"],
+        json!(false),
+        "accounting without evidence must fail the gate, not just annotate it: {report}"
+    );
+    assert!(
+        gate(&report, "G02")["failures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|failure| failure.as_str().unwrap().contains("carry no evidence")),
+        "the failure names the problem: {report}"
+    );
+    assert_eq!(
+        report["ready"],
+        json!(false),
+        "an unsubstantiated inventory cannot be ready: {report}"
+    );
+}

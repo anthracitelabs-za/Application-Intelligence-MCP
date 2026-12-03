@@ -42,16 +42,19 @@ AUD-014 remain open, and AUD-004 leaves one live readiness loophole.
 Fixed: the three-capability floor is gone; the empty-project case fails; gates
 report measured values; AT labels were renamed to match §19.
 
-**Still open.** `accounted_without_evidence` — inventory that is accounted for but
-carries no evidence — is appended to `notes` and does **not** set `g08_passed`.
-`readiness.ready` is computed as `blocking_gates.is_empty()`, so a project whose
-inventory has no behavioural evidence can still be ready. This is precisely the
-"reported as a note rather than failing readiness" defect the audit describes, and
-it is unfixed.
+**Corrected on re-reading the source.** I first wrote that
+`accounted_without_evidence` only annotated the result. That was wrong: G02 fails
+on it (`"accounting is structural, not behavioural"`), and `ready` was therefore
+already false. Verified by removing the gate condition and watching
+`accounted_inventory_without_evidence_blocks_readiness` pass G02 while G08 stayed
+green — the blocking behaviour is G02's and it is real. The genuine residue of
+AUD-004 is reduced to the two gaps below.
 
 Also outstanding: G01 still accepts any one technical inventory source rather than
 requiring all applicable discovery methods, and G02 still accepts
-agent-assigned sufficiency statuses.
+agent-assigned sufficiency statuses. Newly covered by
+`accounted_inventory_without_evidence_blocks_readiness`, which pins the G02
+blocking behaviour so it cannot regress into a note.
 
 ### AUD-008 — reference change invalidation
 
@@ -90,7 +93,7 @@ is not the same as "six metrics are correct and enforcing".
 
 ## Verification status
 
-- `cargo test --offline`: 84 tests across 8 suites, all passing.
+- `cargo test --offline`: 85 tests across 8 suites, all passing.
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
   §19 rather than the earlier mismatched ones.
 - AT-19 and AT-20 remain blocked: they require an independent agent and an
