@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "d8998241a08abb44c2fa7a9f81a6d769a47fd07c",
+    "commit": "2ff537cc098751b05c6c29701b4e94e7b1931990",
     "branch": "integration/main-consolidation",
-    "tree": "fe52c0082e6ea84bbc7f67e30354514f262461c4",
+    "tree": "81a27b4a09afaa7ef4cb90c2373c30a11546635b",
     "dirty": false,
-    "source_tree_sha256": "c9124d094858c92cbba9969399af623ee8f44d2936c4126e0bab418f2e73f3f2",
+    "source_tree_sha256": "b759f1b4f81397bd488e9f89867fc2b1aea0ce11639d8faf8a76e056fa0c0db3",
     "tracked_files": 155
   },
   "artifacts": {
@@ -184,6 +184,11 @@
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
     },
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496536
+    },
     "reference_1_0_0": {
       "path": "benchmark/level1/reference/target/release/ledgerctl",
       "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
@@ -193,11 +198,6 @@
       "path": "target/release/application-intelligence-mcp",
       "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
       "bytes": 6754032
-    },
-    "reference_1_1_0": {
-      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
-      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
-      "bytes": 496536
     }
   },
   "toolchain": {
@@ -243,7 +243,7 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "39e53f8773ff5c2f2051bd27388567df1c87b4d489670cf6410065f971fd7c02",
+  "digest": "801907897b3a062a3d2cde33e004d740bc69f20d388d0e495716f621b5edfb06",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47163551107, inside the pinned image",
     "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
