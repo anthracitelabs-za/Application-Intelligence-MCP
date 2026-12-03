@@ -163,10 +163,24 @@ def verify(path: str) -> int:
         if name not in recorded.get("artifacts", {}):
             problems.append(f"{name}: present now but absent from the manifest")
 
-    if recorded["candidate"]["commit"] != current["candidate"]["commit"]:
-        problems.append(
-            f"commit {current['candidate']['commit'][:7]} != frozen "
-            f"{recorded['candidate']['commit'][:7]}; this is a different candidate")
+    # The manifest cannot record the commit it is committed at: generating it creates
+    # a new commit. What matters is that the code has not changed since the frozen
+    # commit. So the frozen commit must be an ancestor of HEAD with no changes other
+    # than the manifest itself. Comparing commit ids directly made verification
+    # impossible by construction, which the first run demonstrated.
+    frozen_commit = recorded["candidate"]["commit"]
+    if frozen_commit != current["candidate"]["commit"]:
+        if not git("merge-base", "--is-ancestor", frozen_commit, "HEAD"):
+            problems.append(f"frozen commit {frozen_commit[:7]} is not an ancestor of HEAD")
+        else:
+            changed = git("diff", "--name-only", frozen_commit, "HEAD",
+                          "--", ".", ":!acceptance/manifest.json",
+                          ":!acceptance/manifest.json")
+            if changed:
+                names = [n for n in changed.splitlines() if n.strip()]
+                problems.append(
+                    f"files changed since the frozen commit {frozen_commit[:7]}: "
+                    f"{names[:10]}")
 
     if current["candidate"]["dirty"]:
         problems.append("the working tree is dirty; a frozen candidate must be clean")
