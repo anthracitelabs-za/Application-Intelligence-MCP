@@ -12,8 +12,8 @@ status, the register wins.
 
 | Status | Count |
 |---|---:|
-| fixed | 42 |
-| partially_fixed | 4 |
+| fixed | 43 |
+| partially_fixed | 3 |
 | open | 0 |
 | blocked | 0 |
 | not_a_defect | 0 |
@@ -21,7 +21,7 @@ status, the register wins.
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 11 | 11 |
-| high | 26 | 22 |
+| high | 26 | 23 |
 | medium | 9 | 9 |
 | low | 0 | 0 |
 
@@ -84,7 +84,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-045 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared in JSON rather than enforced |
 | AUD-046 | medium | fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
 | AUD-047 | medium | fixed | not_independently_accepted | Verification and provisioning assumed the author's machine |
-| AUD-048 | high | partially_fixed | not_independently_accepted | The acceptance environment was declared, never built; several pins were invented |
+| AUD-048 | high | fixed | not_independently_accepted | The acceptance environment was declared, never built; several pins were invented |
 
 ## Stated limitations
 
@@ -109,4 +109,4 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-045** — Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.
 - **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.
 - **AUD-047** — Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay.
-- **AUD-048** — The chain reaches the MCP and the server imports REA bundles correctly, but REA's open_binary produced no evidence records, so the artifact-to-records demonstration is not complete. Network, connector and conversation-context isolation are still unenforced: a filesystem allowlist cannot rule out another channel. The image has not been pushed to any registry.
+- **AUD-048** — This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role.

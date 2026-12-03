@@ -25,7 +25,7 @@ produced it.
 
 ## Audit register at a glance
 
-46 findings: **42 fixed, 4 partially fixed, 0 independently accepted.**
+46 findings: **43 fixed, 3 partially fixed, 0 independently accepted.**
 
 Verification level, which is separate from status: 40 regression verified, 5
 operationally verified (live Unwind, the CI apparatus job, the version-change
@@ -240,11 +240,28 @@ Executed, in the image, with real tools:
   import report
 - the MCP refusing a path outside its workspace with `workspace_violation`
 
-**Not yet demonstrated:** REA emitting evidence records for the analysed binary. Its
-`open_binary` call opens an artifact without producing observations, so the bundle
-arrives empty and the MCP correctly imports nothing. The remaining work is invoking the
-analysis operations that generate evidence, which is the next step rather than a
-framework question.
+**The chain completed.** Run `47108536351` on `94550d7`: both jobs green.
+
+The path that had to be found rather than assumed:
+
+1. Ghidra headless analyses the compiled `ledgerctl`.
+2. REA starts, discovers `/opt/ghidra` by its own rule, and `open_binary` resolves the
+   artifact — real ELF, x86_64, sha256 matching the build.
+3. Opening is not analysis. `inspect_binary_hardening` is called with arguments derived
+   from its **advertised input schema**, and produces one observation.
+4. REA's `export_evidence_bundle` emits a schema-valid bundle: 1 record, 1 artifact,
+   provider `rea-binary-hardening`.
+5. The MCP imports it through `import_rea_bundle` and reports
+   `created {claim: 1, evidence: 1}`, records `EVD-000001` and `CLM-000001`.
+
+Four defects surfaced here that only real execution could expose: a missing `procps`
+(REA checks process ownership with `ps` before spawning anything), a `workspace_violation`
+because the bundle sat outside the server's root, an error payload inside a successful
+tool result, and a result read from the wrong nesting level — the import had worked while
+the check reported failure.
+
+None of this is independent investigation. It is an infrastructure rehearsal, and the
+chain script prints that sentence in its own output.
 
 None of this is independent investigation. It is an infrastructure rehearsal by the
 development agent, and `acceptance/run-chain.sh` says so in its own output.
