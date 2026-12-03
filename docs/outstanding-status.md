@@ -25,11 +25,12 @@ produced it.
 
 ## Audit register at a glance
 
-44 findings: **41 fixed, 3 partially fixed, 0 independently accepted.**
+45 findings: **42 fixed, 3 partially fixed, 0 independently accepted.**
 
-Verification level, which is separate from status: 40 regression verified, 3
+Verification level, which is separate from status: 40 regression verified, 4
 operationally verified (live Unwind, the CI apparatus job, the version-change
-transition through the real MCP), 1 not verified (isolation). Generated from
+transition through the real MCP, and clean-runner verification), 1 not verified
+(isolation). Generated from
 `docs/audit-register.json` by `scripts/ci/audit-summary.py`; the numbers here match
 `docs/audit-summary.md`, and a CI check fails if they drift.
 
@@ -202,7 +203,7 @@ authorisation manifest are in `docs/independent-acceptance.md`.
 | platform compilation | partially blocked |
 | signing and provenance | fully blocked |
 | role isolation, filesystem | regression tested |
-| role isolation, network and context | fully blocked (needs the container) |
+| role isolation, network and context | fully blocked (needs the container; a filesystem check cannot rule out another channel) |
 | acceptance candidate manifest | regression tested |
 | AT-19 / AT-20 | fully blocked, prepared and gated |
 | every audit finding | 0 independently accepted |

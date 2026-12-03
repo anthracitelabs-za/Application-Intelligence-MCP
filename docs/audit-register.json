@@ -1074,6 +1074,37 @@
       "ci_evidence": "local run: frozen candidate verified, 19 artifacts",
       "remaining_limitations": "Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.",
       "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-047",
+      "title": "Verification and provisioning assumed the author's machine",
+      "spec_refs": [
+        "AT-19",
+        "AT-20",
+        "\u00a719"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "verification": "operationally_verified",
+      "independent_acceptance": "not_independently_accepted",
+      "root_cause": "Six checks passed here and failed on a clean CI runner, each because it assumed a property of the machine it was written on: that build products exist, that a rebuild reproduces the recorded digest, that a build script leaves tracked files alone, and that an edit to a test actually applied. Locally every one of these held. The suite was measuring this sandbox, not the repository.",
+      "remediation": "Each was reproduced in a clean clone driven by the exact CI commands before being changed. Build outputs may be absent (provisioning reports the gap rather than refusing; freeze --source-only names what it could not check). Build scripts take --build-only so a runner on another toolchain host cannot rewrite recorded provenance, and build-1.1.0.sh no longer deletes the directory holding a tracked file. The artifact identity test checks source digests everywhere and states why the binary comparison is skipped elsewhere. Verification output reports '18 of 19 artifacts checked' rather than a bare artifact count.",
+      "implementation_refs": [
+        "acceptance/freeze.py",
+        "acceptance/provision-role.sh",
+        "benchmark/level1/build-reference.sh",
+        "benchmark/level1/build-1.1.0.sh",
+        "scripts/ci/test_level1_benchmark.py"
+      ],
+      "reproduction_test": [
+        "test_build_only_leaves_tracked_files_untouched",
+        "test_the_verification_invoked_by_this_suite_can_run_without_build_outputs",
+        "test_source_only_accepts_a_rebuild_and_says_so",
+        "test_investigation_role_has_the_artifact_and_nothing_withheld"
+      ],
+      "revert_check": "each defect was reproduced in a clean clone before the fix and the same replay passes after",
+      "ci_evidence": "run 47079930546 on b3edfdb: all six jobs green, benchmark-apparatus included",
+      "remaining_limitations": "Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay."
     }
   ],
   "verification_scale": [

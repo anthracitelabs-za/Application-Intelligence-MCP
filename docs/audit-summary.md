@@ -8,11 +8,11 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**44 unique audit findings.**
+**45 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 41 |
+| fixed | 42 |
 | partially_fixed | 3 |
 | open | 0 |
 | blocked | 0 |
@@ -22,16 +22,16 @@ status, the register wins.
 |---|---:|---:|
 | critical | 11 | 11 |
 | high | 25 | 22 |
-| medium | 8 | 8 |
+| medium | 9 | 9 |
 | low | 0 | 0 |
 
 | Verification | Count |
 |---|---:|
 | not_verified | 1 |
 | regression_verified | 40 |
-| operationally_verified | 3 |
+| operationally_verified | 4 |
 
-**Independently accepted: 0 of 44.**
+**Independently accepted: 0 of 45.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -83,6 +83,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-044 | high | fixed | not_independently_accepted | AT-19 acceptance substituted investigator scoring for independent consumption |
 | AUD-045 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared in JSON rather than enforced |
 | AUD-046 | medium | fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
+| AUD-047 | medium | fixed | not_independently_accepted | Verification and provisioning assumed the author's machine |
 
 ## Stated limitations
 
@@ -106,3 +107,4 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-044** — No consumer report and no semantic assessment exist, so no package can currently be accepted, which is the correct state. The gate prevents false acceptance; it does not itself demonstrate consumption.
 - **AUD-045** — Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.
 - **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.
+- **AUD-047** — Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay.
