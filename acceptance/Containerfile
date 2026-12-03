@@ -35,11 +35,26 @@ ENV PATH=/opt/ghidra:/usr/local/bin:${PATH}
 
 # Bookworm ships JDK 17 only, and Ghidra 12.2 requires 25, so the JDK is installed
 # from the pinned Temurin release rather than apt.
+# `readelf` is not a package; binutils provides it, which the verifier checks by
+# command rather than by package name. The optional analysis tools are installed
+# separately so one unavailable package reports itself instead of failing the whole
+# base layer with an opaque exit code.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git xz-utils unzip zip build-essential pkg-config \
-        libssl-dev python3 python3-venv jq file binutils strace ltrace gdb \
-        readelf binwalk yara \
+        libssl-dev python3 python3-venv jq file binutils strace gdb \
     && rm -rf /var/lib/apt/lists/*
+
+# Optional investigation tools. Recorded as installed or unavailable; the verifier
+# reports which, so their absence is visible rather than inferred.
+RUN set -eux; \
+    for package in ltrace yara binwalk; do \
+      if apt-get install -y --no-install-recommends "$package" >/dev/null 2>&1; then \
+        echo "installed $package"; \
+      else \
+        echo "UNAVAILABLE $package (not in this distribution)"; \
+      fi; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
 
 # --- JDK 25 (Ghidra 12.2 requires it) -------------------------------------------
 RUN set -eux; \

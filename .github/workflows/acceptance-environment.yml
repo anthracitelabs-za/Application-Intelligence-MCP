@@ -92,7 +92,11 @@ jobs:
         run: |
           for f in /tmp/build.log /tmp/verify.log; do
             [ -f "$f" ] || continue
-            echo "::error title=$f::$(tail -25 "$f" | tr '\n' ' ' | head -c 3500)"
+            # apt and docker both put the reason on lines starting with E: or ERROR.
+            # Quoting the last 25 lines truncates exactly the part that explains why.
+            reason="$(grep -E '^(E:|ERROR|error:|The following packages|Unable)' "$f" | head -12 | tr '\n' ' ')"
+            [ -z "$reason" ] && reason="$(tail -20 "$f" | tr '\n' ' ')"
+            echo "::error title=$f::$(echo "$reason" | head -c 2500)"
           done
 
   chain:

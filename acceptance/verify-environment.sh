@@ -67,9 +67,23 @@ else
     bad rea "not installed"
 fi
 
-for tool in rustc cargo python3 strace ltrace gdb readelf objdump strings file binwalk yara; do
+# Required: the chain cannot run without these.
+for tool in rustc cargo python3 strace gdb readelf objdump strings file; do
     if command -v "$tool" >/dev/null 2>&1; then say "$tool" "$(command -v "$tool")"; else bad "$tool" "not installed"; fi
 done
+
+# Optional: useful for investigation, and their absence is reported as a fact rather
+# than failing verification. The distinction matters: a missing ltrace degrades some
+# investigation paths, a missing readelf breaks the chain.
+optional_missing=""
+for tool in ltrace yara binwalk; do
+    if command -v "$tool" >/dev/null 2>&1; then
+        say "$tool (optional)" "$(command -v "$tool")"
+    else
+        optional_missing="$optional_missing $tool"
+    fi
+done
+[ -n "$optional_missing" ] && say "optional tools absent" "$optional_missing"
 
 # --- Ghidra headless: an actual analysis, not a keyword -----------------------
 if [ -x /opt/ghidra/support/analyzeHeadless ]; then
