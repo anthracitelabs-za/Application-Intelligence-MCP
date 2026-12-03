@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "d4ea5b511717c1fdba61b4cc63d6ea855390fce9",
+    "commit": "f7d19e7f68c80e7276d1de2f9c2f47285fe1251b",
     "branch": "integration/main-consolidation",
-    "tree": "ecf542afc511447f834704b107c3472254dabc43",
-    "dirty": true,
-    "source_tree_sha256": "e152f1ef1fbaa1635a7f0360278a785eab22f508f29bc2e7ab85bd007ff3482f",
+    "tree": "9d8040ef9650e3addb7daac401e25a186953f8a2",
+    "dirty": false,
+    "source_tree_sha256": "757f3704bde353aabb4900ffe139a7b1b9399f459bbab6f4edded4b22445f2cd",
     "tracked_files": 155
   },
   "artifacts": {
@@ -189,15 +189,15 @@
       "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
       "bytes": 496096
     },
-    "reference_1_1_0": {
-      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
-      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
-      "bytes": 496536
-    },
     "mcp_binary": {
       "path": "target/release/application-intelligence-mcp",
       "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
       "bytes": 6754032
+    },
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496536
     }
   },
   "toolchain": {
@@ -243,7 +243,7 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "141abed3d1f51e98b726102c0a0c339b8662e78ff9946aa9a3e108980694cdb0",
+  "digest": "7cad95ba574d64f6c92302f524e1edd5e203d886ac5cecbf82827e9f31ae7f5f",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47163551107, inside the pinned image",
     "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
