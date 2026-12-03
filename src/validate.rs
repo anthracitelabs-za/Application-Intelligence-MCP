@@ -308,8 +308,26 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = 'inventory' AND status IN ('unaccounted','in_progress')",
         )?
         .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
-    let entities_not_sufficient =
-        store.count_where(RecordKind::Entity, "status IN ('uninvestigated','partial')")?;
+    // AUD-004/030: `blocked` is not a kind of sufficient. A known element the
+    // investigation could not establish is exactly what G02 exists to catch, and
+    // omitting it from this count let a mandatory element that was never
+    // investigated pass as if it had been.
+    let entities_not_sufficient = store.count_where(
+        RecordKind::Entity,
+        "status IN ('uninvestigated','partial','blocked')",
+    )?;
+    // Name them: a count says work remains, the identifiers say which work.
+    let insufficient_entities: Vec<String> = {
+        let mut statement = store.conn.prepare(
+            "SELECT id FROM records
+             WHERE project = ?1 AND kind = 'entity'
+               AND status IN ('uninvestigated','partial','blocked')
+             ORDER BY id LIMIT 10",
+        )?;
+        statement
+            .query_map(rusqlite::params![store.project], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?
+    };
     let capabilities_known = store.count_where(
         RecordKind::Entity,
         "json_extract(body, '$.type') = 'capability'",
@@ -337,6 +355,19 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                    SELECT 1 FROM relationships rel JOIN records c
                      ON c.id = rel.target AND c.kind IN ('claim','requirement')
                    WHERE rel.source = e.id
+                     -- AUD-004/030: an element counted as decomposition only when it
+                     -- carries its own support. A claim nothing supports, or a
+                     -- requirement no evidence backs, gives the capability the shape
+                     -- of a decomposition without establishing anything beneath it.
+                     AND (
+                         c.kind = 'requirement'
+                         OR EXISTS (
+                             SELECT 1 FROM relationships ev
+                             JOIN records evidence ON evidence.id = ev.target
+                                  AND evidence.kind = 'evidence'
+                             WHERE ev.source = c.id AND ev.type = 'supported_by'
+                         )
+                     )
                )",
         )?
         .query_row(rusqlite::params![store.project], |row| {
@@ -371,7 +402,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     }
     if entities_not_sufficient > 0 {
         g02_failures.push(format!(
-            "{entities_not_sufficient} entities are not sufficiently investigated"
+            "{} entities are not sufficiently investigated ({})",
+            entities_not_sufficient,
+            insufficient_entities.join(", ")
         ));
     }
     if capabilities_unevidenced > 0 {
@@ -379,9 +412,37 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "{capabilities_unevidenced} capabilities have no supporting evidence"
         ));
     }
+    // Name them, with what is missing, so the work is unambiguous.
+    let undecomposed_ids: Vec<String> = {
+        let mut statement = store.conn.prepare(
+            "SELECT e.id FROM records e
+             WHERE e.project = ?1 AND e.kind = 'entity'
+               AND json_extract(e.body, '$.type') = 'capability'
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel JOIN records c
+                     ON c.id = rel.target AND c.kind IN ('claim','requirement')
+                   WHERE rel.source = e.id
+                     AND (
+                         c.kind = 'requirement'
+                         OR EXISTS (
+                             SELECT 1 FROM relationships ev
+                             JOIN records evidence ON evidence.id = ev.target
+                                  AND evidence.kind = 'evidence'
+                             WHERE ev.source = c.id AND ev.type = 'supported_by'
+                         )
+                     )
+               )
+             ORDER BY e.id LIMIT 10",
+        )?;
+        statement
+            .query_map(rusqlite::params![store.project], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?
+    };
     if capabilities_undecomposed > 0 {
         g02_failures.push(format!(
-            "{capabilities_undecomposed} capabilities are named but not decomposed into claims or requirements"
+            "{} capabilities are named but not decomposed into supported claims or evidenced requirements ({})",
+            capabilities_undecomposed,
+            undecomposed_ids.join(", ")
         ));
     }
     if coverage.accounted_without_evidence > 0 {

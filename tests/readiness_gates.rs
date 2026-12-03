@@ -1592,3 +1592,143 @@ fn a_blocker_on_one_method_does_not_satisfy_another() {
         "the unrelated methods are still named: {failures}"
     );
 }
+
+#[test]
+fn a_blocked_mandatory_entity_fails_g02() {
+    // AUD-004/030 / RT-11b: an entity marked `blocked` is a known mandatory element
+    // the investigation could not establish. G02 counted `uninvestigated` and
+    // `partial` but not `blocked`, so a mandatory element that could not be
+    // investigated was treated as if it had been.
+    let dir = workspace("rt11b");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+
+    let capability = record_id(&ingest(
+        &mut client,
+        "full",
+        "entity",
+        json!({
+            "name": "Encrypted export",
+            "type": "capability",
+            "domain": "MAP-02",
+            "status": "blocked",
+            "description": "The reference encrypts exported archives; the key derivation is unknown"
+        }),
+    ));
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "Encrypted ZIP header",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x9a20",
+            "collection_method": "static analysis",
+            "observation": "Exported archives carry an AES-256 ZIP header",
+            "confidence": "observed"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": capability, "type": "supported_by", "target": evidence
+        }),
+    );
+
+    let report = validate(&mut client, "full");
+    let g02 = gate(&report, "G02");
+    assert_eq!(
+        g02["passed"],
+        json!(false),
+        "a blocked mandatory element cannot pass G02: {g02}"
+    );
+    let failures = serde_json::to_string(&g02["failures"]).unwrap();
+    assert!(
+        failures.contains("Encrypted export") || failures.contains("CAP-"),
+        "the blocked element is named: {failures}"
+    );
+}
+
+#[test]
+fn a_decomposition_element_without_substance_fails_g02() {
+    // AUD-004/030: decomposition stopped at "there is a relationship of the right
+    // kind". A claim attached to a capability, which nothing supports, gives it
+    // the shape of a decomposition without establishing anything underneath.
+    let dir = workspace("rt11c");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+
+    let capability = record_id(&ingest(
+        &mut client,
+        "full",
+        "entity",
+        json!({
+            "name": "Encrypted export",
+            "type": "capability",
+            "domain": "MAP-02",
+            "status": "sufficient",
+            "description": "The reference can export encrypted archives"
+        }),
+    ));
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "AES header observed",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x9a20",
+            "collection_method": "static analysis",
+            "observation": "Exported archives carry an AES-256 ZIP header",
+            "confidence": "observed"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": capability, "type": "supported_by", "target": evidence
+        }),
+    );
+    let claim = record_id(&ingest(
+        &mut client,
+        "full",
+        "claim",
+        json!({
+            "name": "Key derivation is PBKDF2",
+            "statement": "The exporter derives archive keys with PBKDF2-HMAC-SHA256",
+            "confidence": "inferred"
+        }),
+    ));
+    // Attached, so the capability looks decomposed.
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": capability, "type": "contains", "target": claim
+        }),
+    );
+
+    let report = validate(&mut client, "full");
+    let g02 = gate(&report, "G02");
+    assert_eq!(
+        g02["passed"],
+        json!(false),
+        "a claim nothing supports is not a decomposition: {g02}"
+    );
+    let failures = serde_json::to_string(&g02["failures"]).unwrap();
+    // The failure identifies the capability whose decomposition is hollow. Naming
+    // the dangling claim too would be better; naming the capability is what makes
+    // the work actionable, and the claim is reachable from it.
+    assert!(
+        failures.contains(&capability),
+        "the hollow capability is named: {failures}"
+    );
+    let _ = claim;
+}
