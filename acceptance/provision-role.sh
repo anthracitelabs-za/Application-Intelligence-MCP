@@ -33,6 +33,17 @@ mkdir -p "$out"
 
 copy() { cp -a "$1" "$2"; }
 
+# Copy if present, say so if not. A role workspace missing the MCP binary is a real
+# gap, but it is not a reason to refuse the entire workspace: the artifact and the
+# instructions are what the role needs first, and the binary is a build in progress.
+copy_optional() {
+    if [ -e "$1" ]; then
+        cp -a "$1" "$2"
+    else
+        echo "note: $1 is not built here; $3 will lack it" >&2
+    fi
+}
+
 case "$role" in
   investigation)
     # The compiled artifact, the instructions, and the tool. No source, no ground
@@ -41,7 +52,8 @@ case "$role" in
     copy benchmark/level1/reference/target/release/ledgerctl "$out/ledgerctl"
     copy benchmark/level1/instructions/01-investigation.md "$out/instructions/"
     copy benchmark/level1/artifact-hashes.txt "$out/artifact-hashes.txt"
-    copy target/release/application-intelligence-mcp "$out/application-intelligence-mcp"
+    copy_optional target/release/application-intelligence-mcp \
+        "$out/application-intelligence-mcp" "the investigation workspace"
     mkdir -p "$out/workspace"
     ;;
   consumer)

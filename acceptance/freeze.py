@@ -195,20 +195,25 @@ def verify(path: str, source_only: bool = False) -> int:
     current = build()
 
     problems, notes = [], []
+    checked, unchecked = [], []
     for name, entry in recorded.get("artifacts", {}).items():
         now = current["artifacts"].get(name)
         is_build = name in BUILD_OUTPUTS
         if not now:
             if is_build and source_only:
                 notes.append(f"{name}: not built here (source-only verification)")
+                unchecked.append(name)
             else:
                 problems.append(f"{name}: recorded but now missing")
-        elif now["sha256"] != entry["sha256"]:
+        elif now["sha256"] == entry["sha256"]:
+            checked.append(name)
+        else:
             if is_build and source_only:
                 notes.append(
                     f"{name}: rebuilt here with a different digest "
                     f"({now['sha256'][:12]} vs recorded {entry['sha256'][:12]}); "
                     f"source digest is what is checked in this mode")
+                unchecked.append(name)
             else:
                 problems.append(
                     f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
@@ -245,9 +250,13 @@ def verify(path: str, source_only: bool = False) -> int:
               "acceptance evidence recorded against the previous one.", file=sys.stderr)
         return 1
 
+    # State what was actually checked. A verification that reports "19 artifacts" while
+    # three of them were absent overstates what it established, and that overstatement
+    # is the failure mode this whole exercise is about.
     print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
-          f"({len(recorded['artifacts'])} artifacts"
-          f"{', source only' if source_only else ''})")
+          f"({len(checked)} of {len(recorded['artifacts'])} artifacts checked"
+          f"{', source only' if source_only else ''}"
+          f"{f'; not present here: {sorted(unchecked)}' if unchecked else ''})")
     return 0
 
 

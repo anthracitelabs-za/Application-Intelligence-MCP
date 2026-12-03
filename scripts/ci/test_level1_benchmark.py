@@ -578,6 +578,40 @@ class CiBuildHygieneTest(unittest.TestCase):
                               "identity preserved, which is the point")
 
 
+class ExecutableBitTest(unittest.TestCase):
+    """Scripts must be invoked through an interpreter, not by relying on the exec bit.
+
+    The apparatus suite passed locally and failed on CI. The difference was the
+    executable bit: files this session created were mode 644 in the repository, which
+    Linux honours as "not executable" even when the working copy looks fine. Calling
+    `python3 script.py` removes the dependency on file mode entirely.
+    """
+
+    def test_every_script_invoked_by_the_suite_is_called_through_an_interpreter(self):
+        with open(os.path.join(ROOT, "scripts", "ci", "test_level1_benchmark.py"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("[sys.executable", text,
+                      "python scripts must be invoked as [sys.executable, path]")
+        # No bare invocation of the tools this suite drives.
+        for script in ("freeze.py", "consumer_brief.py", "provision-role.sh"):
+            self.assertNotIn(f'"./{script}"', text,
+                             f"{script} must not be invoked by bare path")
+
+    def test_the_acceptance_scripts_are_importable_or_executable(self):
+        """Whatever the file mode, the file must be usable by the documented route."""
+        for relative in ("acceptance/freeze.py", "benchmark/level1/consumer_brief.py",
+                         "benchmark/level1/semantic.py"):
+            path = os.path.join(ROOT, relative)
+            self.assertTrue(os.path.exists(path), f"{relative} is missing")
+            result = subprocess.run([sys.executable, path, "--help"],
+                                    capture_output=True, text=True, timeout=60)
+            # --help exits 0 when argparse is wired; import errors exit non-zero.
+            self.assertIn(result.returncode, (0, 2),
+                          f"{relative} could not be run by an interpreter: "
+                          f"{result.stderr[-400:]}")
+
+
 class RoleProvisioningTest(unittest.TestCase):
     """Isolation must be enforced by real directories, not declared in JSON (AUD-045).
 
@@ -607,6 +641,9 @@ class RoleProvisioningTest(unittest.TestCase):
         present = self.files(root)
         self.assertIn("ledgerctl", present, "the role must receive the artifact")
         self.assertIn("01-investigation.md", present)
+        # The MCP binary is a build product and is absent on a runner that has not
+        # built it. Its absence is a gap in the workspace, not an isolation failure,
+        # so it is not asserted here; the withheld-material assertions below are.
         for withheld in ("reference-behaviours.txt", "contracts.py", "scoring.py",
                          "evaluator.py", "differential.py", "main.rs"):
             self.assertNotIn(withheld, present,
