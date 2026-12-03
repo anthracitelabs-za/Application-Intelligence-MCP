@@ -85,9 +85,22 @@ def main() -> int:
         if "error" in exported:
             print("export failed:", json.dumps(exported["error"])[:600])
             return 1
+        # A written file is not evidence. The exporter branch returned 0 whenever the
+        # path existed, which reported success for an empty bundle — the same
+        # file-existence fallacy fixed elsewhere in this chain.
         if os.path.exists(out):
-            print("REA wrote", out)
-            return 0
+            try:
+                written = json.load(open(out))
+            except json.JSONDecodeError:
+                print("exporter wrote unparseable JSON")
+                return 1
+            records = written.get("records") or []
+            if records:
+                print(f"REA wrote {out} with {len(records)} record(s)")
+                return 0
+            print(f"exporter wrote {out} but it contains no records; "
+                  f"keys: {list(written)}")
+            return 1
         print("exporter returned success but wrote nothing")
 
     bundle = {"evidence_format": 2, "artifacts": [], "captures": [], "environments": [],
