@@ -8,12 +8,12 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**41 unique audit findings.**
+**44 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 40 |
-| partially_fixed | 1 |
+| fixed | 41 |
+| partially_fixed | 3 |
 | open | 0 |
 | blocked | 0 |
 | not_a_defect | 0 |
@@ -21,17 +21,17 @@ status, the register wins.
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 11 | 11 |
-| high | 23 | 22 |
-| medium | 7 | 7 |
+| high | 25 | 22 |
+| medium | 8 | 8 |
 | low | 0 | 0 |
 
 | Verification | Count |
 |---|---:|
 | not_verified | 1 |
-| regression_verified | 37 |
+| regression_verified | 40 |
 | operationally_verified | 3 |
 
-**Independently accepted: 0 of 41.**
+**Independently accepted: 0 of 44.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -78,8 +78,11 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-038 | high | fixed | not_independently_accepted | Differential harness did not cover every contract and treated message changes as cosmetic |
 | AUD-039 | high | fixed | not_independently_accepted | Benchmark apparatus tests skipped when the reference binary was absent |
 | AUD-040 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared but never specified |
-| AUD-041 | high | fixed | not_independently_accepted | Operation deadline was configured and reported but not enforced |
+| AUD-041 | high | partially_fixed | not_independently_accepted | Operation deadline was configured and reported but not enforced |
 | AUD-042 | medium | fixed | not_independently_accepted | Reference-version change was documented but never performed |
+| AUD-044 | high | fixed | not_independently_accepted | AT-19 acceptance substituted investigator scoring for independent consumption |
+| AUD-045 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared in JSON rather than enforced |
+| AUD-046 | medium | fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
 
 ## Stated limitations
 
@@ -98,5 +101,8 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-038** — Fourteen scenarios is not coverage. A successor can pass and still be wrong outside them. Only one deliberately defective successor is built during CI; the message-only variant was built by hand and is not reproduced automatically.
 - **AUD-039** — This verifies the apparatus, not AT-19 or AT-20. It has now executed on a clean runner, so the job itself is demonstrated; what it does not demonstrate is any property of the product under an independent agent.
 - **AUD-040** — No isolated environment has been provisioned. Connector, network, shared-conversation and prior-context isolation have not been tested against a real agent. The manifest states this in its own not_established_here field. This is the reason the finding is partially fixed rather than fixed: the requirement is specified and checked for self-consistency, not demonstrated.
-- **AUD-041** — This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.
-- **AUD-042** — The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.
+- **AUD-041** — Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.
+- **AUD-042** — The harness records a small number of records and exercises the contract and evidence kinds; it does not cover every record kind. A real investigation's transition has not been run.
+- **AUD-044** — No consumer report and no semantic assessment exist, so no package can currently be accepted, which is the correct state. The gate prevents false acceptance; it does not itself demonstrate consumption.
+- **AUD-045** — Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.
+- **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.

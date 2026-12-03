@@ -25,11 +25,11 @@ produced it.
 
 ## Audit register at a glance
 
-41 findings: **40 fixed, 1 partially fixed, 0 independently accepted.**
+44 findings: **41 fixed, 3 partially fixed, 0 independently accepted.**
 
-Verification level, which is separate from status: 37 regression verified, 3
+Verification level, which is separate from status: 40 regression verified, 3
 operationally verified (live Unwind, the CI apparatus job, the version-change
-transition), 1 not verified (isolation). Generated from
+transition through the real MCP), 1 not verified (isolation). Generated from
 `docs/audit-register.json` by `scripts/ci/audit-summary.py`; the numbers here match
 `docs/audit-summary.md`, and a CI check fails if they drift.
 
@@ -54,7 +54,19 @@ its `remaining_limitations` field says so.
 
 ## 2. Ghidra analysis of a compiled application
 
-**State: fully blocked.**
+**State: fully blocked here; provisioned, unbuilt.**
+
+**Changed since the last classification:** the environment is no longer accepted as
+the ceiling. `acceptance/Containerfile` pins Node 22.23.4, OpenJDK 21, Ghidra 11.3.2
+with headless support, pnpm 9.15.9, Rust 1.100.1 and the runtime inspection tools.
+`acceptance/verify-environment.sh` checks that the image contains what it claims,
+including starting the Ghidra JVM rather than merely finding the binary.
+
+Run against this sandbox it reports seven missing components and exits 1. **No
+container runtime exists here, so the image has never been built.** That is the
+precise blocker: not the absence of a design, but the absence of podman or docker.
+`verify-environment.sh` is what a maintainer runs first, and it will fail loudly
+rather than let an acceptance run discover a missing component halfway through.
 
 **Missing prerequisite:** a Ghidra installation (which needs a JRE) and a compiled
 target application to analyse. This environment has neither: `java` is not on PATH
@@ -141,6 +153,26 @@ rehearsal above counts as execution.
 
 **State: fully blocked, and blocked on purpose.**
 
+**Changed since the last classification:** isolation is no longer only declared.
+`acceptance/provision-role.sh` builds a real workspace per role and searches it for
+withheld material, failing provisioning on a hit — verified by planting
+`contracts.py` in an investigation workspace. Five tests build every workspace and
+assert both presence and absence, so a leak breaks CI rather than being noticed by
+review. Provisioning refuses an existing directory, because a stale workspace is how
+one role's material reaches the next.
+
+This closes the *filesystem* half. Network, connector and conversation-context
+isolation remain unenforced: they need the container, which cannot be built here. A
+filesystem check cannot establish that an agent had no other channel, and this file
+does not claim that it does.
+
+**The AT-19 question has also changed.** AT-19 is now gated on two things that did
+not previously exist: a consumer report conforming to `consumer_brief.py`, where
+every factual claim cites a package record, and a recorded semantic assessment
+across six criteria with a named non-producing assessor. Both are mandatory
+acceptance criteria. The consequence is that a package which previously scored
+"accepted" on lexical grounds now fails, which is the gate working.
+
 **Missing prerequisite:** maintainer authorisation to run the benchmark, plus an
 agent that did not write the reference application. The separation-of-duties rule in
 `benchmark/level1/isolation.json` forbids the author from serving as the blind
@@ -163,11 +195,22 @@ authorisation manifest are in `docs/independent-acceptance.md`.
 | item | state |
 |---|---|
 | live Unwind execution | operationally verified |
-| Ghidra application analysis | fully blocked |
+| Ghidra application analysis | fully blocked (no container runtime to build the image) |
 | Companion execution | fully blocked |
 | runtime investigation and reconciliation | partially blocked |
 | release-path execution | partially blocked |
 | platform compilation | partially blocked |
 | signing and provenance | fully blocked |
-| AT-19 / AT-20 | fully blocked, prepared |
+| role isolation, filesystem | regression tested |
+| role isolation, network and context | fully blocked (needs the container) |
+| acceptance candidate manifest | regression tested |
+| AT-19 / AT-20 | fully blocked, prepared and gated |
 | every audit finding | 0 independently accepted |
+
+## The one thing that unblocks most of this
+
+A machine with a container runtime. `podman build -t ai-mcp-acceptance:1 -f
+acceptance/Containerfile .` produces an environment that has everything the sandbox
+lacks, and `acceptance/verify-environment.sh` proves it before any run starts. That
+single step converts five fully blocked rows above into executable work. Until it is
+run, those rows stay as they are — the files exist, the environment does not.

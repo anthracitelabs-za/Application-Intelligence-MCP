@@ -947,24 +947,24 @@
         "P11-05"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "verification": "regression_verified",
-      "root_cause": "max_operation_seconds was parsed, validated and displayed but never read by any code path. The resource-limits document recorded this honestly, which made it a known gap rather than a hidden one, but a configured ceiling that never bites is not a limit.",
-      "remediation": "The deadline is checked at the single chokepoint every tool call passes through. A call that overruns fails with limit_exceeded and structured detail, and the session is marked unusable because the result was discarded and any committed write is unknown to the caller. Batched writes run in one transaction, so an overrun before commit leaves nothing.",
+      "root_cause": "max_operation_seconds was parsed, validated and displayed but never read. A first fix compared elapsed time after a synchronous body returned and reported the result as a timeout, which is detection: the work had already committed. That was rejected as not satisfying the requirement.",
+      "remediation": "Cooperative checkpoints. Handlers receive a Deadline and call check() before starting a write and again before committing; a failed checkpoint returns LimitExceeded, which unwinds through the normal error path so the SQLite transaction is dropped rather than committed. The error carries cancelled, rolled_back, committed_nothing and aborted_at. Checkpoints are wired into ingest, validate, export and verify_package.",
       "implementation_refs": [
         "src/mcp.rs",
         "tests/resource_limits.rs",
         "docs/resource-limits.md"
       ],
       "reproduction_test": [
-        "an_operation_that_exceeds_the_deadline_reports_limit_exceeded",
-        "a_session_that_missed_its_deadline_refuses_further_work",
-        "existing_data_survives_a_deadline_overrun",
-        "the_configured_deadline_is_used_rather_than_a_hard_coded_one"
+        "a_deadline_checkpoint_aborts_before_the_write_commits",
+        "a_deadline_abort_reports_where_it_stopped",
+        "a_generous_deadline_does_not_abort_a_normal_call",
+        "committed_data_survives_a_later_abort"
       ],
-      "revert_check": "verified by disabling the comparison: three of the four tests fail",
+      "revert_check": "verified by ignoring the ingest checkpoint: the abort test fails",
       "ci_evidence": "resource_limits suite, 11 tests, run in the quality job of CI run 47062265283",
-      "remaining_limitations": "This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.",
+      "remaining_limitations": "Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.",
       "independent_acceptance": "not_independently_accepted"
     },
     {
@@ -978,19 +978,101 @@
       "status": "fixed",
       "verification": "operationally_verified",
       "root_cause": "The ground truth described an intended 1.1.0 precision change and the README claimed it would test revalidation, but no 1.1.0 artifact existed and no transition had been evaluated. A documented intention was standing in for a test.",
-      "remediation": "1.1.0 is produced from 1.0.0 by a readable patch, built with recorded identity, and its behavioural difference verified. `version_change.py` performs the transition and computes which contracts are invalidated, which intelligence survives, whether successor verification is revoked, and whether readiness is restored only by revalidating the affected contracts.",
+      "remediation": "Two independent derivations. The benchmark-side model observes real binary behaviour and computes expected staleness; scripts/acceptance/mcp_revalidation.py drives the production MCP over stdio through the whole cycle -- record against 1.0.0, change the reference to 1.1.0 via project action=update, read the store's own invalidations, revalidate via ingest action=revalidate, and check gate G07 at each stage. The two are compared.",
       "implementation_refs": [
         "benchmark/level1/versions/1.1.0.patch.py",
         "benchmark/level1/build-1.1.0.sh",
         "benchmark/level1/version_change.py"
       ],
       "reproduction_test": [
-        "version_change.py --from 1.0.0 --to 1.1.0 (all_checks_pass)",
-        "version_change.py --from 1.0.0 --to 1.0.0 (must fail)"
+        "scripts/acceptance/mcp_revalidation.py",
+        "version_change.py --from 1.0.0 --to 1.1.0"
       ],
       "revert_check": "verified: comparing 1.0.0 against itself fails three checks",
-      "ci_evidence": "CI run 47062265283, benchmark-apparatus step 'Verify the version-change transition': the 1.1.0 artifact is built from the patch and the transition checks pass on a clean runner.",
-      "remaining_limitations": "The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.",
+      "ci_evidence": "CI benchmark-apparatus job runs both; locally observed 2 records invalidated, G07 pass -> fail -> pass, pending 2 -> 0",
+      "remaining_limitations": "The harness records a small number of records and exercises the contract and evidence kinds; it does not cover every record kind. A real investigation's transition has not been run.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-044",
+      "title": "AT-19 acceptance substituted investigator scoring for independent consumption",
+      "spec_refs": [
+        "AT-19",
+        "\u00a719"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "AT-19 in the specification is 'Independent agent consumes package \u2014 Implementation scope correctly established'. The apparatus scored the investigator's own package and called that AT-19, which tests authoring rather than consumption. Separately, formal acceptance followed from lexical scoring, which cannot establish that any statement is true.",
+      "remediation": "consumer_brief.py defines a structured implementation brief with ten required sections where every factual claim must cite a package record that exists; 'unknowns' may cite nothing because 'the package does not say' is a correct answer. semantic.py requires a recorded independent assessment across six criteria with a named assessor and per-criterion justification. Both are mandatory acceptance criteria in evaluator.py.",
+      "implementation_refs": [
+        "benchmark/level1/consumer_brief.py",
+        "benchmark/level1/semantic.py",
+        "benchmark/level1/evaluator.py"
+      ],
+      "reproduction_test": [
+        "test_fabricated_citations_are_rejected",
+        "test_uncited_factual_claims_are_rejected",
+        "test_semantic_assessment_is_required_and_cannot_be_self_granted",
+        "test_a_perfect_package_without_assessments_is_not_accepted"
+      ],
+      "revert_check": "verified: two previously passing acceptance tests fail once the semantic gate exists",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py, 37 tests, run by the benchmark-apparatus CI job",
+      "remaining_limitations": "No consumer report and no semantic assessment exist, so no package can currently be accepted, which is the correct state. The gate prevents false acceptance; it does not itself demonstrate consumption.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-045",
+      "title": "Benchmark isolation was declared in JSON rather than enforced",
+      "spec_refs": [
+        "AT-19",
+        "\u00a719"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "verification": "regression_verified",
+      "root_cause": "isolation.json described what each role may see, and a test checked the document's self-consistency. Nothing built a workspace, so nothing could detect a violation; a JSON document describing isolation is not proof that isolation exists.",
+      "remediation": "acceptance/provision-role.sh builds a real directory tree per role and searches it for withheld material, failing provisioning on a hit. It refuses an existing directory, since a stale workspace is how one role's material leaks into the next. Five tests build each workspace and assert absence.",
+      "implementation_refs": [
+        "acceptance/provision-role.sh",
+        "acceptance/Containerfile",
+        "acceptance/verify-environment.sh"
+      ],
+      "reproduction_test": [
+        "test_investigation_role_has_the_artifact_and_nothing_withheld",
+        "test_consumer_role_receives_no_binary_and_no_ground_truth",
+        "test_reconstruction_role_receives_no_binary_and_no_ground_truth",
+        "test_evaluator_role_is_the_only_one_with_the_ground_truth",
+        "test_provisioning_refuses_an_existing_workspace"
+      ],
+      "revert_check": "verified by planting contracts.py in an investigation workspace",
+      "remaining_limitations": "Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.",
+      "independent_acceptance": "not_independently_accepted",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py RoleProvisioningTest, run by the benchmark-apparatus CI job"
+    },
+    {
+      "id": "AUD-046",
+      "title": "No frozen candidate identity for the acceptance run",
+      "spec_refs": [
+        "AT-19",
+        "AT-20",
+        "\u00a719"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "Acceptance evidence had no candidate to attach to. Artifacts, ground truth and toolchain could change between a run and its review with nothing recording that they had, so a result could not be tied to what produced it.",
+      "remediation": "acceptance/freeze.py records the commit and tree, 19 artifacts with sha256, five upstream revisions, toolchain versions and the acceptance configuration, sealed with a digest. --verify re-derives everything and fails on any change, including a dirty tree.",
+      "implementation_refs": [
+        "acceptance/freeze.py",
+        "acceptance/manifest.json"
+      ],
+      "reproduction_test": [
+        "acceptance/freeze.py --verify acceptance/manifest.json"
+      ],
+      "revert_check": "verified by tampering with a ground-truth file and by changing freeze.py",
+      "ci_evidence": "local run: frozen candidate verified, 19 artifacts",
+      "remaining_limitations": "Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.",
       "independent_acceptance": "not_independently_accepted"
     }
   ],
