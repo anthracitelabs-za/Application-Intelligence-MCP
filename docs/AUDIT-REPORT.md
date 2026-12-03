@@ -12,9 +12,15 @@ diff: `4cebd85`.
 
 | State | Count | Findings |
 |---|---:|---|
-| Closed with a test | 30 | AUD-001…016, 017…033 (see the table below) |
+| Closed with a test | 31 | AUD-001…032 and AUD-034, except the two below |
 | Partially closed | 0 | — |
-| Blocked on a decision or external input | 2 | §10 benchmark (AUD-032/033), branch consolidation (AUD-034) |
+| Blocked on a decision or external input | 2 | §10 benchmark (AUD-032), branch consolidation (AUD-034) |
+
+The identifiers run 001–034. AUD-022, 023 and 029 have no row of their own because
+each was closed alongside a partner finding and is recorded in that combined row
+(`AUD-004/022`, `AUD-020, 023`, `AUD-016/029`); AUD-033 was never allocated. An
+earlier version of this table said "30" and cited an "AUD-032/033" that does not
+exist — the count was wrong and one identifier was invented.
 
 Every finding in both audit rounds is closed with a reproduction test except the two
 listed. Neither is a code defect:
@@ -63,11 +69,20 @@ already false. Verified by removing the gate condition and watching
 green — the blocking behaviour is G02's and it is real. The genuine residue of
 AUD-004 is reduced to the two gaps below.
 
-Also outstanding: G01 still accepts any one technical inventory source rather than
-requiring all applicable discovery methods, and G02 still accepts
-agent-assigned sufficiency statuses. Newly covered by
-`accounted_inventory_without_evidence_blocks_readiness`, which pins the G02
-blocking behaviour so it cannot regress into a note.
+The two items listed here as outstanding when this section was first written have
+since been closed, and the text was not updated at the time:
+
+- **G01 accepting any one technical inventory source** — closed by AUD-004/022. All
+  nine discovery methods now carry an obligation each, and G01 fails a completed
+  method with no observing run behind it (AUD-025).
+- **G02 accepting agent-assigned sufficiency statuses** — the status alone does not
+  satisfy G02; `accounted_inventory_without_evidence_blocks_readiness` pins the
+  blocking behaviour so it cannot regress into a note.
+
+Left in the record rather than deleted, because a finding whose "partially closed"
+note has silently rotted is how a register stops being trustworthy.
+
+## Closed — second audit round
 
 ### AUD-008 — reference change invalidation — now closed
 
@@ -110,12 +125,15 @@ so the ref a build resolves is the reviewed set. The digest comparison remains a
 independent second check, and a missing tag fails the job rather than silently
 falling back to the branch.
 
-`publish-vendor.py` creates the tag and refuses to rewrite one that already exists:
-a published digest tag that could be moved would be a branch by another name. The
-existing archive was tagged at its current commit before the fetch was changed, so
-builds did not break in between.
+`publish-vendor.py` creates the tag and leaves an existing one where it is. My first
+attempt refused any tag that did not point at the *current* commit, which failed every
+CI run: the vendor job republishes on each push, so the tag legitimately points at an
+older commit with identical content. Immutability is about content — the tag is
+verified to point at an object carrying the published `cargo-lock.digest`, and a tag
+pointing at a tree without one still fails.
 
-## Open
+The existing archive was tagged at its current commit before the fetch was changed, so
+builds did not break in between.
 
 ### AUD-013 — Build Package readiness vs successor verification — now closed
 
@@ -161,7 +179,9 @@ applicability, and cross-source duplicate reconciliation is carried by
 
 ## Verification status
 
-- `cargo test --offline`: 89 tests across 8 suites, all passing.
+- `cargo test --offline`: 113 tests across 10 suites, all passing. (This line said 89
+  across 8 for several rounds after the suite had grown; it is the kind of number that
+  goes stale silently, so it is stated here and checked whenever the suite changes.)
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
   §19 rather than the earlier mismatched ones.
 - AT-19 and AT-20 remain blocked: they require an independent agent and an
