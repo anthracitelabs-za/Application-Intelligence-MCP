@@ -488,6 +488,44 @@ class CandidateIntegrityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("containerfile", result.stderr)
 
+    def test_recording_build_outputs_changes_only_the_binaries(self):
+        """Re-recording must edit the manifest, not rebuild it from this disk.
+
+        The first version called build(), which starts from what is present on the host.
+        The 1.1.0 binary is not built here, so recording silently removed it from the
+        manifest and the candidate stopped naming an artifact it had been frozen with.
+        """
+        directory = tempfile.mkdtemp(prefix="record-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        manifest = os.path.join(directory, "manifest.json")
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            before = json.load(handle)
+        with open(manifest, "w", encoding="utf-8") as handle:
+            json.dump(before, handle)
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+             "--record-build-outputs", "--out", manifest],
+            capture_output=True, text=True, cwd=ROOT)
+        if not os.path.exists(os.path.join(ROOT, "benchmark", "level1", "versions", "1.1.0",
+                                           "target", "release", "ledgerctl")):
+            # No build outputs here: it must refuse rather than write a manifest missing
+            # artifacts, and it must leave the file alone.
+            self.assertNotEqual(result.returncode, 0)
+            with open(manifest, encoding="utf-8") as handle:
+                after = json.load(handle)
+            self.assertEqual(before["artifacts"], after["artifacts"])
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(manifest, encoding="utf-8") as handle:
+            after = json.load(handle)
+        builds = {"mcp_binary", "reference_1_0_0", "reference_1_1_0"}
+        for name, entry in before["artifacts"].items():
+            if name not in builds:
+                self.assertEqual(entry["sha256"], after["artifacts"][name]["sha256"],
+                                 f"recording build outputs changed {name}")
+        self.assertEqual(set(after["artifacts"]), set(before["artifacts"]),
+                         "recording build outputs added or removed an artifact")
+
     def test_a_shallow_checkout_is_reported_as_unchecked_not_as_wrong_history(self):
         """CI does not fetch history by default, and "missing object" is not "moved".
 

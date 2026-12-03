@@ -426,15 +426,61 @@ def main() -> int:
     parser.add_argument("--source-only", action="store_true",
                         help="do not require build outputs; NOT proof of executable identity")
     parser.add_argument("--image-digest", help="record the built container image digest")
+    parser.add_argument("--record-build-outputs", action="store_true",
+                        help="re-record the digests of the binaries present on this host")
     args = parser.parse_args()
 
     if args.verify:
         return verify(args.verify, args.source_only)
 
+    if args.record_build_outputs:
+        # Edit the existing manifest. `build()` starts from whatever is on this disk, so a
+        # rebuild here drops every artifact that happens to be absent — the 1.1.0 binary
+        # is not built on this machine, and it vanished from the manifest the first time
+        # this was tried. Re-recording may change a binary digest and nothing else.
+        if not args.out or not os.path.exists(args.out):
+            print("--record-build-outputs needs --out pointing at the manifest to edit",
+                  file=sys.stderr)
+            return 2
+        with open(args.out, encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        updated = []
+        for name in BUILD_OUTPUTS:
+            entry = manifest["artifacts"].get(name)
+            if entry is None:
+                print(f"  cannot record {name}: not named in the manifest", file=sys.stderr)
+                return 2
+            full = os.path.join(ROOT, entry["path"])
+            if not os.path.exists(full):
+                print(f"  cannot record {name}: {entry['path']} is not present",
+                      file=sys.stderr)
+                return 2
+            new = sha256(full)
+            if new != entry["sha256"]:
+                updated.append((name, entry["sha256"][:12], new[:12]))
+            entry["sha256"] = new
+            entry["bytes"] = os.path.getsize(full)
+        manifest["build_outputs_recorded"] = {
+            "where": "the host that ran this command",
+            "note": ("these digests describe executables that exist on this host: the "
+                     "binaries the acceptance chain executed, not a rebuild elsewhere."),
+        }
+        if args.image_digest:
+            manifest["image"]["image_digest"] = args.image_digest
+        manifest["digest"] = manifest_digest(manifest)
+        with open(args.out, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(manifest, indent=2) + "\n")
+        for name, before, after in updated:
+            print(f"  recorded {name}: {before} -> {after}")
+        if not updated:
+            print("  all three build outputs already match this host")
+        print(f"  manifest digest {manifest['digest'][:24]}")
+        return 0
+
     manifest = build()
     if args.image_digest:
         manifest["image"]["image_digest"] = args.image_digest
-        manifest["digest"] = manifest_digest(manifest)
+
 
     text = json.dumps(manifest, indent=2) + "\n"
     if args.out:

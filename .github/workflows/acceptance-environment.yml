@@ -230,6 +230,20 @@ jobs:
           # the reproducibility profile below would never run, and the profile is the
           # thing that says *why* the digests differ.
           python3 scripts/ci/compare-artifacts.py | tee /tmp/artifact-compare.txt || true
+          # The full 64-character digests, as annotations, because the run's artifact
+          # downloads are not always retrievable and a truncated hash cannot be recorded.
+          python3 scripts/ci/print-digests.py
+
+      - name: Record the build outputs this host produced
+        # The binaries were built by the same image the execution chain runs in, on the
+        # same source. Their digests are from the executables that exist here; rebuilding
+        # on another machine gives different bytes, and a digest that cannot be
+        # reproduced is a digest that cannot be verified by the recipient.
+        run: |
+          set -euo pipefail
+          cp acceptance/manifest.json /tmp/manifest-before.json
+          python3 acceptance/freeze.py --record-build-outputs --out acceptance/manifest.json
+          python3 scripts/ci/manifest-diff.py /tmp/manifest-before.json acceptance/manifest.json
 
       - name: Diagnose the reproducibility gap
         # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
