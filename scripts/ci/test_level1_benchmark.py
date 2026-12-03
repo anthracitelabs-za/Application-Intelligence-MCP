@@ -131,11 +131,19 @@ class EvaluatorDiscriminationTest(unittest.TestCase):
         self.assertEqual(scored["diagnostic_score"]["counts"]["contracts_supported"], 0,
                          "unrelated records were credited towards contracts")
 
-    def test_correct_claims_with_evidence_are_accepted(self):
+    def test_correct_claims_with_evidence_score_ten_but_are_not_auto_accepted(self):
+        """Lexical screening is necessary, not sufficient (AUD-044).
+
+        A package can assert every contract correctly and still not be accepted,
+        because correctness is not decidable from terms and evidence references. The
+        diagnostic score must be perfect; the verdict must still be `failed` until an
+        independent assessor has recorded a judgement.
+        """
         records = _correct_package()
         scored = self.score(records)
-        self.assertEqual(scored["status"], "accepted", scored.get("acceptance"))
         self.assertEqual(scored["diagnostic_score"]["counts"]["contracts_supported"], 10)
+        self.assertEqual(scored["status"], "failed",
+                         "acceptance must not follow from lexical scoring alone")
 
     def test_incorrect_statement_with_correct_vocabulary_is_wrong(self):
         records = _correct_package()
@@ -188,10 +196,38 @@ class EvaluatorDiscriminationTest(unittest.TestCase):
 class ExitSemanticsTest(unittest.TestCase):
     """Exit status must carry the verdict (AUD-037)."""
 
-    def test_accepted_package_exits_zero(self):
+    def test_a_fully_assessed_package_exits_zero(self):
+        """The complete path: perfect package, independent semantic assessment, and a
+        consumer brief that establishes scope."""
         directory = _write_package(_correct_package())
+        semantic_path = os.path.join(directory, "semantic.json")
+        brief_path = os.path.join(directory, "brief.json")
         try:
-            result = run("evaluator.py", "--reference", BINARY, "--package", directory)
+            sys.path.insert(0, LEVEL1)
+            try:
+                import consumer_brief
+                import semantic
+            finally:
+                sys.path.pop(0)
+            assessment = semantic.template()
+            assessment["status"] = "confirmed"
+            assessment["assessor"] = "test assessor"
+            for key, _ in semantic.CRITERIA:
+                assessment["criteria"][key] = {"satisfied": True, "justification": "checked"}
+            with open(semantic_path, "w", encoding="utf-8") as handle:
+                json.dump(assessment, handle)
+
+            identifiers = [r["id"] for r in _correct_package()]
+            brief = {section: [{"claim": f"{section} claim {n}", "cites": [identifiers[n]]}
+                               for n in range(2)]
+                     for section in consumer_brief.REQUIRED_SECTIONS}
+            brief["unknowns"] = [{"claim": "not covered by the package", "cites": []}]
+            with open(brief_path, "w", encoding="utf-8") as handle:
+                json.dump(brief, handle)
+
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory,
+                         "--semantic-assessment", semantic_path,
+                         "--consumer-report", brief_path)
             self.assertEqual(result.returncode, 0, result.stdout[-800:])
         finally:
             shutil.rmtree(directory, ignore_errors=True)
@@ -277,6 +313,84 @@ class IsolationTest(unittest.TestCase):
         for entry in withheld:
             self.assertTrue(os.path.exists(os.path.join(LEVEL1, entry)),
                             f"isolation.json withholds {entry}, which does not exist")
+
+
+class ConsumerBriefTest(unittest.TestCase):
+    """AT-19 is consumption, not investigation scoring (AUD-044)."""
+
+    def setUp(self):
+        sys.path.insert(0, LEVEL1)
+        import consumer_brief
+        import semantic
+        self.consumer = consumer_brief
+        self.semantic = semantic
+        self.ids = {"CON-1", "CAP-1", "OBS-1"}
+
+    def tearDown(self):
+        sys.path.pop(0)
+
+    def brief(self, **overrides):
+        base = {section: [{"claim": f"a fact in {section}", "cites": ["CON-1"]}]
+                for section in self.consumer.REQUIRED_SECTIONS}
+        base["unknowns"] = [{"claim": "the package does not say", "cites": []}]
+        # Enough cited claims to clear the minimum.
+        for section in self.consumer.REQUIRED_SECTIONS:
+            base[section] = base[section] * 2
+        base.update(overrides)
+        return base
+
+    def test_a_well_cited_brief_is_acceptable(self):
+        result = self.consumer.assess(self.brief(), self.ids)
+        self.assertTrue(result["structurally_acceptable"], result["problems"])
+
+    def test_fabricated_citations_are_rejected(self):
+        result = self.consumer.assess(
+            self.brief(scope=[{"claim": "x", "cites": ["NOT-IN-PACKAGE"]}]), self.ids)
+        self.assertFalse(result["structurally_acceptable"])
+
+    def test_uncited_factual_claims_are_rejected(self):
+        result = self.consumer.assess(
+            self.brief(capabilities=[{"claim": "uncited", "cites": []}]), self.ids)
+        self.assertFalse(result["structurally_acceptable"])
+
+    def test_a_missing_section_is_rejected(self):
+        brief = self.brief()
+        del brief["sequencing"]
+        self.assertFalse(self.consumer.assess(brief, self.ids)["structurally_acceptable"])
+
+    def test_unknowns_may_cite_nothing(self):
+        """Stating 'the package does not say' is the correct answer, not a defect."""
+        result = self.consumer.assess(self.brief(), self.ids)
+        self.assertTrue(result["structurally_acceptable"])
+
+    def test_semantic_assessment_is_required_and_cannot_be_self_granted(self):
+        self.assertFalse(self.semantic.evaluate({})["permits_acceptance"])
+        bare = {"status": "confirmed", "assessor": "someone",
+                "criteria": {k: {"satisfied": True} for k, _ in self.semantic.CRITERIA}}
+        self.assertFalse(self.semantic.evaluate(bare)["permits_acceptance"],
+                         "criteria marked true with no justification must not pass")
+        self_granted = {"status": "confirmed",
+                        "assessor": "the agent that produced the package",
+                        "criteria": {k: {"satisfied": True, "justification": "because I say"}
+                                     for k, _ in self.semantic.CRITERIA}}
+        self.assertFalse(self.semantic.evaluate(self_granted)["permits_acceptance"])
+
+
+class AcceptanceGateTest(unittest.TestCase):
+    """Acceptance must not follow from lexical scoring alone (AUD-044)."""
+
+    def test_a_perfect_package_without_assessments_is_not_accepted(self):
+        directory = _write_package(_correct_package())
+        try:
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory)
+            self.assertEqual(result.returncode, 1,
+                             "a package must not be accepted on lexical evidence alone")
+            report = json.loads(result.stdout[result.stdout.index("{"):])
+            unmet = [c["name"] for c in report["acceptance"]["criteria"] if not c["satisfied"]]
+            self.assertIn("independent semantic assessment", unmet)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
 
 
 class ContinuousIntegrationTest(unittest.TestCase):

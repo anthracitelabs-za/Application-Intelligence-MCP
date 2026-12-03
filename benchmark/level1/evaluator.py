@@ -31,9 +31,11 @@ import json
 import os
 import sys
 
+import consumer_brief
 import contracts
 import reference_check
 import scoring
+import semantic
 
 EXIT_ACCEPTED = 0
 EXIT_FAILED = 1
@@ -43,8 +45,17 @@ EXIT_GROUND_TRUTH_INVALID = 3
 SCHEMA = "application-intelligence/level1-evaluation@2"
 
 
-def acceptance(score: dict, ground_truth_ok: bool) -> dict:
-    """Decides the verdict from the scored package. All criteria mandatory."""
+def acceptance(score: dict, ground_truth_ok: bool,
+               semantic_result: dict | None = None,
+               consumer_result: dict | None = None) -> dict:
+    """Decides the verdict. Every criterion is mandatory.
+
+    Lexical screening is necessary and not sufficient. Two further judgements are
+    required and neither can be automated here: an independent semantic assessment
+    of whether the package is *correct*, and — for AT-19 — whether a fresh consumer
+    could establish implementation scope from it. Both default to unsatisfied when
+    absent, which is the only honest default.
+    """
     counts = score["counts"]
     criteria = []
 
@@ -63,6 +74,19 @@ def acceptance(score: dict, ground_truth_ok: bool) -> dict:
     criterion("all capabilities found",
               counts["capabilities_found"] == counts["capabilities_required"],
               f"{counts['capabilities_found']}/{counts['capabilities_required']} found")
+
+    # An independent semantic assessment is mandatory. Keyword scoring is a screen,
+    # not a verifier, and acceptance on lexical grounds alone was the defect.
+    semantic_result = semantic_result or {"permits_acceptance": False,
+                                          "reason": "no semantic assessment supplied"}
+    criterion("independent semantic assessment", semantic_result["permits_acceptance"],
+              semantic_result.get("reason", ""))
+
+    # AT-19: a consumer brief must establish scope. Supplying none fails it.
+    if consumer_result is not None:
+        criterion("independent consumer established scope",
+                  consumer_result["structurally_acceptable"],
+                  f"{consumer_result['valid_claims']} cited claims")
 
     satisfied = all(c["satisfied"] for c in criteria)
 
@@ -100,6 +124,10 @@ def main() -> int:
     parser.add_argument("--report")
     parser.add_argument("--diagnostic-only", action="store_true",
                         help="score without deciding acceptance; always exits 0")
+    parser.add_argument("--semantic-assessment",
+                        help="JSON semantic assessment by an independent assessor")
+    parser.add_argument("--consumer-report",
+                        help="JSON implementation brief produced by a fresh consumer")
     args = parser.parse_args()
 
     observation = reference_check.observe_all(args.reference)
@@ -122,7 +150,17 @@ def main() -> int:
 
     package = scoring.Package(args.package)
     score = scoring.score(package)
-    verdict = acceptance(score, ground_truth_ok)
+
+    semantic_result = semantic.evaluate(semantic.load(args.semantic_assessment)) \
+        if args.semantic_assessment else None
+
+    consumer_result = None
+    if args.consumer_report:
+        with open(args.consumer_report, encoding="utf-8") as handle:
+            report = json.load(handle)
+        consumer_result = consumer_brief.assess(report, set(package.by_id))
+
+    verdict = acceptance(score, ground_truth_ok, semantic_result, consumer_result)
 
     report = {
         "schema": SCHEMA,
@@ -141,6 +179,8 @@ def main() -> int:
                           for k, v in observation["contracts"].items()},
         },
         "diagnostic_score": score,
+        "semantic_assessment": semantic_result,
+        "consumer_assessment": consumer_result,
         "acceptance": verdict,
         "status": verdict["status"],
     }
