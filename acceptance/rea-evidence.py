@@ -89,6 +89,32 @@ def main() -> int:
         return 1
     print("REA opened:", json.dumps(opened_data)[:1200])
 
+    # Opening is not analysis. REA's export produced a schema-valid bundle with no
+    # records until an operation actually inspected the binary. These are the observation
+    # tools the server advertises; each is called and its outcome reported individually,
+    # because one failing operation says something specific about this artifact.
+    for operation in ("inspect_binary_hardening", "decompile_all", "inspect_binary_layout"):
+        if operation not in tools:
+            print(f"{operation}: not advertised by this REA release; skipped")
+            continue
+        print(f"running {operation}")
+        result = call("tools/call", {"name": operation, "arguments": {}},
+                      timeout_note=f"({operation})")
+        if "error" in result:
+            print(f"  {operation} returned a protocol error:",
+                  json.dumps(result["error"])[:400])
+            continue
+        body = result["result"].get("content", [{}])[0].get("text", "")
+        parsed = None
+        try:
+            parsed = json.loads(body)
+        except json.JSONDecodeError:
+            pass
+        if isinstance(parsed, dict) and "error" in parsed:
+            print(f"  {operation} failed:", json.dumps(parsed["error"])[:400])
+        else:
+            print(f"  {operation} ok:", body.replace("\n", " ")[:200])
+
     # Ask REA to export its evidence bundle if it exposes such a tool; otherwise write
     # the structure it produced, preserving REA's own identities.
     print("checking for an evidence export tool")
