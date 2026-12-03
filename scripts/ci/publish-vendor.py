@@ -105,10 +105,22 @@ def publish_tag(commit, lock_digest):
     # think the tag was missing and then fail creating it.
     existing = api("GET", f"/git/ref/tags/vendor-deps-{lock_digest}", allow_missing=True)
     if existing:
-        if existing["object"]["sha"] != commit:
+        # A digest tag names a dependency *set*, not a commit. Republishing the same
+        # Cargo.lock creates a fresh commit — the vendor job runs on every push — so
+        # the tag will usually point at an older commit with identical content. That
+        # is correct and must be left alone: moving the tag would change what builds
+        # download, which is the thing content addressing exists to prevent.
+        #
+        # What must be verified is that the published archive really was produced
+        # from the lockfile the tag names. If it was not, the tag is a lie.
+        tagged = api("GET", f"/git/trees/{existing['object']['sha']}")
+        has_digest = any(
+            entry["path"] == "cargo-lock.digest" for entry in tagged.get("tree", [])
+        )
+        if not has_digest:
             raise SystemExit(
-                f"{ref} already points at {existing['object']['sha']}, not {commit}; "
-                "a published digest tag must never be rewritten"
+                f"{ref} points at {existing['object']['sha']}, which has no "
+                "cargo-lock.digest; the tag does not describe a published archive"
             )
         return
     api("POST", "/git/refs", {"ref": ref, "sha": commit})

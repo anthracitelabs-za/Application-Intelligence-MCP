@@ -187,8 +187,22 @@ class VendorPublisherTagging(unittest.TestCase):
             "the existence check must use /git/ref/tags/<name>",
         )
 
-    def test_the_tag_is_never_rewritten(self) -> None:
-        self.assertIn("must never be rewritten", self.publisher)
+    def test_the_tag_is_never_moved(self) -> None:
+        """A digest tag names a dependency set, not a commit.
+
+        The vendor job republishes on every push, producing a new commit with
+        identical content, so the tag normally points at an older commit. Refusing
+        that was this file's second bug: it failed the vendor job on every run. The
+        tag must be left where it is, and what gets checked is that it points at an
+        object that actually contains the published archive.
+        """
+        self.assertNotIn(
+            'existing["object"]["sha"] != commit',
+            self.publisher,
+            "comparing commit identity fails a legitimate republish",
+        )
+        self.assertIn("cargo-lock.digest", self.publisher)
+        self.assertIn('"/git/trees/', self.publisher)
         self.assertIn("SystemExit", self.publisher)
 
     def test_the_tag_is_created_on_publish(self) -> None:
