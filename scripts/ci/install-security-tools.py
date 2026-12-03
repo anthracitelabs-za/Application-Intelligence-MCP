@@ -26,17 +26,17 @@ import urllib.request
 TOOLS = [
     {
         "name": "cargo-audit",
-        "version": "0.22.1",
+        "version": "0.23.0",
         "url": "https://github.com/rustsec/rustsec/releases/download/cargo-audit/"
-        "v0.22.1/cargo-audit-x86_64-unknown-linux-gnu-v0.22.1.tgz",
-        "sha256": "1890badd5f15831a9af4b074399fcd21e6f7c0fe42c84e9254cdffc9f813765c",
+        "v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz",
+        "sha256": "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59",
     },
     {
         "name": "cargo-deny",
-        "version": "0.18.3",
+        "version": "0.22.2",
         "url": "https://github.com/EmbarkStudios/cargo-deny/releases/download/"
-        "0.18.3/cargo-deny-0.18.3-x86_64-unknown-linux-musl.tar.gz",
-        "sha256": "5037f3c167a8da8cea04c34a89e74cef95c646f2a537750b2db58e54f6a788e7",
+        "0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf",
     },
 ]
 
