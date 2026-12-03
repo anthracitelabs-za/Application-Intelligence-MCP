@@ -209,6 +209,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 acceptance/record-identities.py 2>&1 | tee /tmp/toolchain.log || true
+          # The diagnostic table goes into a single warning line: a step's annotations
+          # are capped, and the lines that explain a failure were the ones being cut.
+          if [ -f /tmp/profile.log ]; then
+            echo "::warning title=rebuild profile::$(tr '\n' ';' < /tmp/profile.log | head -c 1200)"
+          fi
 
 
       - name: Generate the bundles, proving each one runs

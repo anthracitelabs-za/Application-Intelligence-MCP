@@ -64,6 +64,13 @@ def main() -> int:
         print(f"{key:22} {actual[:16]:18} {recorded[:16]:18} {'yes' if same else 'NO'}")
     print()
     if mismatched:
+        # One line, because GitHub truncates a step's annotations and the earlier lines
+        # were the ones that explained the failure. The comparison is the evidence; the
+        # paragraphs were commentary.
+        print("MISMATCH: " + "; ".join(
+            f"{key}={frozen[key]['sha256'][:16]}"
+            for key, _ in ARTIFACTS))
+    if mismatched:
         print("This machine does not reproduce the frozen artifacts. A bundle built here "
               "would ship binaries the candidate does not describe.", file=sys.stderr)
         return 1
