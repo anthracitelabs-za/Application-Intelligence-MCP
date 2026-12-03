@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "4c63959d9e96fa83bdf7fd3132c4ad92a99d0e97",
+    "commit": "feac8e67ade09041a7020b69b79bc9030dd7ecee",
     "branch": "integration/main-consolidation",
-    "tree": "f3df8da6ec8e81acbd8c2dfff58fb469d43299dc",
+    "tree": "5a736da0e7434fc7956dd874a67dbbff3dc67c72",
     "dirty": false,
-    "source_tree_sha256": "0e4c19c3ef288265edcc0f36e2b98c7a08311a1e5d933b6a34f3199c8bd8df47",
+    "source_tree_sha256": "fa4f3116f3f404315e0b8008075919ab3fda2a8a8f3b51f453f5721ce93c9779",
     "tracked_files": 156
   },
   "artifacts": {
@@ -121,8 +121,8 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "60ae39b2a557bee445afdd4ba5e5095ead838682b4acd87b176819d3c495b38c",
-      "bytes": 37256
+      "sha256": "1e070f3b2daf414dfca97dbb8f4406b1ba61b9fee89fc475cbf7bf3b898c1607",
+      "bytes": 38077
     },
     "execution_guide": {
       "path": "docs/independent-execution-guide.md",
@@ -131,8 +131,8 @@
     },
     "bundle_verifier": {
       "path": "acceptance/verify-bundle.py",
-      "sha256": "737a89fe6e86d56f39d5dc580f3525204e3452801108ced7788caf3e771b7e98",
-      "bytes": 7172
+      "sha256": "08b0bf9aa820ecfbb73e21d5f7756a854d31d2690ebe6a1c09717bdc397accc2",
+      "bytes": 7829
     },
     "master_skill": {
       "path": "skills/application-investigation/SKILL.md",
@@ -184,20 +184,20 @@
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
     },
-    "reference_1_0_0": {
-      "path": "benchmark/level1/reference/target/release/ledgerctl",
-      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
-      "bytes": 496096
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496536
     },
     "mcp_binary": {
       "path": "target/release/application-intelligence-mcp",
       "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
       "bytes": 6754032
     },
-    "reference_1_1_0": {
-      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
-      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
-      "bytes": 496536
+    "reference_1_0_0": {
+      "path": "benchmark/level1/reference/target/release/ledgerctl",
+      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
+      "bytes": 496096
     }
   },
   "toolchain": {
@@ -244,7 +244,7 @@
   },
   "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "bead1210b21892b613183190f373a416dfce8ea6fc03ad562b4c6ab2013f66a1",
+  "digest": "55d2add7d6760b1db77bc6f75f55bb2c479a13d244348fca7e64940690e7e075",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
