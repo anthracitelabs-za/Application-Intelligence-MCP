@@ -1,18 +1,18 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "d4b754cf7163d036ac399061ddf3ecfde5cb928c",
+    "commit": "355b7887595231dea7a5f3c4a61bd6e5482fde09",
     "branch": "integration/main-consolidation",
-    "tree": "1074db1527df47ab5817497ca9fd8fe95f9aae03",
+    "tree": "8e630cb266de97b8ed8ed7becbdbeb0ad3e65f49",
     "dirty": false,
-    "source_tree_sha256": "976fc1a3ad336176a17035f3ef651fdceb80be0310b72c60a6b9d4f5d7492a74",
+    "source_tree_sha256": "6946f4f7262e14e33e93f0ffaf5766510ee59b06f5c7214fd487385d1dac867e",
     "tracked_files": 148
   },
   "artifacts": {
     "mcp_binary": {
       "path": "target/release/application-intelligence-mcp",
-      "sha256": "2aa923f80ac87fd5699249e7c0ce8ed9de240546b6621c10af7b6bed32f85cbf",
-      "bytes": 6754032
+      "sha256": "c433b3058575f15aa37926f6111b9c6fe3a62bda6e8ce6870bf7854e8170d747",
+      "bytes": 6753952
     },
     "mcp_manifest": {
       "path": "Cargo.toml",
@@ -26,8 +26,8 @@
     },
     "reference_1_0_0": {
       "path": "benchmark/level1/reference/target/release/ledgerctl",
-      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
-      "bytes": 496248
+      "sha256": "fc7b6ff514fbed7fe120581f2736e81ae1d99b0bc3d93b468605ceae1ac95877",
+      "bytes": 496096
     },
     "reference_1_0_0_source": {
       "path": "benchmark/level1/reference/src/main.rs",
@@ -36,8 +36,8 @@
     },
     "reference_1_1_0": {
       "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
-      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
-      "bytes": 496488
+      "sha256": "df25bed1a169c476a5aa3451a7af2f8674d47930612b3d54676ebe2c5fcbdadd",
+      "bytes": 496408
     },
     "reference_1_1_0_source": {
       "path": "benchmark/level1/versions/1.1.0/src/main.rs",
@@ -237,5 +237,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "af14abea4d1b6e5508adf44b7f5d4155f68b2c0710852e21d4de271222776144"
+  "digest": "5930b61f6e74d3b1b6c0f69313630865a6ba262f5aed91ef463a9b6f0b80e627"
 }
