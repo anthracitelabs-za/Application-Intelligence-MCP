@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "828d4663f1a62fd731c99465b0cea51f164a15c5",
+    "commit": "6de188b74f8abfd07a60c53e0a483d4f7d0b75f2",
     "branch": "integration/main-consolidation",
-    "tree": "a5fe3bcd2df36592b507b99a4f55e52cb6d3ddb2",
+    "tree": "617ead918019a1762c551ee6982728e98b4557b1",
     "dirty": false,
-    "source_tree_sha256": "361ac199284b24a2d1726745b6e7397a737f574e62f590f71198d037acf5bedc",
+    "source_tree_sha256": "7e80611661b92c2ab2b7689fe8ad9e5c08ff34d5f6f0f6bbe956d9b42f4bd97c",
     "tracked_files": 156
   },
   "artifacts": {
@@ -244,7 +244,7 @@
   },
   "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "87fb22c2e6167b1193173377dbb46acb63fc0b18530cdb36fa04a139370c888d",
+  "digest": "9b676333b0f3e923c2191018a9e8350aaa2e9dfd7dbd3e585ea8bb092a3e9a4f",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
