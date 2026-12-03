@@ -256,6 +256,21 @@ jobs:
           set -euo pipefail
           python3 acceptance/distribute.py --out "$RUNNER_TEMP/dist" 2>&1 | tee /tmp/distribute.log
 
+      - name: Publish the distribution verdict
+        # The failure annotation for this job is capped and truncated at 40 lines of the
+        # diagnostic logs, so on the previous run the one line that said what was wrong
+        # with the bundles was cut off. The verdict is short by construction: status,
+        # reproduction table, and each problem on one line.
+        if: always()
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/dist/distribution.json"
+          if [ ! -f "$report" ]; then
+            echo "::warning title=distribution::no distribution.json was written"
+            exit 0
+          fi
+          python3 scripts/ci/distribution-verdict.py "$report"
+
       - name: Extract each bundle outside the repository and verify it
         run: |
           set -euo pipefail
