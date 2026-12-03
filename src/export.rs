@@ -5,7 +5,7 @@
 //! SHA-256 checksums for every file so tampering is detectable (AT-13).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -67,21 +67,24 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             .and_then(Value::as_str)
             .unwrap_or("build-package"),
     )?;
-    // A package directory is replaced atomically and never merged with stale files.
-    if package_dir.exists() {
-        let is_project_package = package_dir == project.paths().build_package();
-        if !is_project_package && !allow_incomplete {
-            return Err(Error::conflict(format!(
-                "{} already exists; choose another package_dir or remove it deliberately",
-                package_dir.display()
-            )));
-        }
-        std::fs::remove_dir_all(&package_dir)?;
+    // AUD-019. A previous revision deleted whatever occupied the destination
+    // whenever `allow_incomplete` was set, so a draft export pointed at an
+    // unrelated directory destroyed it — and pointing it at the workspace root
+    // replaced the entire workspace. Permission to export an incomplete package is
+    // not permission to delete data, so the two are now separate decisions.
+    ensure_replaceable(&package_dir, project, workspace, allow_incomplete)?;
+    // Everything below writes into staging; the destination is untouched until
+    // the package is complete and verified.
+    let staging = staging_dir_for(&package_dir)?;
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
     }
-    std::fs::create_dir_all(package_dir.join("contracts"))?;
-    std::fs::create_dir_all(package_dir.join("tests"))?;
-    std::fs::create_dir_all(package_dir.join("fixtures"))?;
-    std::fs::create_dir_all(package_dir.join("evidence"))?;
+    std::fs::create_dir_all(staging.join("contracts"))?;
+    std::fs::create_dir_all(staging.join("tests"))?;
+    std::fs::create_dir_all(staging.join("fixtures"))?;
+    std::fs::create_dir_all(staging.join("evidence"))?;
+    let destination = package_dir;
+    let package_dir = staging.as_path();
 
     let store = &project.store;
     let mut files: Vec<String> = Vec::new();
@@ -371,14 +374,168 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     )?;
     files.push("checksums.json".to_string());
 
+    // The package is complete: verify what was written, then swap it into place.
+    let verified = verify_package(package_dir)?;
+    if verified.get("intact").and_then(Value::as_bool) != Some(true) {
+        return Err(Error::internal(format!(
+            "the staged package did not verify and was not published: {verified}"
+        )));
+    }
+    commit_package(package_dir, &destination)?;
+
     Ok(ExportReport {
-        package_dir: package_dir.display().to_string(),
+        package_dir: destination.display().to_string(),
         files,
         total_bytes,
         coverage_pct: report.coverage_pct,
         ready: report.ready,
         blocking_gates: report.blocking_gates,
     })
+}
+
+
+/// Name of the marker file that identifies a directory as a Build Package.
+///
+/// Directory identity has to be checkable from the filesystem alone: a directory
+/// is only replaceable if it is demonstrably a package we produced. Before this
+/// existed, any existing path was assumed replaceable once a caller passed
+/// `allow_incomplete`, which made an incomplete export a deletion primitive.
+const PACKAGE_MARKER: &str = "manifest.json";
+
+/// Decides whether `destination` may be replaced, and with what authority.
+///
+/// Two separate permissions are required, because they answer different questions:
+///
+/// * Is this directory ours to touch? It must sit inside the workspace, must not
+///   be the workspace root or a project root, and must either not exist or carry a
+///   manifest proving it is a Build Package.
+/// * Is replacing an existing package intended? `allow_incomplete` authorises a
+///   *draft*, not a *replacement*; a ready package may overwrite a stale package,
+///   but a draft may only replace a package that is itself a draft.
+fn ensure_replaceable(
+    destination: &Path,
+    project: &crate::project::Project,
+    workspace: &Workspace,
+    allow_incomplete: bool,
+) -> Result<()> {
+    // Never the workspace root: `export(package_dir=".")` used to wipe it.
+    if destination == workspace.root() {
+        return Err(Error::new(
+            crate::error::ErrorCode::WorkspaceViolation,
+            "the workspace root cannot be used as a build package directory",
+        ));
+    }
+    // Never a project root: it holds the database and the evidence store.
+    let projects = workspace.root().join("projects");
+    if destination == projects || projects.starts_with(destination) {
+        return Err(Error::new(
+            crate::error::ErrorCode::WorkspaceViolation,
+            "the projects directory cannot be used as a build package directory",
+        ));
+    }
+    for protected in [
+        project.paths().database(),
+        project.paths().artifacts(),
+        project.paths().backups(),
+        project.paths().project_json(),
+    ] {
+        if destination == protected || protected.starts_with(destination) {
+            return Err(Error::new(
+                crate::error::ErrorCode::WorkspaceViolation,
+                format!(
+                    "{} is investigation data, not a build package: refusing to replace it",
+                    destination.display()
+                ),
+            ));
+        }
+    }
+    if !destination.exists() {
+        return Ok(());
+    }
+    if !destination.is_dir() {
+        return Err(Error::conflict(format!(
+            "{} exists and is not a directory; choose another package_dir",
+            destination.display()
+        )));
+    }
+    let marker = destination.join(PACKAGE_MARKER);
+    if !marker.is_file() {
+        return Err(Error::conflict(format!(
+            "{} exists and is not a build package (no {PACKAGE_MARKER}). Refusing to \
+             delete a directory that contains unknown data; choose an empty \
+             package_dir or remove it yourself",
+            destination.display()
+        )));
+    }
+    // An existing package is replaceable, but only deliberately.
+    let existing = std::fs::read_to_string(&marker).unwrap_or_default();
+    let existing_ready = serde_json::from_str::<Value>(&existing)
+        .ok()
+        .and_then(|manifest| manifest.get("ready").and_then(Value::as_bool))
+        .unwrap_or(false);
+    if !allow_incomplete && !existing_ready {
+        return Err(Error::conflict(
+            "a draft package already exists here; pass allow_incomplete=true to \
+             replace it with another draft",
+        ));
+    }
+    Ok(())
+}
+
+/// Builds the package in a sibling staging directory and swaps it into place.
+///
+/// Writing directly into the destination means an interruption mid-export leaves
+/// neither the new package nor the old one. Staging first means the destination is
+/// only ever touched by the final rename, so a crash leaves the previous package
+/// intact and a complete staging directory that the next run overwrites.
+fn staging_dir_for(destination: &Path) -> Result<PathBuf> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| Error::internal("package directory has no parent"))?;
+    let name = destination
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or_else(|| Error::internal("package directory has no name"))?;
+    Ok(parent.join(format!(".{name}.staging-{}", std::process::id())))
+}
+
+/// Replaces `destination` with a fully built `staging` directory.
+fn commit_package(staging: &Path, destination: &Path) -> Result<()> {
+    let previous = destination
+        .parent()
+        .ok_or_else(|| Error::internal("package directory has no parent"))?
+        .join(format!(
+            ".{}.previous-{}",
+            destination
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            std::process::id()
+        ));
+    if previous.exists() {
+        std::fs::remove_dir_all(&previous)?;
+    }
+    if destination.exists() {
+        std::fs::rename(destination, &previous)?;
+    }
+    match std::fs::rename(staging, destination) {
+        Ok(()) => {
+            if previous.exists() {
+                let _ = std::fs::remove_dir_all(&previous);
+            }
+            Ok(())
+        }
+        Err(error) => {
+            // Put the previous package back rather than leaving the caller with
+            // nothing: recovery beats a tidy error.
+            if previous.exists() {
+                let _ = std::fs::rename(&previous, destination);
+            }
+            Err(Error::internal(format!(
+                "could not move the staged package into place: {error}"
+            )))
+        }
+    }
 }
 
 /// Re-verifies an exported package against its own checksums.json (AT-13).

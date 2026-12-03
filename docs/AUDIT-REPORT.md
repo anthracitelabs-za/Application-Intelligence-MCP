@@ -175,3 +175,38 @@ Three real defects were found by getting CI green rather than by suppressing it:
   0.23.0, cargo-deny 0.18.3 against 0.22.2.
 
 CI run 47027873899: vendor, security, quality and upstream all pass.
+
+## Second audit round — AUD-017 through AUD-032
+
+Findings raised by the second independent audit, verified against the source before
+any correction was attempted.
+
+| ID | State | Evidence |
+|---|---|---|
+| AUD-019 | **Fixed** | `export` staged and verified before replacement; two tests reproduce the original destruction |
+| AUD-017, 018, 020, 021, 023 | Verified, open | see below |
+| AUD-004/022, 024, 026, 027, 030, 031 | Verified, open | |
+| AUD-025, 016/029, 028 | Verified, open | |
+| AUD-032 | In progress | this document |
+
+### AUD-019 — destructive export — FIXED
+
+Reproduced before fixing. `export(package_dir=".", allow_incomplete=true)` wiped the
+workspace root: `remove_dir_all` ran on any existing destination once
+`allow_incomplete` was set, and a test confirmed a seeded `keep-me.txt` no longer
+existed afterwards. A second reproduction replaced an unrelated populated directory.
+
+The correction separates the two permissions the old code conflated:
+
+* **Is this directory ours?** It must be inside the workspace, must not be the
+  workspace root, the projects directory, a project root, the database, the
+  artifact store or the backups directory, and must either not exist or contain
+  `manifest.json` proving it is a Build Package.
+* **Is replacing it intended?** `allow_incomplete` authorises a draft; a ready
+  package may replace a stale package, a draft may only replace a draft.
+
+Exports are built in a sibling staging directory, verified with `verify_package`,
+and only then swapped in by rename, with the previous package restored if the
+rename fails. Regressions: `a_draft_export_cannot_delete_an_unrelated_directory`,
+`a_draft_export_cannot_target_the_workspace_root`,
+`a_failed_export_leaves_the_previous_package_intact` (RT-05, RT-06).
