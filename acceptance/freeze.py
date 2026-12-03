@@ -358,18 +358,29 @@ def verify(path: str, source_only: bool = False) -> int:
                         f"{recorded['missing']}")
 
     # --- toolchain ------------------------------------------------------------
-    # Only the Rust toolchain determines the compiled artifacts, and only it is compared.
-    # Python, Node and Java are the surrounding environment: the acceptance image pins
-    # them separately and a CI runner has its own. Recording them is useful provenance;
-    # requiring them to match made verification impossible anywhere but the machine that
-    # froze the manifest, which is the same defect as the binary digest and the
-    # line-ending one. A tool recorded as absent is not compared at all — "absent here"
-    # says nothing about a runner.
+    # What is recorded is the toolchain of the environment that produced the binaries,
+    # not of the machine running the check. This machine may have no Rust at all: that
+    # says nothing about the candidate, and a "not installed" recorded here was committed
+    # as though it described the pinned image that built every executable.
+    #
+    # So a recorded identity is compared against the local toolchain only when the local
+    # toolchain is present. When it is absent the entry is reported NOT CHECKED, which is
+    # the same honest position the binaries get.
+    recorded_toolchain = recorded.get("toolchain", {})
+    if recorded_toolchain.get("recorded_from"):
+        notes.append(f"toolchain recorded from {recorded_toolchain['recorded_from']}")
     for tool in ("rustc", "cargo"):
-        value = recorded.get("toolchain", {}).get(tool)
+        value = recorded_toolchain.get(tool)
         actual = current["toolchain"].get(tool)
-        if value and value != "not installed" and actual != value:
+        if not value or value in ("not installed", "not recorded"):
+            problems.append(f"toolchain {tool}: the candidate records {value!r}")
+            continue
+        if actual in (None, "not installed"):
+            notes.append(f"toolchain {tool}: {value!r} recorded, not present here "
+                         f"(NOT CHECKED)")
+        elif actual != value:
             problems.append(f"toolchain {tool}: recorded {value!r}, now {actual!r}")
+
 
     # --- upstream revisions ---------------------------------------------------
     for name, entry in recorded.get("upstream_revisions", {}).items():
@@ -395,8 +406,11 @@ def verify(path: str, source_only: bool = False) -> int:
         print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
               f"({len(checked)} of {total} artifacts checked, {len(unchecked)} NOT "
               f"CHECKED: {sorted(unchecked)})")
+        # stderr, not stdout: the caveat has to survive a caller that captures only one
+        # stream, and a successful exit code is what a reader remembers. The test that
+        # asserts this caveat exists was reading stderr and had never passed.
         print("SOURCE-ONLY: this does not establish the identity of any executable "
-              "that was not present on this machine.")
+              "that was not present on this machine.", file=sys.stderr)
     else:
         print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
               f"({len(checked)} of {total} artifacts checked, complete)")

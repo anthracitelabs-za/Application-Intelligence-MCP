@@ -151,23 +151,45 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/checkout-vendor
       - uses: Swatinem/rust-cache@v2
-      - name: Build the reference application
-        working-directory: benchmark/level1
+      - name: Build the artifacts in the pinned image
+        # There is one authoritative executable-production environment, and it is the
+        # acceptance image. Every frozen binary was built there. A rebuild on this runner
+        # produces different bytes from the same source — measured, not assumed: same
+        # rustc 1.100.1, same host triple, same compiler commit, different linker,
+        # different digest.
+        #
+        # So this job does not rebuild on the runner and then demand the result match a
+        # binary built somewhere else. It builds where the candidate was built, and the
+        # frozen-candidate check below then runs in complete mode against those binaries.
+        # A mismatch there is a real finding. A rebuild on a different host is not a
+        # candidate change, and treating it as one made every run fail for a reason that
+        # had nothing to do with the commit.
         run: |
           set -euo pipefail
-          # Pinned toolchain: the artifact identity is recorded, so the build must
-          # be reproducible rather than merely successful.
-          rustc --version
-          # --build-only: the recorded hashes belong to the frozen candidate and
-          # must not be rewritten by a runner on another toolchain host.
-          ./build-reference.sh --build-only
-          # Fail here, loudly, if the build produced nothing. The suite would also
-          # fail, but a build failure and a verification failure are different
-          # diagnoses and the job log should say which happened.
-          test -x reference/target/release/ledgerctl
-      - name: Build the 1.1.0 reference for the version-change check
-        working-directory: benchmark/level1
-        run: ./build-1.1.0.sh --build-only
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/image-build.log 2>&1 \
+            || { tail -40 /tmp/image-build.log; exit 1; }
+          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+            bash -c 'cargo build --release --locked \
+                     && cd benchmark/level1 \
+                     && ./build-reference.sh --build-only \
+                     && ./build-1.1.0.sh --build-only' 2>&1 | tee /tmp/build-artifacts.log
+          # The container writes as root; the runner user reads these next.
+          sudo chown -R "$(id -u):$(id -g)" target benchmark/level1/reference/target \
+                                              benchmark/level1/versions/1.1.0/target || true
+          # Fail here, loudly, if the build produced nothing. The suite would also fail,
+          # but a build failure and a verification failure are different diagnoses.
+          test -x target/release/application-intelligence-mcp
+          test -x benchmark/level1/reference/target/release/ledgerctl
+          test -x benchmark/level1/versions/1.1.0/target/release/ledgerctl
+          sha256sum target/release/application-intelligence-mcp \
+                    benchmark/level1/reference/target/release/ledgerctl \
+                    benchmark/level1/versions/1.1.0/target/release/ledgerctl
+
+      - name: Compare the build against the frozen candidate
+        # Diagnostic, printed before the gate: it answers "did this host reproduce the
+        # candidate" as a table rather than leaving it to be inferred from a later
+        # failure. It does not decide anything — the frozen-candidate check does.
+        run: python3 scripts/ci/compare-artifacts.py 2>&1 | tee /tmp/artifact-compare.txt || true
       - name: Verify the version-change transition
         working-directory: benchmark/level1
         run: |
@@ -184,8 +206,8 @@ jobs:
       - name: Verify the frozen acceptance candidate
         # The manifest names the ground truth, evaluator and reference sources by
         # digest. If any of them moved without a new manifest, this fails here rather
-        # than silently invalidating evidence later. Build outputs are not required in
-        # this job, so the check is scoped to git-tracked artifacts.
+        # than silently invalidating evidence later. Both binaries were built above, so
+        # this checks the actual executables rather than only their sources.
         #
         # The environment is printed before the check so a failure states its own cause
         # rather than requiring the log to be guessed at. Rebuilds are reproducible in
@@ -199,10 +221,15 @@ jobs:
           echo "commit: $(git rev-parse HEAD)"
           git status --porcelain || true
           set +e
+          # Complete mode, not --source-only: the binaries are present, built by the
+          # image that built the candidate, so their identities are checkable here. The
+          # source-only mode exists for a machine that has not built them; using it here
+          # would mean the job never checked an executable at all.
+          #
           # 2>&1 before tee: the previous version piped stderr into the file and left the
           # terminal with nothing, so the annotation said only "did not verify". The
           # reason has to reach the terminal as well as the artifact.
-          python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only 2>&1 \
+          python3 acceptance/freeze.py --verify acceptance/manifest.json 2>&1 \
             | tee /tmp/freeze-verify.txt
           status=${PIPESTATUS[0]}
           set -e
@@ -222,11 +249,6 @@ jobs:
           cp /tmp/freeze-verify.txt /tmp/acceptance-freeze-verify.txt 2>/dev/null || true
           exit "$status"
 
-      - name: Build the MCP for the apparatus tests
-        # The handoff stages the MCP binary; without it the suite can only verify the
-        # incomplete path. CI should exercise the complete one.
-        run: cargo build --release --locked --offline
-
       - name: Benchmark apparatus tests
         run: python3 scripts/ci/test_level1_benchmark.py
       # AUD-042: the version-change transition must be demonstrated through the
@@ -235,7 +257,6 @@ jobs:
       - name: Reference transition through the real MCP
         run: |
           set -euo pipefail
-          cargo build --release --locked --offline
           python3 scripts/acceptance/mcp_revalidation.py \
             --binary target/release/application-intelligence-mcp \
             --reference-old benchmark/level1/reference/target/release/ledgerctl \

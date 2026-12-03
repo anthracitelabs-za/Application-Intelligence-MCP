@@ -201,11 +201,12 @@
     }
   },
   "toolchain": {
-    "rustc": "not installed",
-    "cargo": "not installed",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
     "python": "Python 3.11.2",
     "node": "v22.22.3",
-    "java": "not installed"
+    "java": "openjdk 25.0.5.1 (Temurin, pinned in acceptance/Containerfile)",
+    "recorded_from": "the acceptance image (acceptance/Containerfile), which built every frozen executable; not from the machine that froze the manifest"
   },
   "upstream_revisions": {
     "rea": {
@@ -242,7 +243,7 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "929b31fa4316875b11654ca363e97c7de8f3b67c088bb3a8dd7b01289ebf3427",
+  "digest": "141abed3d1f51e98b726102c0a0c339b8662e78ff9946aa9a3e108980694cdb0",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47163551107, inside the pinned image",
     "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"

@@ -96,8 +96,13 @@ class ReferenceArtifactTest(unittest.TestCase):
         with open(BINARY, "rb") as handle:
             built = hashlib.sha256(handle.read()).hexdigest()
         if built != recorded["binary_sha256"].strip():
-            self.skipTest("this binary was rebuilt on another toolchain host; the "
-                          "recorded identity is preserved deliberately (--build-only)")
+            self.fail(
+                "the reference binary here hashes "
+                f"{built[:16]} but artifact-hashes.txt records "
+                f"{recorded['binary_sha256'].strip()[:16]}. This binary was built on a "
+                "host that does not reproduce the candidate. Build it in the acceptance "
+                "image; a rebuild elsewhere is not a candidate change but it is also not "
+                "a binary this suite can verify.")
 
 
 class GroundTruthTest(unittest.TestCase):
@@ -619,13 +624,25 @@ class CandidateIntegrityTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(manifest, handle)
         result = self.verify(path)
+        if not self.rust_available():
+            self.assertIn("not present here", result.stderr,
+                          "a host without rustc must report the toolchain NOT CHECKED")
+            return
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("toolchain rustc", result.stderr)
+
+    @staticmethod
+    def rust_available() -> bool:
+        """Whether this host can disagree with a recorded rustc at all."""
+        return shutil.which("rustc") is not None
 
     def test_rejects_an_incorrect_toolchain_record(self):
         def mutate(manifest):
             manifest["toolchain"]["rustc"] = "rustc 0.0.0 (lie)"
         result = self.verify(self.copied_manifest(mutate))
+        if not self.rust_available():
+            self.assertIn("toolchain rustc", result.stderr)
+            return
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("toolchain", result.stderr)
 
@@ -941,11 +958,13 @@ class CiBuildHygieneTest(unittest.TestCase):
             import hashlib
             with open(binary, "rb") as handle:
                 actual = hashlib.sha256(handle.read()).hexdigest()
-            # Only meaningful on the machine that built it; CI builds elsewhere, which
-            # is exactly why the recorded value must not be rewritten there.
+            # Meaningful wherever the binary came from the image that built the
+            # candidate. A mismatch is a finding, not a reason to skip.
             if actual != lines["binary_sha256"].strip():
-                self.skipTest("the local binary was rebuilt elsewhere; recorded "
-                              "identity preserved, which is the point")
+                self.fail(
+                    f"the binary here hashes {actual[:16]} but the recorded identity is "
+                    f"{lines['binary_sha256'].strip()[:16]}. A different executable is a "
+                    "different artifact, whichever host produced it.")
 
 
 class ExecutableBitTest(unittest.TestCase):
