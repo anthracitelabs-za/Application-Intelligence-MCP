@@ -262,7 +262,20 @@ jobs:
           exit "$status"
 
       - name: Benchmark apparatus tests
-        run: python3 scripts/ci/test_level1_benchmark.py
+        # The suite's own output is the diagnosis, and the job annotation only carries the
+        # exit status. Failures are emitted as annotations from the captured log so the
+        # run page names the test rather than the process.
+        run: |
+          set +e
+          python3 scripts/ci/test_level1_benchmark.py 2>&1 | tee /tmp/apparatus-tests.txt
+          status=${PIPESTATUS[0]}
+          grep -E '^(FAIL|ERROR): ' /tmp/apparatus-tests.txt | head -10 | while IFS= read -r line; do
+            echo "::error title=apparatus::${line}"
+          done
+          grep -E '^(FAILED|OK|Ran )' /tmp/apparatus-tests.txt | tail -2 | while IFS= read -r line; do
+            echo "::warning title=apparatus summary::${line}"
+          done
+          exit "$status"
       # AUD-042: the version-change transition must be demonstrated through the
       # production MCP, not only modelled in Python. This drives the real server and
       # cross-checks its state against the independent oracle.
@@ -283,6 +296,7 @@ jobs:
             /tmp/version-change.json
             /tmp/mcp-revalidation.json
             /tmp/acceptance-freeze-verify.txt
+            /tmp/apparatus-tests.txt
           if-no-files-found: warn
 
   # The release job only runs on a tag, so on every other run its packaging,
