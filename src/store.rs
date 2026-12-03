@@ -710,10 +710,11 @@ impl Store {
                 if verdict.outcome != "passed" {
                     continue;
                 }
-                if let Some(build) = verdict.successor_build {
-                    if !build.is_empty() && !builds.contains(&build) {
-                        builds.push(build);
-                    }
+                if let Some(build) = verdict
+                    .successor_build
+                    .filter(|b| !b.is_empty() && !builds.contains(b))
+                {
+                    builds.push(build);
                 }
             }
         }

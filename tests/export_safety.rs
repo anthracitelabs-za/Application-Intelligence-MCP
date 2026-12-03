@@ -164,10 +164,10 @@ fn the_workspace_approval_key_never_reaches_a_package() {
                 offenders.push(path.display().to_string());
                 continue;
             }
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                if !secret.is_empty() && content.contains(&secret) {
-                    offenders.push(path.display().to_string());
-                }
+            if std::fs::read_to_string(&path)
+                .is_ok_and(|content| !secret.is_empty() && content.contains(&secret))
+            {
+                offenders.push(path.display().to_string());
             }
         }
     }

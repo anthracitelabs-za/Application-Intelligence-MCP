@@ -101,7 +101,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         knowledge.push('\n');
     }
     write(
-        &package_dir,
+        package_dir,
         "knowledge.jsonl",
         &knowledge,
         &mut files,
@@ -145,7 +145,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         requirement_lines.push('\n');
     }
     write(
-        &package_dir,
+        package_dir,
         "requirements.jsonl",
         &requirement_lines,
         &mut files,
@@ -178,7 +178,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         task_lines.push('\n');
     }
     write(
-        &package_dir,
+        package_dir,
         "tasks.jsonl",
         &task_lines,
         &mut files,
@@ -200,7 +200,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             if !content.ends_with('\n') {
                 content.push('\n');
             }
-            write(&package_dir, &name, &content, &mut files, &mut contents)?;
+            write(package_dir, &name, &content, &mut files, &mut contents)?;
         }
     }
 
@@ -213,7 +213,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         if let crate::model::Body::Test(body) = &test.body {
             let feature = render_feature(test, body);
             let name = format!("tests/{}.feature", test.id);
-            write(&package_dir, &name, &feature, &mut files, &mut contents)?;
+            write(package_dir, &name, &feature, &mut files, &mut contents)?;
         }
     }
 
@@ -255,7 +255,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         files.push(format!("evidence/{}", artifact.sha256));
     }
     write(
-        &package_dir,
+        package_dir,
         "fixtures/index.jsonl",
         &fixtures,
         &mut files,
@@ -271,7 +271,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             })
             .collect();
         write(
-            &package_dir,
+            package_dir,
             "fixtures/withheld.jsonl",
             &listing,
             &mut files,
@@ -281,18 +281,12 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
 
     // MASTER.md — hierarchical catalogue.
     let master = render_master(project, &records)?;
-    write(
-        &package_dir,
-        "MASTER.md",
-        &master,
-        &mut files,
-        &mut contents,
-    )?;
+    write(package_dir, "MASTER.md", &master, &mut files, &mut contents)?;
 
     // architecture.md — approved target architecture and decisions.
     let architecture = render_architecture(project, &records)?;
     write(
-        &package_dir,
+        package_dir,
         "architecture.md",
         &architecture,
         &mut files,
@@ -301,13 +295,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
 
     // AGENTS.md — receiving-agent instructions.
     let agents = render_agents(project, &records, report.ready, &report.blocking_gates);
-    write(
-        &package_dir,
-        "AGENTS.md",
-        &agents,
-        &mut files,
-        &mut contents,
-    )?;
+    write(package_dir, "AGENTS.md", &agents, &mut files, &mut contents)?;
 
     // coverage.json — coverage, limitations and readiness.
     let coverage = json!({
@@ -316,7 +304,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         "limitations": limitations(project)?,
     });
     write(
-        &package_dir,
+        package_dir,
         "coverage.json",
         &format!("{}\n", serde_json::to_string_pretty(&coverage)?),
         &mut files,
@@ -345,7 +333,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     };
     let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest)?);
     write(
-        &package_dir,
+        package_dir,
         "manifest.json",
         &manifest_text,
         &mut files,
