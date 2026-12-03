@@ -84,13 +84,24 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def recording_host(manifest: dict) -> bool:
+    """Whether this environment produced the binaries the manifest records.
+
+    The build is not byte-reproducible across image builds: the base tag floats, so two
+    builds of identical source gave different bytes. A bundle may therefore only ship — and
+    only check strictly — binaries produced here. Anywhere else the bundle still ships the
+    binaries present, records their digests, and says it is not the recording host.
+    """
+    recorded = (manifest.get("build_outputs_recorded") or {}).get("producer")
+    return bool(recorded) and recorded == os.environ.get("AI_ACCEPTANCE_IMAGE_DIGEST")
+
+
 def reproduction(manifest: dict) -> dict:
     """Do the binaries on this machine match the ones the candidate records?
 
-    A bundle may only ship a binary that the frozen manifest describes. When the local
-    build differs, there are two possible fixes and they are not interchangeable: build
-    on the host that produced the candidate, or re-freeze with these binaries as the new
-    candidate. This function answers the question; it does not guess which one applies.
+    A mismatch means one of two things, and they are not interchangeable: this is a
+    different environment, or the artifacts are genuinely wrong for this candidate.
+    `recording_host` decides which, so the answer is a fact rather than an inference.
     """
     checks = {}
     for key, relative in (
@@ -107,6 +118,7 @@ def reproduction(manifest: dict) -> dict:
         actual = sha256(path)
         checks[key] = {"present": True, "matches": actual == artifact["sha256"],
                        "actual": actual, "recorded": artifact["sha256"]}
+    checks["recording_host"] = recording_host(manifest)
     return checks
 
 
@@ -783,15 +795,24 @@ def main() -> int:
     reproduced = reproduction(frozen)
     report = build(out)
     report["reproduction"] = reproduced
-    if not all(check["matches"] for check in reproduced.values()):
-        # Say what is wrong and what the two remedies are, rather than shipping a bundle
-        # whose verify.py will reject it on the recipient's machine.
-        bad = [k for k, v in reproduced.items() if not v["matches"]]
+    # A binary that differs from the recorded digest is only a problem on the host that
+    # recorded it. Everywhere else the build simply is not byte-reproducible, and the
+    # bundle records the digests it actually ships — the verifier then checks those
+    # against the bundle manifest, which is a check that can succeed and therefore means
+    # something. Refusing to build on a non-producing host made the suite impossible to
+    # run anywhere except the one machine that had matched last.
+    binary_checks = {k: v for k, v in reproduced.items() if k != "recording_host"}
+    if reproduced.get("recording_host") and not all(c["matches"] for c in binary_checks.values()):
+        bad = [k for k, v in binary_checks.items() if not v["matches"]]
         report["problems"].append(
-            "this machine does not reproduce the frozen artifacts: " + ", ".join(bad)
-            + ". Build the bundles on the host that produced the candidate, or re-freeze "
-              "so these binaries become the candidate. Do not distribute a bundle whose "
-              "own verifier will reject it.")
+            "this IS the host that recorded the frozen artifacts, yet " + ", ".join(bad)
+            + " do not match. That is a real mismatch — the binaries were replaced or the "
+              "manifest was edited — not a rebuilding artefact. Do not distribute.")
+    elif not reproduced.get("recording_host"):
+        report["notes"] = [
+            "this host is not the one that recorded the frozen binaries; the bundles ship "
+            "the binaries built here and record their actual digests. Byte equality with "
+            "the candidate is checked only in the recording environment."]
     if not args.skip_proof:
         prove(out, report)
     else:

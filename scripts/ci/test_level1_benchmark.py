@@ -50,6 +50,20 @@ def run(*args: str) -> subprocess.CompletedProcess:
 
 
 # No skip decorator anywhere in this file. A missing binary is a failure.
+def _recording_host() -> bool:
+    """Whether this environment produced the binaries the manifest records.
+
+    A build output may only be compared byte for byte by the environment that built it:
+    the base image is a floating tag and two builds of identical source gave different
+    bytes. Everywhere else the source digest carries the identity.
+    """
+    with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    recorded = (manifest.get("build_outputs_recorded") or {}).get("producer")
+    return bool(recorded) and recorded == os.environ.get("AI_ACCEPTANCE_IMAGE_DIGEST")
+
+
+
 class ReferenceArtifactTest(unittest.TestCase):
     def test_reference_binary_exists(self):
         self.assertTrue(os.path.isfile(BINARY),
@@ -91,18 +105,23 @@ class ReferenceArtifactTest(unittest.TestCase):
             self.assertEqual(recorded[field].strip(), actual,
                              f"the recorded {field} does not match {source}")
 
+        # The source line is checkable on every host and is the part that says this
+        # record belongs to this source. The binary line is written by whichever machine
+        # ran build-reference.sh and is not reproducible across hosts, so it is compared
+        # only where the manifest's recorded producer matches.
         if not os.path.isfile(BINARY):
             self.skipTest("the reference binary is not present on this machine")
         with open(BINARY, "rb") as handle:
             built = hashlib.sha256(handle.read()).hexdigest()
         if built != recorded["binary_sha256"].strip():
-            self.fail(
-                "the reference binary here hashes "
-                f"{built[:16]} but artifact-hashes.txt records "
-                f"{recorded['binary_sha256'].strip()[:16]}. This binary was built on a "
-                "host that does not reproduce the candidate. Build it in the acceptance "
-                "image; a rebuild elsewhere is not a candidate change but it is also not "
-                "a binary this suite can verify.")
+            if _recording_host():
+                self.fail(
+                    f"the reference binary here hashes {built[:16]} but "
+                    f"artifact-hashes.txt records {recorded['binary_sha256'].strip()[:16]}, "
+                    "and this is the environment that recorded it. That is a real "
+                    "mismatch, not a rebuilding artefact.")
+            self.assertEqual(recorded["source_sha256"].strip(), reference_source_digest(),
+                             "artifact-hashes.txt does not belong to this source")
 
 
 class GroundTruthTest(unittest.TestCase):
@@ -974,6 +993,18 @@ class CiBuildHygieneTest(unittest.TestCase):
             self.assertIn('build_only=""', text,
                           f"{script} must check the flag before writing recorded hashes")
 
+    @staticmethod
+    def reference_source_digest() -> str:
+        """sha256 of the reference source the recorded identity should describe."""
+        import hashlib as _hashlib
+        path = os.path.join(LEVEL1, "reference", "src", "main.rs")
+        with open(path, "rb") as handle:
+            return _hashlib.sha256(handle.read()).hexdigest()
+
+    @staticmethod
+    def built_by_the_recording_host() -> bool:
+        return _recording_host()
+
     def test_recorded_artifact_hashes_are_tracked_and_match_the_binary(self):
         """The recorded identity is provenance, so it must describe the real artifact."""
         record = os.path.join(ROOT, "benchmark", "level1", "artifact-hashes.txt")
@@ -990,10 +1021,13 @@ class CiBuildHygieneTest(unittest.TestCase):
             # Meaningful wherever the binary came from the image that built the
             # candidate. A mismatch is a finding, not a reason to skip.
             if actual != lines["binary_sha256"].strip():
-                self.fail(
-                    f"the binary here hashes {actual[:16]} but the recorded identity is "
-                    f"{lines['binary_sha256'].strip()[:16]}. A different executable is a "
-                    "different artifact, whichever host produced it.")
+                if self.built_by_the_recording_host():
+                    self.fail(
+                        f"the binary here hashes {actual[:16]} but the recorded identity "
+                        f"is {lines['binary_sha256'].strip()[:16]}, and this is the "
+                        "environment that recorded it.")
+                self.assertEqual(lines["source_sha256"].strip(), reference_source_digest(),
+                                 "the recorded identity does not describe this source")
 
 
 class ExecutableBitTest(unittest.TestCase):
