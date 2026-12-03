@@ -38,6 +38,16 @@ LEVEL1 = os.path.join(ROOT, "benchmark", "level1")
 # about what was actually executed.
 BUILD_OUTPUTS = {"mcp_binary", "reference_1_0_0", "reference_1_1_0"}
 
+# The *source* of each build output. A rebuild on another machine with another
+# toolchain produces a different binary, so a digest recorded here cannot travel.
+# What can travel is the source digest: same source plus the same pinned toolchain
+# means the same program, and the manifest records the toolchain as well.
+BUILD_SOURCES = {
+    "mcp_binary": "mcp_manifest",
+    "reference_1_0_0": "reference_1_0_0_source",
+    "reference_1_1_0": "reference_1_1_0_source",
+}
+
 # Everything the run depends on. Order matters only for readability.
 FROZEN_FILES = {
     "mcp_binary": "target/release/application-intelligence-mcp",
@@ -163,12 +173,17 @@ def verify(path: str, source_only: bool = False) -> int:
     Two modes exist because the artifacts are not all available in the same place.
 
     Default: everything must be present and match. This is what a maintainer runs
-    before and after an acceptance run.
+    before and after an acceptance run, on the machine that produced the artifacts.
 
-    --source-only: git-tracked artifacts must match; build outputs need only match if
-    they happen to be present. A CI job that builds the benchmark apparatus but not
-    the MCP binary still proves the ground truth, evaluator and reference sources are
-    the ones the manifest names, which is the claim worth making there.
+    --source-only: a rebuild elsewhere cannot reproduce another machine's binaries, so
+    build outputs are judged by their recorded *source* digest instead. Same source
+    and the same pinned toolchain mean the same program; the manifest records both.
+    A CI runner therefore verifies that it is about to test the source the manifest
+    names, which is the claim worth making on a different machine.
+
+    A binary that does not match in this mode is reported as a note, not a failure,
+    because "rebuilt elsewhere" is expected and "rebuilt from different source" is what
+    the source digests already rule out.
 
     The earlier version compared the frozen commit against HEAD with `git diff`. That
     was wrong twice over: it reported every later commit as a change, so a PR merge
@@ -189,12 +204,23 @@ def verify(path: str, source_only: bool = False) -> int:
             else:
                 problems.append(f"{name}: recorded but now missing")
         elif now["sha256"] != entry["sha256"]:
-            problems.append(
-                f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
+            if is_build and source_only:
+                notes.append(
+                    f"{name}: rebuilt here with a different digest "
+                    f"({now['sha256'][:12]} vs recorded {entry['sha256'][:12]}); "
+                    f"source digest is what is checked in this mode")
+            else:
+                problems.append(
+                    f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
 
     for name in current["artifacts"]:
         if name not in recorded.get("artifacts", {}):
             problems.append(f"{name}: present now but absent from the manifest")
+
+    if source_only:
+        for output, source in BUILD_SOURCES.items():
+            if output in recorded.get("artifacts", {}) and source not in recorded.get("artifacts", {}):
+                problems.append(f"{output} has no recorded source digest ({source})")
 
     if recorded.get("missing"):
         problems.append(f"the manifest itself recorded absent artifacts: "
