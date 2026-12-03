@@ -72,6 +72,20 @@ jobs:
             echo "::warning title=checksum unavailable::could not read $url"
           fi
 
+          # Node's published index is the authority on which versions exist. Reading it
+          # here means a wrong pin is reported as "does not exist, here are the real
+          # ones" instead of a checksum failure that looks like tampering.
+          if index="$(curl -fsSL https://nodejs.org/dist/index.json)"; then
+            echo "$index" | python3 -c '
+import json, sys
+index = json.load(sys.stdin)
+v24 = [entry["version"] for entry in index if entry["version"].startswith("v24.")]
+print("::notice title=node v24 versions::" + ", ".join(v24[:8]))
+'
+          else
+            echo "::warning title=node index unavailable::could not read https://nodejs.org/dist/index.json"
+          fi
+
       - name: Build
         run: |
           set -euo pipefail
