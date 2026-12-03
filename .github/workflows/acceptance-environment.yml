@@ -225,7 +225,11 @@ jobs:
           # two remedies applies depends on whether the build inside the pinned image
           # reproduces them. Printing both digests makes that a fact in the log rather
           # than a lookup somebody has to do by hand.
-          python3 scripts/ci/compare-artifacts.py | tee /tmp/artifact-compare.txt
+          # Diagnostic, not the gate. `distribute.py` is what refuses to ship a bundle
+          # whose binaries the manifest does not describe. If this step failed the job,
+          # the reproducibility profile below would never run, and the profile is the
+          # thing that says *why* the digests differ.
+          python3 scripts/ci/compare-artifacts.py | tee /tmp/artifact-compare.txt || true
 
       - name: Diagnose the reproducibility gap
         # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
