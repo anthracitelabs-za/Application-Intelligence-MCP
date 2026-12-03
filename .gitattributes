@@ -1,0 +1,12 @@
+# Files whose bytes are hashed must never be rewritten by a checkout.
+#
+# Windows runners default to core.autocrlf=true, which converts every text file to CRLF
+# on checkout. Cargo.lock is addressed by content — the vendor archive tag is its SHA-256 —
+# so a CRLF copy has a different digest and the Windows job reported "no vendor archive is
+# published" for an archive that existed and matched. The same applies to the frozen
+# candidate manifest, which records digests of every artifact.
+#
+# These are pinned to LF explicitly rather than relying on core.autocrlf being set.
+Cargo.lock            text eol=lf
+acceptance/manifest.json text eol=lf
+*                     text=auto
