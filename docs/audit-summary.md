@@ -8,11 +8,11 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**33 unique audit findings.**
+**34 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 33 |
+| fixed | 34 |
 | partially_fixed | 0 |
 | open | 0 |
 | blocked | 0 |
@@ -20,12 +20,12 @@ status, the register wins.
 
 | Severity | Total | Fixed |
 |---|---:|---:|
-| critical | 10 | 10 |
+| critical | 11 | 11 |
 | high | 17 | 17 |
 | medium | 6 | 6 |
 | low | 0 | 0 |
 
-**Independently accepted: 0 of 33.**
+**Independently accepted: 0 of 34.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -66,6 +66,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-031 | high | fixed | not_independently_accepted | Duplicate ingestion discarded its relationships |
 | AUD-032 | medium | fixed | not_independently_accepted | Traceability matrix cited tests that do not exist |
 | AUD-034 | medium | fixed | not_independently_accepted | Branch consolidation premise was false |
+| AUD-035 | critical | fixed | not_independently_accepted | Entity identity ignored the name when no description was supplied |
 
 ## Stated limitations
 
@@ -78,3 +79,4 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-028** — An actual tagged release has not been executed: it requires a tag and a configured COSIGN_PRIVATE_KEY. The workflow structure is tested; the execution is not.
 - **AUD-032** — The check proves a link exists, not that the cited test covers the gate. Relevance remains a reading judgement.
 - **AUD-034** — The consolidation is proposed as a pull request; merging it into main requires maintainer approval and has not been done.
+- **AUD-035** — Two entities that share a description and a name but differ only in an attribute still dedupe. Attribute-level distinction is not part of identity by design; it is recorded as a limitation rather than claimed as coverage.

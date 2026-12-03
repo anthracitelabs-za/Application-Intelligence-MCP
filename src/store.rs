@@ -219,6 +219,33 @@ const MIGRATIONS: &[(&str, &str)] = &[
         CREATE INDEX upstream_runs_tool ON upstream_runs(project, tool);
         "#,
     ),
+    // P11-11: covering indexes for the relationship traversal.
+    //
+    // `relationships_of` is the query every graph walk uses — each record's edges in
+    // both directions — so its cost multiplies by the number of records visited. The
+    // table had a PRIMARY KEY on (project, source, type, target) and an index on
+    // (project, target). Neither is usable as a seek for the *incoming* direction
+    // under the real query, and SQLite chose to scan the covering primary-key index
+    // over the whole project instead: `EXPLAIN QUERY PLAN` reported
+    // "SEARCH r USING COVERING INDEX sqlite_autoindex_relationships_1 (project=?)".
+    //
+    // The benchmark measured the consequence: traversal went 416 ms -> 2577 ms for
+    // 2.5x the records, and export 2172 ms -> 12389 ms. Including the columns the
+    // query reads (type, source/target) makes each index a covering seek, which is
+    // what lets the planner use it.
+    //
+    // This is a new migration rather than an edit to 0001: existing databases must
+    // acquire the indexes too, and a migration that has already run is never
+    // re-applied.
+    (
+        "0011_traversal_indexes",
+        r#"
+        CREATE INDEX relationships_by_source
+            ON relationships(project, source, type, target);
+        CREATE INDEX relationships_by_target
+            ON relationships(project, target, type, source);
+        "#,
+    ),
 ];
 
 /// Reads a `COUNT(*)` result as `usize`.

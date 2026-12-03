@@ -748,6 +748,29 @@
       "ci_evidence": "n/a",
       "remaining_limitations": "The consolidation is proposed as a pull request; merging it into main requires maintainer approval and has not been done.",
       "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-035",
+      "title": "Entity identity ignored the name when no description was supplied",
+      "spec_refs": [
+        "\u00a75",
+        "\u00a719"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Entity identity was derived from type, domain, scope and description only. The intent (AT-04: a rename must dedupe against its former self) is sound, but the name was not substituted when the description was absent, so every undescribed entity in a domain collapsed to one identity. Two capabilities such as 'Compress PDF' and 'Split PDF' became a single record.",
+      "remediation": "When the description is absent or blank, the trimmed name is used in its place. A rename still dedupes because the substance moves with the description, so AT-04 is unaffected.",
+      "implementation_refs": [
+        "src/store.rs::record_identity"
+      ],
+      "reproduction_test": [
+        "two_differently_named_capabilities_are_not_the_same_capability",
+        "the_payload_boundary_is_exact"
+      ],
+      "revert_check": "Removing the fallback makes both tests fail: the second ingest reports created=false and shares the first record's identifier.",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "Two entities that share a description and a name but differ only in an attribute still dedupe. Attribute-level distinction is not part of identity by design; it is recorded as a limitation rather than claimed as coverage.",
+      "independent_acceptance": "not_independently_accepted"
     }
   ]
 }
