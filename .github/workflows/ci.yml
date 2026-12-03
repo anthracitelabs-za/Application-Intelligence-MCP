@@ -142,8 +142,11 @@ jobs:
           if [ "$status" != 0 ]; then
             echo "--- cargo audit output ---"
             cat /tmp/audit.txt
-            if grep -qE "^(error|ERROR)" /tmp/audit.txt && ! grep -q "RUSTSEC-" /tmp/audit.txt; then
-              echo "::error::cargo audit failed without reporting an advisory: the tool failed, nothing was audited"
+            if ! grep -q "RUSTSEC-" /tmp/audit.txt; then
+              # Put the actual error on one annotation line: step logs are not
+              # retrievable in this environment, annotations are.
+              detail="$(grep -iE "error|warning|failed|denied|not found|unable" /tmp/audit.txt | head -3 | tr '\n' ' ' | cut -c1-400)"
+              echo "::error::cargo audit failed without reporting an advisory: the tool failed, nothing was audited. ${detail}"
             else
               echo "::error::cargo audit reported an advisory or a yanked crate"
             fi
