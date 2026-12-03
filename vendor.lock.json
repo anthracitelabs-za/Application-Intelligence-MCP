@@ -241,9 +241,9 @@
       "archive": "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220",
       "content": "546dfbd35252e3b9d6cf15da85b6a29ac870dc6526e9dd0359e30d58027edecb"
     },
-    "pin-project-lite 0.2.18": {
-      "archive": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752",
-      "content": "ef8db0219d2e044555d5fc069fc9a1ddbdef086ca0aac0b5f6187460655d78d3"
+    "pin-project-lite 0.2.19": {
+      "archive": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+      "content": "ead6ef5e6fd90ea8c89c2f703f9de3159a0d1b26d5dbcd3f429406de4138ad1b"
     },
     "pkg-config 0.3.34": {
       "archive": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
