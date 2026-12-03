@@ -1,13 +1,5 @@
 {
-  "_comment": [
-    "Register of the crates vendored into vendor/ on the vendor-deps branch.",
-    "archive: SHA-256 of the published .crate tarball.",
-    "content: SHA-256 over the crate's verified file set, which is what the build",
-    "actually compiles. scripts/ci/verify-vendor.py enforces both on every build.",
-    "Crates patched onto local paths in Cargo.toml are not listed: they are not",
-    "registry archives."
-  ],
-  "format": 2,
+  "_comment": "Reviewed dependency register. One entry per vendored crate, keyed by name and version. `archive` is the SHA-256 of the published .crate tarball as recorded by the registry index; `content` is the SHA-256 of the sorted (path, digest) pairs of the crate as vendored.",
   "crates": {
     "aho-corasick 1.1.5": {
       "archive": "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
@@ -113,6 +105,10 @@
       "archive": "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8",
       "content": "91a2b9a7d9605751bbab55d211d3f3976e015c67edca3480e9820d93c1dc711a"
     },
+    "foldhash 0.2.0": {
+      "archive": "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb",
+      "content": "8929b3147a6f07e891ed2648aff246cd3baea02e23f3a10b129dbdf009fbdcbb"
+    },
     "futures 0.3.34": {
       "archive": "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3",
       "content": "cde84ad309e0d342ca17106ae12654c111f124a912280bfc83d2b56cdc51e69c"
@@ -161,6 +157,10 @@
       "archive": "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc",
       "content": "1ad7e12abc31b6a8136846a4ce1df990f77cf0d29d688d0e8b25189453cb1ca7"
     },
+    "hashlink 0.12.2": {
+      "archive": "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb",
+      "content": "5d6b7a4d45274364a43c50f78a41693b855d5ec96b463a6d3c128a64db00bdf4"
+    },
     "hybrid-array 0.4.15": {
       "archive": "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
       "content": "4edbc5717bbc2eddb679b5c7ad0dcdb60a2f40d4e3a4ce4dabfc8bc42cda93bf"
@@ -200,6 +200,10 @@
     "libc 0.2.191": {
       "archive": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
       "content": "bf36ee4391569bf4afe7d0e4b46e1223832d57c1ae6defa5aa8d98ca0dff48c6"
+    },
+    "libsqlite3-sys 0.39.0": {
+      "archive": "b0e7f1cd558a82cc3af091ed13f0f03846f89851c60a10713ce5cfd484195494",
+      "content": "111f68fb65a8581517fdde8886a883518b72bda772b241d084c0bd92a17db10d"
     },
     "linux-raw-sys 0.12.1": {
       "archive": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
@@ -289,6 +293,14 @@
       "archive": "43c1bf063ba32333267a8bc282ec33ae0edf56bf74890118cb0c7bf910a7a1c0",
       "content": "06ad276172bfd0346cda583e7947f9262d4da8c150e5b5ba9af64b718f48aaf5"
     },
+    "rsqlite-vfs 0.2.0": {
+      "archive": "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7",
+      "content": "b281a50fac9130dd1a226c25ea2a1d5054287bde91d8074fe6c39c5569a40097"
+    },
+    "rusqlite 0.41.1": {
+      "archive": "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594",
+      "content": "9b6cf7b739899ee9e69ac57ca1f7f8c5f94f92fd2560bba74fd8b9471765a928"
+    },
     "rustix 1.1.6": {
       "archive": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
       "content": "7a3434ef94af904ead37438ef509665b4c952a2ea2ba7bfaa47f118706b45255"
@@ -356,6 +368,10 @@
     "socket2 0.6.5": {
       "archive": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
       "content": "081357a02c4bf1b647bac824fb8212df0358ac0863068e3187a1ddf7fb5e192d"
+    },
+    "sqlite-wasm-rs 0.6.3": {
+      "archive": "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867",
+      "content": "784b8102b822666f685c37a25fc24f128ee10d9348efeea5c7950f00f7fe2a55"
     },
     "strsim 0.11.1": {
       "archive": "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f",
@@ -485,5 +501,6 @@
       "archive": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b",
       "content": "3cd09a1c48c36d3b7795225a9a1e6a7e8028965aa414565ce23f311f84e5cecf"
     }
-  }
+  },
+  "format": 2
 }

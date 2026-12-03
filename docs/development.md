@@ -52,7 +52,14 @@ Normal installations resolve dependencies from crates.io and need nothing from t
 
 This repository is also developed in a sandbox that can reach GitHub but not crates.io. To
 keep that environment building, the CI `vendor` job publishes an exact dependency archive to
-the `vendor-deps` branch, and local builds consume it:
+the `vendor-deps` branch, and local builds consume it. The archive is bound to the
+`Cargo.lock` it was produced from (the publisher writes `cargo-lock.digest`), so a stale
+archive is rejected rather than silently used.
+
+Every crate in `vendor/` is a real registry crate: `Cargo.lock` records the registry
+checksum for all 125 of them, and `vendor.lock.json` records the archive and content
+digest of each. No crate is patched onto a local path, so no dependency is exempt from
+verification.
 
 ```
 git fetch origin vendor-deps
