@@ -77,12 +77,22 @@ metadata on `action=update`, never on `create`, so nothing was ever stamped.
 Creation now records it. `a_reference_change_marks_records_for_revalidation` fails
 if the invalidation or the G07 block is removed.
 
-### AUD-016 — vendor reproducibility
+### AUD-016 — vendor reproducibility — substantially closed
 
-`vendor.lock.json` binds each archive and its content digests, `verify-vendor.py`
-fails on mismatch, and the CI fetches then verifies. What is **not** done: the
-archive is still published to a mutable `vendor-deps` branch rather than an
-immutable revision per lockfile digest, which is the audit's actual requirement.
+`vendor.lock.json` binds every crate's archive and content digests and
+`verify-vendor.py --strict` fails the job on any mismatch. The remaining gap was the
+audit's main point: the archive came from the tip of a mutable `vendor-deps` branch,
+so a rebuild could silently consume a different dependency set.
+
+`publish-vendor.py` now publishes `cargo-lock.digest` (SHA-256 of the `Cargo.lock`
+the archive was produced from) alongside the archive, and `checkout-vendor` refuses
+to extract unless that digest matches the lockfile of the commit being built. A
+stale or substituted archive now fails loudly instead of building.
+
+Still not fully closed: the archive is addressed by branch rather than by an
+immutable tag or digest in the ref itself, so the guarantee depends on the digest
+check rather than on content addressing. A published tag per digest would remove
+that dependence.
 
 ## Open
 

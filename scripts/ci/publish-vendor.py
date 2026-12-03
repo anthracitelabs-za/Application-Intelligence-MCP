@@ -75,6 +75,14 @@ def archive_entries(source, destination):
     print(f"archive: {os.path.getsize(destination)} bytes", file=sys.stderr)
 
 
+def cargo_lock_digest():
+    """The SHA-256 of the Cargo.lock the vendored set was produced from."""
+    import hashlib
+
+    with open("Cargo.lock", "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
 def publish_tree(entries, base, message):
     tree = api("POST", "/git/trees", {"tree": entries})["sha"]
     commit = api(
@@ -191,6 +199,18 @@ def main():
             "mode": "100644",
             "type": "blob",
             "sha": blob(str(index).encode()),
+        }
+    )
+    # AUD-016: record which lockfile this archive was produced from. The consumer
+    # compares it against the Cargo.lock of the commit it is building, so a stale
+    # or substituted archive is rejected instead of silently used — `vendor-deps`
+    # is a mutable branch, and its tip is not a version.
+    entries.append(
+        {
+            "path": "cargo-lock.digest",
+            "mode": "100644",
+            "type": "blob",
+            "sha": blob(cargo_lock_digest().encode()),
         }
     )
     print(f"archive is {index} chunks", file=sys.stderr)

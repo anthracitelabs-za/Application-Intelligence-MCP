@@ -11,6 +11,17 @@ runs:
         set -euo pipefail
         git fetch -q origin vendor-deps
         tmp="$(mktemp -d)"
+        # AUD-016: bind the archive to this commit's lockfile. `vendor-deps` is a
+        # mutable branch, so fetching its tip makes the build depend on whatever
+        # was published last — a different archive would be used without any
+        # signal. The published manifest records the Cargo.lock digest the archive
+        # was produced from; if it does not match this checkout, stop.
+        published="$(git show FETCH_HEAD:cargo-lock.digest 2>/dev/null || true)"
+        expected="$(sha256sum Cargo.lock | cut -d' ' -f1)"
+        if [ "$published" != "$expected" ]; then
+          echo "::error::vendor-deps archive was built from Cargo.lock $published, but this commit locks $expected. Republish the dependency set for this lockfile."
+          exit 1
+        fi
         parts="$(git show FETCH_HEAD:vendor-deps.zip.parts)"
         for index in $(seq 0 $((parts - 1))); do
           git show "FETCH_HEAD:vendor-deps.zip.part$(printf '%03d' "$index")" >> "$tmp/vendor-deps.zip"
