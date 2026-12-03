@@ -90,6 +90,10 @@ jobs:
       # that fails (AUD-028).
       - name: Release workflow tests
         run: python3 scripts/ci/test_release_workflow.py
+      # AUD-025: a live upstream check that silently degrades to a fixture test is
+      # the defect these tests exist to prevent recurring.
+      - name: Upstream verification script tests
+        run: python3 scripts/ci/test_upstream_scripts.py
       # A zero checksum in Cargo.lock is a false statement about a crate's
       # content. It must have been filled in by the vendoring job.
       - name: Cargo.lock checksums are not placeholders
@@ -203,6 +207,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.4"
+      # AUD-025: pnpm was never installed here, so verify-unwind.sh took its
+      # "pnpm unavailable" branch on every run and still reported success. Pinned to
+      # the major the pinned Unwind revision is built with.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
       - uses: Swatinem/rust-cache@v2
       - name: Clone pinned upstream revisions
         run: ./scripts/upstream/fetch.sh
