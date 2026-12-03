@@ -1,0 +1,753 @@
+{
+  "schema": "application-intelligence/audit-register@1",
+  "note": "Authoritative. Prose in docs/AUDIT-REPORT.md is historical narrative; this file is the machine-readable status. Generated summary lives in docs/audit-summary.md. Do not hand-maintain duplicate counts.",
+  "severity_scale": [
+    "critical",
+    "high",
+    "medium",
+    "low"
+  ],
+  "status_scale": [
+    "fixed",
+    "partially_fixed",
+    "open",
+    "blocked",
+    "not_a_defect"
+  ],
+  "acceptance_scale": [
+    "not_independently_accepted",
+    "accepted",
+    "rejected"
+  ],
+  "findings": [
+    {
+      "id": "AUD-001",
+      "title": "Security steps fail open",
+      "spec_refs": [
+        "\u00a711",
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "The security job tolerated failures: steps ended with `|| true`, so a failing audit or a missing tool produced a green security job.",
+      "remediation": "Removed every `|| true`; `cargo audit --deny warnings`; the SBOM is asserted non-empty and the upload is required to find it.",
+      "implementation_refs": [
+        "scripts/ci/install-security-tools.py",
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_install_security_tools.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "security job (all runs since 47027873899)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-002",
+      "title": "An unexecuted test can be marked passed",
+      "spec_refs": [
+        "\u00a712.3",
+        "\u00a719"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "`set_status` accepted any test status change, so an investigator could assert a pass without a result.",
+      "remediation": "`set_status` rejects status changes for tests; a pass exists only as a verdicts row derived from a validated result record. G08 reads verdicts, not records.status.",
+      "implementation_refs": [
+        "src/ingest.rs",
+        "src/validate.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "at_16_an_unexecuted_test_cannot_be_marked_passed"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-003",
+      "title": "Export path traversal and unverified members",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "`verify_package` did not confine manifest paths, resolve symlinks, or require the mandatory member set.",
+      "remediation": "Every manifest path is confined after symlink resolution; the mandatory member set is required; unlisted files and empty manifests are rejected.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "at_13_modifying_exported_evidence_fails_integrity_validation"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-004",
+      "title": "Readiness gate corrections",
+      "spec_refs": [
+        "\u00a712.3"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "A three-capability floor substituted for real gate logic; gates reported booleans without measured values; AT labels did not match \u00a719. Residual: G01 accepted one inventory source, G02 accepted agent-assigned sufficiency.",
+      "remediation": "Floor removed; empty project fails; gates report measured values; AT labels renamed to \u00a719. G01 now requires all applicable discovery methods (AUD-004/022) and G02 rejects a status without substance (AUD-004/030).",
+      "implementation_refs": [
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "an_empty_project_is_never_ready",
+        "accounted_inventory_without_evidence_blocks_readiness"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "The per-gate measured values are structural, not a substitute for reading each gate's logic.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-005",
+      "title": "Unexplained exclusions pass as disclosure decisions",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "`excluded` and `inaccessible` artifacts needed no recorded approval, so omitting evidence looked like a decision.",
+      "remediation": "Both require a recorded approval; `unapproved_exclusions` is measured in G08.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "an_artifact_is_not_exported_without_a_disclosure_decision"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-006",
+      "title": "Quality job did not run all targets",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "The job ran only default targets; integration tests could not fail the build.",
+      "remediation": "Runs `cargo test --all-targets` and retains a report artifact.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "CI quality job"
+      ],
+      "revert_check": "n/a (job definition)",
+      "ci_evidence": "verified",
+      "remaining_limitations": "quality job",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-007",
+      "title": "REA evidence identity not recomputed",
+      "spec_refs": [
+        "\u00a76",
+        "\u00a719"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Evidence bundles were trusted at face value; identifiers were not recomputed.",
+      "remediation": "Identity recomputed with RFC 8785 canonical JSON and REA's semantic projection; a mismatch rejects the import.",
+      "implementation_refs": [
+        "src/integrations/rea.rs"
+      ],
+      "reproduction_test": [
+        "src/integrations/rea.rs unit tests"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-008",
+      "title": "Reference change invalidated nothing",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Only verdicts were invalidated on a reference-version change, so evidence, requirements, contracts and inventory survived looking current.",
+      "remediation": "Migration 0008 adds observed_build and revalidate; a reference change flags every record built against a different build.",
+      "implementation_refs": [
+        "src/store.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "a_result_declared_against_an_old_build_is_marked_stale"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-009",
+      "title": "Interrupted ingestion left partial records",
+      "spec_refs": [
+        "\u00a75"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "The record and its relationships were written in separate transactions.",
+      "remediation": "`ingest_with` writes the record and its relationships in one transaction.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "at_07_interrupted_ingestion_leaves_no_partial_record"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-010",
+      "title": "Identity derived from display name",
+      "spec_refs": [
+        "\u00a75"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Identity was the name, so a rename forked the record and a name collision merged two.",
+      "remediation": "Identity is derived from body content; `rename` preserves the identifier.",
+      "implementation_refs": [
+        "src/model.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "at_04_rename_an_entity_keeps_its_permanent_identifier"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-011",
+      "title": "Export omitted incoming relationships",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "`knowledge.jsonl` carried only outgoing edges, so a consumer saw a one-sided graph.",
+      "remediation": "Both outgoing and incoming relationships are emitted.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "at_18_exporting_an_unchanged_revision_is_deterministic"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-012",
+      "title": "Withheld artifacts lacked disclosure records",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "A withheld artifact could vanish from the package with no record that a decision was made.",
+      "remediation": "A per-artifact disclosure decision is required; withheld hashes are recorded.",
+      "implementation_refs": [
+        "src/export.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "an_explicitly_withheld_artifact_stays_out_of_the_package"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-013",
+      "title": "Build Package readiness conflated with successor verification",
+      "spec_refs": [
+        "\u00a711",
+        "\u00a712.3"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "G08 required mandatory acceptance tests to have passed, which made a package impossible to export before the successor existed.",
+      "remediation": "`ValidationReport` carries an explicit lifecycle (investigating / package_ready / successor_verified) and a separate successor block. G08 requires an executable procedure; whether it passed moved to successor verification.",
+      "implementation_refs": [
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "a_package_is_ready_before_any_successor_test_can_pass"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-014",
+      "title": "Coverage metrics measured nothing",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "`capabilities_investigated` and `capabilities_specified` queried `$.entity_type` where EntityBody serialises `$.type`, so both always reported applicable: 0. No gate consumed the metrics.",
+      "remediation": "Both queries fixed; G04 enforces `capabilities_specified` so an unspecified capability fails a gate.",
+      "implementation_refs": [
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "capability_coverage_counts_real_capabilities",
+        "a_capability_with_an_unspecified_requirement_fails_g04"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "The per-domain breakdown does not enforce applicability; cross-source duplicates are carried by duplicate_identities in the integrity block, not by a coverage metric.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-015",
+      "title": "Task ordering tolerated cycles",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "`topological_tasks` did not order by dependency or reject a cycle.",
+      "remediation": "Orders by dependency and rejects cycles.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "src/export.rs unit tests"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-016",
+      "title": "Vendor archive reproducibility",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "The archive came from the tip of a mutable `vendor-deps` branch, and the verifier read Cargo.lock for names and versions while discarding the `checksum` field \u2014 so the register, the vendor tree and each crate's own checksum manifest could all agree with each other while disagreeing with what crates.io published.",
+      "remediation": "Archive addressed by content: `refs/tags/vendor-deps-<lockfile digest>`, fetched by checkout-vendor, with the digest comparison retained as an independent second check. The verifier now compares the lockfile checksum to the registered archive digest and refuses a registry entry with no checksum.",
+      "implementation_refs": [
+        "scripts/ci/verify-vendor.py",
+        "scripts/ci/publish-vendor.py",
+        ".github/actions/checkout-vendor/action.yml"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_verify_vendor.py::test_lock_checksum_must_match_the_registered_archive",
+        "scripts/ci/test_verify_vendor.py::test_a_lockfile_without_checksums_is_refused"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "vendor job; run 47045550095 and later",
+      "remaining_limitations": "Signing a tag is only as trustworthy as the account that can push it; the tag is immutable, the credential that created it is not audited here.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-017",
+      "title": "Readiness answered by history, not by the current verdict",
+      "spec_refs": [
+        "\u00a712.3"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Gates asked `EXISTS (... outcome = 'passed')` \u2014 'was this ever passed'. A test that passed at 10:00 and failed at 12:00 still yielded successor_verified. A correct query, `governing_verdict`, existed and was read by nothing but the ingest response.",
+      "remediation": "`mandatory_test_verdicts` is the single source for every 'is this test passing' question. G08, the successor block and the failure text all read it; verification requires one build and cross-build evidence is rejected.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "a_result_declared_against_an_old_build_is_marked_stale",
+        "coverage_and_gates_agree_on_which_tests_pass"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-018",
+      "title": "Passes without execution provenance",
+      "spec_refs": [
+        "\u00a712.3"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "A result could be recorded without stating which build, runner or command produced it, so a pass could not be attributed.",
+      "remediation": "A pass requires execution provenance; a result without it is refused.",
+      "implementation_refs": [
+        "src/ingest.rs",
+        "src/model.rs"
+      ],
+      "reproduction_test": [
+        "a_result_declared_against_an_old_build_is_marked_stale"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-019",
+      "title": "Export destroyed the previous package",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Export deleted the destination before verifying the replacement, so a failed export destroyed the last good package.",
+      "remediation": "The replacement is staged and verified before the previous package is replaced.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-020",
+      "title": "Staleness measured against the wrong thing",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Staleness compared against wall-clock or arbitrary values rather than project metadata, so a stale investigation could read as current.",
+      "remediation": "Staleness is measured against project metadata (the reference build).",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "a_result_declared_against_an_old_build_is_marked_stale"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-021",
+      "title": "Approvals obtainable by the investigator",
+      "spec_refs": [
+        "\u00a712"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "The investigator could mint the token that approved its own work.",
+      "remediation": "An approval requires a token the investigator cannot obtain.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "tests/readiness_gates.rs approval tests"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "The token's distribution is an operational control; this repository enforces that the investigator cannot mint one, not how a maintainer stores it.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-022",
+      "title": "Discovery collapsed to one method",
+      "spec_refs": [
+        "\u00a78"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "G01 accepted any one technical inventory source rather than requiring every applicable discovery method.",
+      "remediation": "Nine discovery methods, each carrying one obligation.",
+      "implementation_refs": [
+        "src/model.rs",
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "discovery_needs_both_legs_or_a_recorded_blocker"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-023",
+      "title": "G03 numerator counted optional evidence",
+      "spec_refs": [
+        "\u00a712.3"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "G03's numerator counted requirements with evidence without filtering for mandatory ones, while the denominator counted only mandatory. Two evidenced optional requirements could satisfy a mandatory one with none.",
+      "remediation": "The numerator counts only mandatory evidence.",
+      "implementation_refs": [
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "an_optional_requirement_cannot_mask_an_unsupported_mandatory_one"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-024",
+      "title": "G05 discarded its own failures",
+      "spec_refs": [
+        "\u00a712.3",
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "G05 collected per-category failures and then constructed its GateResult from a different variable, so the failures were computed and thrown away.",
+      "remediation": "GateResult uses the collected failures. Requirements declare contract_categories and G05 requires an approved contract of each; failures name the missing categories.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/model.rs"
+      ],
+      "reproduction_test": [
+        "tests/readiness_gates.rs G05 tests"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-025",
+      "title": "Upstream evidence did not record how it was produced",
+      "spec_refs": [
+        "\u00a78",
+        "\u00a710"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "A discovery method counted as complete if a tool was named anywhere; there was no record of whether the tool observed the reference application or a fixture, and verify-unwind.sh printed a skip notice and then exited 0 with the word 'passed'. The fixture it deferred to had never been produced by Unwind.",
+      "remediation": "Runs record kind (live/recorded/contract_test/fixture/differential/e2e), version, runner and outcome; only live and e2e count as observing the reference. verify-unwind.sh separates fixture regression from live integration and fails closed. The committed manifest is now genuine Unwind 0.6.2 output at pinned revision 32f1c80, and pnpm 9.15.9 is installed in CI.",
+      "implementation_refs": [
+        "src/model.rs",
+        "src/store.rs",
+        "src/validate.rs",
+        "scripts/upstream/verify-unwind.sh",
+        ".github/workflows/ci.yml",
+        "fixtures/unwind/scan-manifest.json"
+      ],
+      "reproduction_test": [
+        "an_imported_bundle_without_a_recorded_run_is_not_evidence_the_tool_ran",
+        "scripts/ci/test_upstream_scripts.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality and upstream jobs",
+      "remaining_limitations": "Live Unwind integration is demonstrated. REA and Companion live execution remain fixture-based; see the traceability document's open items.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-026",
+      "title": "Revalidation could not complete",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "Records could be flagged stale but never brought current; there was no explicit way to revalidate.",
+      "remediation": "Two-way lifecycle: an explicit `revalidate` ingest action with record-level provenance.",
+      "implementation_refs": [
+        "src/ingest.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/readiness_gates.rs RT-15"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-027",
+      "title": "Evidence existence conflated with validity",
+      "spec_refs": [
+        "\u00a79"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "A record naming a source counted as evidence regardless of whether the source existed or the claim was supportable; digest was treated as authenticity.",
+      "remediation": "Evidence existence is separate from validity; locators must suit the source; an inference must state a limitation; a digest is not treated as proof of authenticity.",
+      "implementation_refs": [
+        "src/model.rs"
+      ],
+      "reproduction_test": [
+        "tests/readiness_gates.rs RT-12",
+        "evidence_must_name_something_that_exists"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-028",
+      "title": "Release produced nothing it claimed",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "The release job pinned `runs-on: ubuntu-latest` while declaring per-target `os:` values, so macOS and Windows were built on Linux; 'Sign' was an echo that exited 0; the Windows .zip was dropped by a `*.tar.gz` upload glob; there was no SBOM, no attestation and the build was unlocked.",
+      "remediation": "Per-target runners; `--release --locked --offline` from the verified vendor tree; CycloneDX SBOM from Cargo.lock; build provenance attestation; signing fails closed when no key is configured; every archive type is uploaded.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml",
+        "scripts/ci/sbom.py"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_release_workflow.py"
+      ],
+      "revert_check": "not run",
+      "ci_evidence": "release job skipped on non-tag refs (expected)",
+      "remaining_limitations": "An actual tagged release has not been executed: it requires a tag and a configured COSIGN_PRIVATE_KEY. The workflow structure is tested; the execution is not.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-029",
+      "title": "Dependency pinning not anchored to the registry",
+      "spec_refs": [
+        "\u00a713"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Same finding as AUD-016, recorded as a pair: the Cargo.lock checksum is the registry's attestation of the published tarball, and it was not compared to the reviewed register.",
+      "remediation": "Closed together with AUD-016.",
+      "implementation_refs": [
+        "scripts/ci/verify-vendor.py"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_verify_vendor.py::test_lock_checksum_must_match_the_registered_archive"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "vendor job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-030",
+      "title": "Blocked test counts as insufficient, not as absent",
+      "spec_refs": [
+        "\u00a712.3"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "A blocked test was reported as insufficient in some answers and as absent in others; decomposition accepted a requirement with no substance.",
+      "remediation": "Every 'is this test passing' answer uses `mandatory_test_verdicts`; blocked counts as insufficient uniformly; decomposition requires substance.",
+      "implementation_refs": [
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "coverage_and_gates_agree_on_which_tests_pass"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-031",
+      "title": "Duplicate ingestion discarded its relationships",
+      "spec_refs": [
+        "\u00a75"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Ingestion wrote relationships only when the record was newly created, so a duplicate that added edges silently dropped them.",
+      "remediation": "Relationship writes happen regardless of whether the record was created; the duplicate enriches the graph.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/readiness_gates.rs RT-13b",
+        "RT-13c"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-032",
+      "title": "Traceability matrix cited tests that do not exist",
+      "spec_refs": [
+        "\u00a719"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "The gate table cited '`tests/readiness_gates.rs` evidence tests' and 'specification tests' \u2014 prose naming no function. Twelve `at_\u2026` citations were checked by a test; the gate rows were checked by nothing.",
+      "remediation": "Every gate row names real functions; a test enforces that each row cites at least one existing test function.",
+      "implementation_refs": [
+        "docs/acceptance-traceability.md"
+      ],
+      "reproduction_test": [
+        "the_traceability_document_names_real_tests_for_every_gate"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "quality job",
+      "remaining_limitations": "The check proves a link exists, not that the cited test covers the gate. Relevance remains a reading judgement.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-034",
+      "title": "Branch consolidation premise was false",
+      "spec_refs": [
+        "\u00a73"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "I claimed main and the implementation branch had no common ancestor. That was a shallow-clone artifact: .git/shallow named 4cebd855 and b6d1aa1 as grafts, so neither ref could reach the other. Both claims were wrong.",
+      "remediation": "Fetched full history; merge base is 4cebd855. Merged main into an integration branch normally, removed the duplicate root specification, kept docs/spec/ as canonical with the original blob 13be9210 preserved.",
+      "implementation_refs": [
+        ".github",
+        "docs/AUDIT-REPORT.md"
+      ],
+      "reproduction_test": [
+        "the_audit_register_does_not_contradict_itself"
+      ],
+      "revert_check": "n/a (repository operation)",
+      "ci_evidence": "n/a",
+      "remaining_limitations": "The consolidation is proposed as a pull request; merging it into main requires maintainer approval and has not been done.",
+      "independent_acceptance": "not_independently_accepted"
+    }
+  ]
+}

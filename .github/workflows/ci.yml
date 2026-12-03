@@ -94,6 +94,10 @@ jobs:
       # the defect these tests exist to prevent recurring.
       - name: Upstream verification script tests
         run: python3 scripts/ci/test_upstream_scripts.py
+      # The audit summary is generated from the register; a stale summary is how
+      # counts drifted twice already.
+      - name: Audit summary is generated and current
+        run: python3 scripts/ci/audit-summary.py --check
       # A zero checksum in Cargo.lock is a false statement about a crate's
       # content. It must have been filled in by the vendoring job.
       - name: Cargo.lock checksums are not placeholders

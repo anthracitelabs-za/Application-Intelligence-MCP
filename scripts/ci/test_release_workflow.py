@@ -218,3 +218,62 @@ class VendorPublisherTagging(unittest.TestCase):
             action = handle.read()
         self.assertIn("no vendor archive is published for Cargo.lock", action)
         self.assertNotIn("git fetch -q origin vendor-deps\n", action)
+
+
+class AuditRegister(unittest.TestCase):
+    """AUD-034/§3: the register is generated, not hand-maintained.
+
+    Two rounds of this audit had a summary that contradicted its own detail sections:
+    a count of 30 over 31 findings, an "AUD-033" that was never allocated, and one
+    identifier naming both a fix and a blocked benchmark. Counts are now computed from
+    docs/audit-register.json and the summary is regenerated, so drift fails a check.
+    """
+
+    def setUp(self) -> None:
+        self.root = ROOT
+        self.register_path = os.path.join(ROOT, "docs", "audit-register.json")
+
+    def test_the_register_is_valid(self) -> None:
+        import json
+        with open(self.register_path, encoding="utf-8") as handle:
+            register = json.load(handle)
+        self.assertIn("findings", register)
+        ids = [finding["id"] for finding in register["findings"]]
+        self.assertEqual(len(ids), len(set(ids)), "an identifier appears twice")
+        for identifier in ids:
+            self.assertRegex(identifier, r"^AUD-\d{3}$")
+
+    def test_every_finding_states_its_evidence(self) -> None:
+        """A finding without a reproduction test is a claim, not a finding."""
+        import json
+        with open(self.register_path, encoding="utf-8") as handle:
+            register = json.load(handle)
+        for finding in register["findings"]:
+            self.assertTrue(finding["reproduction_test"], finding["id"])
+            self.assertTrue(finding["root_cause"], finding["id"])
+            self.assertTrue(finding["ci_evidence"], finding["id"])
+
+    def test_the_summary_matches_the_register(self) -> None:
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "scripts", "ci", "audit-summary.py"), "--check"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_finding_claims_independent_acceptance(self) -> None:
+        """The agent that did the work cannot accept it."""
+        import json
+        with open(self.register_path, encoding="utf-8") as handle:
+            register = json.load(handle)
+        accepted = [
+            finding["id"]
+            for finding in register["findings"]
+            if finding["independent_acceptance"] == "accepted"
+        ]
+        self.assertEqual(
+            accepted, [],
+            "these findings claim independent acceptance without a reviewer: "
+            f"{accepted}. Remove the claim or record who accepted them.",
+        )
