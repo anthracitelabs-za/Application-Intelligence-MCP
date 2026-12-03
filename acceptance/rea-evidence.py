@@ -53,6 +53,13 @@ def main() -> int:
     listing = call("tools/list")
     tools = sorted(tool["name"] for tool in listing["result"]["tools"])
     print(f"REA advertises {len(tools)} tools")
+    # Print the tools that generate observations for an open binary, so the next run
+    # names them instead of requiring a guess. Filtering beats dumping 274 names.
+    interesting = [n for n in tools
+                   if any(word in n for word in
+                          ("inspect", "analyze", "decompile", "symbol", "string",
+                           "xref", "function", "import_", "list_", "evidence"))]
+    print("observation tools:", ", ".join(interesting[:40]))
     required = ["open_binary", "inspect_analysis_view"]
     missing = [name for name in required if name not in tools]
     if missing:
