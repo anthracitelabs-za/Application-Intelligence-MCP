@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "097cae974093c8b1dfd5407d892ba3bb9f61762e",
+    "commit": "1c8a0f84c5162ccd8d2f9db7f52fa599c00c3c66",
     "branch": "integration/main-consolidation",
-    "tree": "6fe3176a7cd1a8a267748d19fdf93e035e9b21db",
+    "tree": "1530320ab9a08783d1d767993999ecd776c28ebb",
     "dirty": false,
-    "source_tree_sha256": "250965876a4e517749290c6a301bd42d1edbfd1a4fbab20217eab8b63f5596f7",
+    "source_tree_sha256": "d0ea9a002c189bc6a629eef5a0bde15b172a3708e2eed75b15526274896a73bd",
     "tracked_files": 156
   },
   "artifacts": {
@@ -121,8 +121,8 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "07b1260085c9c4cfeff1bb1ad5d9cea6a401ad4463b025e302b8ddd312502101",
-      "bytes": 34846
+      "sha256": "45074a6f9c33f32e258ef99f138310e4b84c9994a395ab4350dddaafc063878e",
+      "bytes": 36211
     },
     "execution_guide": {
       "path": "docs/independent-execution-guide.md",
@@ -184,11 +184,6 @@
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
     },
-    "reference_1_1_0": {
-      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
-      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
-      "bytes": 496536
-    },
     "reference_1_0_0": {
       "path": "benchmark/level1/reference/target/release/ledgerctl",
       "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
@@ -198,6 +193,11 @@
       "path": "target/release/application-intelligence-mcp",
       "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
       "bytes": 6754032
+    },
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496536
     }
   },
   "toolchain": {
@@ -244,7 +244,7 @@
   },
   "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "8862ea5917254cc333091776134061a7f817681afb957f77a7195897d9f47b8f",
+  "digest": "3892b8b5fbf31f01909eaaa70d4513edb6a3d84a91a4876b47c3a4e15542c51c",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
