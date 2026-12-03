@@ -152,7 +152,9 @@ jobs:
           # Pinned toolchain: the artifact identity is recorded, so the build must
           # be reproducible rather than merely successful.
           rustc --version
-          ./build-reference.sh
+          # --build-only: the recorded hashes belong to the frozen candidate and
+          # must not be rewritten by a runner on another toolchain host.
+          ./build-reference.sh --build-only
           # Fail here, loudly, if the build produced nothing. The suite would also
           # fail, but a build failure and a verification failure are different
           # diagnoses and the job log should say which happened.

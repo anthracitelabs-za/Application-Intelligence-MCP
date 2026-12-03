@@ -227,7 +227,12 @@ def verify(path: str, source_only: bool = False) -> int:
                         f"{recorded['missing']}")
 
     if current["candidate"]["dirty"]:
-        problems.append("the working tree is dirty; a frozen candidate must be clean")
+        # Name the files. "the tree is dirty" sends the reader looking for a cause;
+        # the cause is one git command away and belongs in the message.
+        dirt = [line for line in git("status", "--porcelain").splitlines() if line.strip()]
+        problems.append(
+            "the working tree is dirty; a frozen candidate must be clean: "
+            + "; ".join(dirt[:8]))
 
     for note in notes:
         print("  note: " + note)
