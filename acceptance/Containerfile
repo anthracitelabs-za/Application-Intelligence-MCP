@@ -107,11 +107,16 @@ RUN set -eux; \
     done; \
     rm "/tmp/${archive}" /tmp/SHASUMS256.txt
 
-# Corepack needs a writable COREPACK_HOME; under Docker it is root-owned but the
-# enable step still has to run with a HOME set or it fails in a bare layer.
-RUN corepack enable --install-directory /usr/local/bin \
-    && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare "pnpm@${PNPM_VERSION}" --activate \
-    && pnpm --version
+# Node 24 ships corepack but does not install its shims on PATH; `corepack` itself is
+# not a command until its shims are enabled, which is why the previous layer exited 127.
+# Invoking it through node with the full path works before any shim exists, and the
+# shims are written where PATH already looks.
+RUN set -eux; \
+    corepack_js="/usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/lib/node_modules/corepack/dist/corepack.js"; \
+    test -f "$corepack_js"; \
+    node "$corepack_js" enable --install-directory /usr/local/bin; \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 node "$corepack_js" prepare "pnpm@${PNPM_VERSION}" --activate; \
+    pnpm --version
 
 # --- Ghidra -------------------------------------------------------------------
 # The zip extracts to ghidra_<ver>_PUBLIC. REA needs the directory containing
