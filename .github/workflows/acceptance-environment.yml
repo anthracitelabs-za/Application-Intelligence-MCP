@@ -218,7 +218,14 @@ jobs:
           # Prove the artifacts are readable before the next step depends on them.
           sha256sum target/release/application-intelligence-mcp \
                     benchmark/level1/reference/target/release/ledgerctl \
-                    benchmark/level1/versions/1.1.0/target/release/ledgerctl
+                    benchmark/level1/versions/1.1.0/target/release/ledgerctl \
+            | tee /tmp/artifact-digests.txt
+          # Compare against the frozen candidate here, in one visible table. The bundle
+          # job refuses to ship binaries the manifest does not describe, and which of the
+          # two remedies applies depends on whether the build inside the pinned image
+          # reproduces them. Printing both digests makes that a fact in the log rather
+          # than a lookup somebody has to do by hand.
+          python3 scripts/ci/compare-artifacts.py | tee /tmp/artifact-compare.txt
 
       - name: Diagnose the reproducibility gap
         # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
@@ -317,6 +324,8 @@ jobs:
           path: |
             /tmp/distribute.log
             /tmp/toolchain.log
+            /tmp/artifact-compare.txt
+            /tmp/artifact-digests.txt
             /tmp/profile.log
             /tmp/verify-*.txt
             /tmp/evaluator-ground-truth.log
