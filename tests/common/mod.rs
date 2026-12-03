@@ -129,6 +129,15 @@ impl Drop for McpClient {
     }
 }
 
+/// A digest standing in for the reference artifact a fixture observed.
+///
+/// AUD-027 requires binary and package evidence to name the artifact behind it, so
+/// fixtures that mean "this was observed in the binary" carry this rather than
+/// nothing. It is a constant because the fixture has no real binary; a real
+/// investigation records the digest of the artifact it actually analysed.
+pub const FIXTURE_ARTIFACT_HASH: &str =
+    "7c0e2f5a9d1b3c4e8f6a2d0b9c7e5f3a1b8d6c4e2f0a9b7c5d3e1f8a6b4c2d0e";
+
 /// The provenance a `passed` result must carry (AUD-018).
 ///
 /// A verdict that does not say what ran it, where, or against which revision of

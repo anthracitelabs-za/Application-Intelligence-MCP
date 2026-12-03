@@ -745,6 +745,52 @@ impl EvidenceBody {
                 ));
             }
         }
+        // AUD-027: existence is not validity, and a digest is not authenticity.
+        //
+        // A hash proves the bytes were not altered after they were hashed. It says
+        // nothing about where they came from, so `artifact_hash` cannot stand in for
+        // "this observation is traceable to the reference application". Each source
+        // is asked for the locator that can actually be followed, and for binary and
+        // package evidence that means the artifact the project must hold.
+        match self.source {
+            EvidenceSource::Binary | EvidenceSource::Package => {
+                if self.artifact_hash.is_none() {
+                    return Err(Error::invalid(format!(
+                        "evidence from the {} must record artifact_hash: an observation at an \
+                         address is not checkable unless the artifact behind it is identified \
+                         (AUD-027)",
+                        self.source.as_str()
+                    )));
+                }
+            }
+            EvidenceSource::Documentation => {
+                // A documentation locator must be resolvable by shape: a URL or a
+                // named document. A bare phrase is a memory, not a citation.
+                let locator = self.source_locator.trim();
+                let looks_like_url =
+                    locator.starts_with("http://") || locator.starts_with("https://");
+                let looks_like_document =
+                    locator.contains('.') || locator.contains('/') || locator.contains(':');
+                if !looks_like_url && !looks_like_document {
+                    return Err(Error::invalid(
+                        "documentation evidence needs a locator that can be followed back — a URL, \
+                         file path or named section — not a description of where it might be \
+                         (AUD-027)",
+                    ));
+                }
+            }
+            _ => {}
+        }
+        // A claim that is only "inferred" or "assumed" must say what it is unsure
+        // of; uncertainty the record does not state is uncertainty the successor
+        // will inherit as fact (§7.4, AUD-027).
+        if matches!(self.confidence, Confidence::Inferred) && self.limitations.is_empty() {
+            return Err(Error::invalid(format!(
+                "{} evidence must record at least one limitation: the uncertainty is part of the \
+                 finding, and dropping it turns an inference into a fact (AUD-027)",
+                self.confidence.as_str()
+            )));
+        }
         Ok(())
     }
 }

@@ -11,7 +11,7 @@ mod common;
 
 use serde_json::{Value, json};
 
-use common::{McpClient, provenance, workspace};
+use common::{FIXTURE_ARTIFACT_HASH, McpClient, provenance, workspace};
 
 fn create(client: &mut McpClient, slug: &str) {
     let project = client.call(
@@ -543,6 +543,7 @@ fn complete_investigation(client: &mut McpClient) -> String {
             "source": "binary",
             "source_locator": "libdoc.so+0x4120",
             "collection_method": "static analysis",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
             "observation": "A menu item labelled Export as PDF invokes the PDF writer",
             "confidence": "observed"
         }),
@@ -1625,6 +1626,7 @@ fn a_blocked_mandatory_entity_fails_g02() {
             "source": "binary",
             "source_locator": "libdoc.so+0x9a20",
             "collection_method": "static analysis",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
             "observation": "Exported archives carry an AES-256 ZIP header",
             "confidence": "observed"
         }),
@@ -1683,6 +1685,7 @@ fn a_decomposition_element_without_substance_fails_g02() {
             "source": "binary",
             "source_locator": "libdoc.so+0x9a20",
             "collection_method": "static analysis",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
             "observation": "Exported archives carry an AES-256 ZIP header",
             "confidence": "observed"
         }),
@@ -1763,6 +1766,7 @@ fn re_ingesting_an_item_does_not_lose_its_relationships() {
             "source": "binary",
             "source_locator": "libdoc.so+0x4120",
             "collection_method": "static analysis",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
             "observation": "The symbol is present and referenced by the menu handler",
             "confidence": "observed"
         }),
@@ -1893,6 +1897,7 @@ fn a_duplicate_ingestion_still_enriches_its_relationships() {
             "source": "binary",
             "source_locator": "libdoc.so+0x4120",
             "collection_method": "static analysis",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
             "observation": "The symbol is present",
             "confidence": "observed"
         }),
@@ -1923,5 +1928,106 @@ fn a_duplicate_ingestion_still_enriches_its_relationships() {
     assert!(
         relationships.contains(&evidence),
         "the relationships supplied by the duplicate are recorded: {inspected}"
+    );
+}
+
+#[test]
+fn evidence_must_name_something_that_exists() {
+    // AUD-027 / RT-12: evidence validity is not the same as evidence existence. A
+    // record with a plausible-looking locator string and a SHA-256 of nothing
+    // satisfied validation, counted as support for a requirement, and could carry a
+    // claim through G03. The digest proves the bytes were not altered since they
+    // were hashed; it says nothing about whether they came from the reference
+    // application at all.
+    let dir = workspace("rt12");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    // A binary observation at a function offset in an artifact the project does not
+    // hold: nothing can be checked, and the hash is of an unrecorded file.
+    let error = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "evidence",
+            "params": {
+                "name": "ExportAsPdf implementation",
+                "source": "binary",
+                "source_locator": "libdoc.so+0x4120",
+                "collection_method": "static analysis",
+                "observation": "A function that writes PDF pages",
+                "confidence": "observed"
+            }
+        }),
+    );
+    assert_eq!(
+        error["data"]["code"],
+        json!("invalid_input"),
+        "binary evidence at an offset must name the artifact it came from: {error}"
+    );
+
+    // A digest satisfies the artifact requirement but does not make the observation
+    // authentic: it is accepted as evidence with the artifact named, and the record
+    // still says where the bytes came from. The digest is provenance, not proof.
+    let accepted = ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "ExportAsPdf implementation",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x4120",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
+            "collection_method": "static analysis",
+            "observation": "A function that writes PDF pages",
+            "confidence": "observed"
+        }),
+    );
+    assert_eq!(accepted["record"]["kind"], json!("evidence"));
+
+    // An inference that states no limitation is refused: the uncertainty is part of
+    // the finding, and dropping it turns an inference into a fact.
+    let inferred = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "evidence",
+            "params": {
+                "name": "Key derivation guess",
+                "source": "binary",
+                "source_locator": "libdoc.so+0x9a20",
+                "artifact_hash": FIXTURE_ARTIFACT_HASH,
+                "collection_method": "static analysis",
+                "observation": "The exporter probably uses PBKDF2",
+                "confidence": "inferred"
+            }
+        }),
+    );
+    assert_eq!(
+        inferred["data"]["code"],
+        json!("invalid_input"),
+        "an inference must state what it is unsure of: {inferred}"
+    );
+
+    // Documentation evidence needs a locator that can be followed back.
+    let vague = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "evidence",
+            "params": {
+                "name": "Export feature",
+                "source": "documentation",
+                "source_locator": "the user manual",
+                "collection_method": "manual review",
+                "observation": "The manual describes exporting",
+                "confidence": "observed"
+            }
+        }),
+    );
+    assert_eq!(
+        vague["data"]["code"],
+        json!("invalid_input"),
+        "a description of where documentation might be is not a citation: {vague}"
     );
 }
