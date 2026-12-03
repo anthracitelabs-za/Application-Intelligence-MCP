@@ -35,7 +35,9 @@ ARG JDK_SHA256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
 ARG PNPM_VERSION=9.15.9
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV PATH=/opt/ghidra:/usr/local/bin:${PATH}
+# support/ is where analyzeHeadless lives; /opt/ghidra on PATH alone does not
+# find it, which is why the first full verification reported "No such file".
+ENV PATH=/opt/ghidra/support:/opt/ghidra:/usr/local/bin:${PATH}
 
 # Bookworm ships JDK 17 only, and Ghidra 12.2 requires 25, so the JDK is installed
 # from the pinned Temurin release rather than apt.

@@ -94,10 +94,10 @@ if [ -x /opt/ghidra/support/analyzeHeadless ]; then
         # A real ELF binary from the image itself, so no fixture is required.
         target="$(command -v ls)"
         echo "== analysing $target with Ghidra headless"
-        if timeout 600 analyzeHeadless "$project" Verify -import "$target" \
-                -postScript GhidraVersion.java -scriptPath /opt/ghidra/Ghidra/Features/Base/ghidra_scripts/ \
-                > "$workspace/analysis.log" 2>&1 \
-           || timeout 600 analyzeHeadless "$project" Verify -import "$target" \
+        # Absolute path: PATH is not guaranteed in every invocation context, and a
+        # missing executable reported as "analysis failed" hides which it was.
+        headless=/opt/ghidra/support/analyzeHeadless
+        if timeout 900 "$headless" "$project" Verify -import "$target" \
                 > "$workspace/analysis.log" 2>&1; then
             # Success is the analysis completing, plus the project containing a
             # program database. A log line alone is not evidence of analysis.

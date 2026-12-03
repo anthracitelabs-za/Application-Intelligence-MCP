@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "0aa55838796a79b404bc0e3ba451c6ee2a31a7b8",
+    "commit": "9e979d923669204b8a11cbaa420c4a3527dc8af6",
     "branch": "integration/main-consolidation",
-    "tree": "897fb80eeb7cf96684e93aaf05840f4af0809644",
-    "dirty": false,
-    "source_tree_sha256": "0f033055ea34ef8519d10b1e426e89a1322525e2d450d8b210cc634028a350c1",
+    "tree": "247a51c39e2187dabfad2a4a9e9e40a012a6761f",
+    "dirty": true,
+    "source_tree_sha256": "abe80978e858f62a22ffb688b15e13b477face8124fe78c81541fa452b3addc9",
     "tracked_files": 133
   },
   "artifacts": {
@@ -106,8 +106,8 @@
     },
     "containerfile": {
       "path": "acceptance/Containerfile",
-      "sha256": "a08d205c3c281fa558f32073ee687c92bf66385fd6ea34152df109fe7886af0e",
-      "bytes": 8163
+      "sha256": "d4d33868fa87af72f1afa4e3d2ec83619d72855943c1c5eda10e0621ebc788e1",
+      "bytes": 8338
     },
     "provisioning": {
       "path": "acceptance/provision-role.sh",
@@ -116,8 +116,8 @@
     },
     "environment_verifier": {
       "path": "acceptance/verify-environment.sh",
-      "sha256": "6be6ddb0b76bd38ffa2013fd802dc49645da4713e8a1c7891fd920cf5b0ddea9",
-      "bytes": 5837
+      "sha256": "bfbad3ca97dec6d9898ed61827d969c731cb08b8e720312e3da4211907d115a4",
+      "bytes": 5807
     },
     "chain": {
       "path": "acceptance/run-chain.sh",
@@ -192,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "f8b042995009127af7109de7edee86f1429bd24ae68c3a11f70e45c21aad070d"
+  "digest": "86672676b89f5afb750dbc7a874f38cdcd70927b3a0247a72506a924e395f735"
 }
