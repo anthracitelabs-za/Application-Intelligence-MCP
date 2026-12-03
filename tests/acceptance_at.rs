@@ -884,3 +884,35 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
         "a withheld artifact is never copied"
     );
 }
+
+/// The traceability document is only useful if it names tests that exist. Every
+/// backticked `at_…` identifier in it must correspond to a real test function,
+/// so renaming a test cannot silently orphan a documented claim.
+#[test]
+fn the_traceability_document_only_cites_tests_that_exist() {
+    let document = std::fs::read_to_string("docs/acceptance-traceability.md")
+        .expect("docs/acceptance-traceability.md is authoritative and must exist");
+    let sources = [
+        include_str!("acceptance_at.rs"),
+        include_str!("readiness_gates.rs"),
+        include_str!("mcp_protocol.rs"),
+    ]
+    .join("\n");
+
+    let mut cited = 0;
+    let mut missing = Vec::new();
+    for piece in document.split('`').skip(1).step_by(2) {
+        if !piece.starts_with("at_") {
+            continue;
+        }
+        cited += 1;
+        if !sources.contains(&format!("fn {piece}(")) {
+            missing.push(piece.to_string());
+        }
+    }
+    assert!(cited >= 18, "expected every AT to be traced, cited {cited}");
+    assert!(
+        missing.is_empty(),
+        "the traceability document cites tests that do not exist: {missing:?}"
+    );
+}
