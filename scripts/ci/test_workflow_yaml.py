@@ -34,6 +34,17 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
         if not steps and "uses" not in job:
             print(f"FAIL {name}:{job_name}: no steps and no reusable workflow")
             failures += 1
+        # A heredoc inside a `run: |` block has to be indented to the block's level. A
+        # body written at column 0 ends the block scalar silently: the YAML still
+        # parses, it just means something else, and the run produces zero jobs. That
+        # happened here and was diagnosed as an outage.
+        for step in steps:
+            script = step.get("run") or ""
+            if any(marker in script for marker in ("<<'", '<<"', "<<EOF", "<<PY")):
+                print(f"FAIL {name}:{job_name}: "
+                      f"{step.get('name', 'a step')!r} uses an inline heredoc; "
+                      f"put the body in a script file")
+                failures += 1
     print(f"OK   {name}: {len(document['jobs'])} jobs")
 
 if failures:

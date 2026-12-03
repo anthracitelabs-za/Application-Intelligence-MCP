@@ -123,14 +123,7 @@ jobs:
       - name: Validate the SBOM
         run: |
           set -eu
-          python3 - sbom.json <<'PY'
-          import json, sys
-          document = json.load(open(sys.argv[1]))
-          components = document.get("components", [])
-          assert document.get("bomFormat") == "CycloneDX", document.get("bomFormat")
-          assert len(components) > 50, f"only {len(components)} components"
-          print(f"SBOM valid: CycloneDX {document.get('specVersion')}, {len(components)} components")
-          PY
+          python3 scripts/ci/validate-sbom.py sbom.json
       - name: Package and check the archive
         run: |
           set -eu

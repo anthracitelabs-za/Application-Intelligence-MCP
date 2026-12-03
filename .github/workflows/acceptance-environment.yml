@@ -211,16 +211,7 @@ jobs:
                       reconstruction-agent independent-evaluator; do
             into="$RUNNER_TEMP/recipient/$name"
             mkdir -p "$into"
-            python3 - "$RUNNER_TEMP/dist/$name.zip" "$into" <<'PY'
-          import os, sys, zipfile
-          archive, target = sys.argv[1], sys.argv[2]
-          with zipfile.ZipFile(archive) as bundle:
-              bundle.extractall(target)
-              for info in bundle.infolist():
-                  mode = info.external_attr >> 16
-                  if mode:
-                      os.chmod(os.path.join(target, info.filename), mode & 0o777)
-          PY
+            python3 acceptance/extract-bundle.py "$RUNNER_TEMP/dist/$name.zip" "$into"
             ( cd "$into" && python3 verify.py >/tmp/verify-$name.txt 2>&1 ) \
               || { echo "::error title=$name::failed self-verification"; cat /tmp/verify-$name.txt; exit 1; }
             printf '%-24s %s\n' "$name" "verified"
@@ -245,13 +236,7 @@ jobs:
             --diagnostic-only --report ./reports/evaluation.json \
             2>&1 | tee /tmp/evaluator-rehearsal.log
 
-          python3 - <<'PY'
-          import json, pathlib
-          report = json.loads(pathlib.Path("./reports/evaluation.json").read_text())
-          print("rehearsal evaluation written:", report.get("status"))
-          print("REHEARSAL: this is not independent acceptance and its score means nothing "
-                "about any package.")
-          PY
+          python3 "$GITHUB_WORKSPACE/acceptance/record-rehearsal.py" ./reports/evaluation.json
 
       - name: Run the differential from the delivered bundle
         run: |
@@ -267,20 +252,8 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          {
-            echo "candidate commit: $GITHUB_SHA"
-            echo "workflow run:     $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo
-            python3 - "$RUNNER_TEMP/dist/distribution.json" <<'PY'
-          import json, sys
-          report = json.load(open(sys.argv[1]))
-          print("complete:", report["complete"])
-          for name, info in report["bundles"].items():
-              print(f"  {name:24} {info['sha256']}  {info['bytes']:,} bytes")
-          if report["problems"]:
-              print("problems:", *report["problems"], sep="\n  ")
-          PY
-          } | tee /tmp/delivered.txt
+          python3 "$GITHUB_WORKSPACE/acceptance/record-distribution.py" \
+            "$RUNNER_TEMP/dist/distribution.json" | tee /tmp/delivered.txt
 
       - name: Upload the role bundles
         if: always()
