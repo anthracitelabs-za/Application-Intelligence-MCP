@@ -153,7 +153,19 @@ jobs:
           fi
           exit "$status"
       - name: Dependency and licence policy
-        run: cargo deny --all-features check bans licenses sources advisories
+        # Same treatment as the audit: the verdict is untouched, but the reason is
+        # echoed and copied to the annotation, because step logs cannot be read.
+        run: |
+          set -euo pipefail
+          status=0
+          cargo deny --all-features check bans licenses sources advisories 2>&1 | tee /tmp/deny.txt || status=$?
+          if [ "$status" != 0 ]; then
+            echo "--- cargo deny output ---"
+            cat /tmp/deny.txt
+            detail="$(grep -iE "^error|^warning|failed|denied|not allowed" /tmp/deny.txt | head -4 | tr '\n' ' ' | cut -c1-500)"
+            echo "::error::dependency policy failed: ${detail}"
+          fi
+          exit "$status"
       - name: Software composition inventory
         run: |
           set -euo pipefail
