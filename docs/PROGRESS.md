@@ -18,20 +18,60 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 
 ## Phase status
 
+Every phase claims only what its evidence supports. The four levels are defined
+in [acceptance-traceability.md](acceptance-traceability.md): **implemented**,
+**tested**, **differentially verified**, **accepted**. `blocked` names work that
+cannot proceed in this environment.
+
 | Phase | State | Evidence |
 |---|---|---|
-| 00 Upstream assessment | complete | `docs/upstream/assessment.md`, `upstream.lock.json`; CI verifies REA tool surface and evidence round-trip and Unwind parity |
-| 01 Rust MCP foundation | complete | `src/mcp.rs`, 7 tools; `tests/mcp_protocol.rs` (5 tests over the real binary) |
-| 02 Persistent knowledge foundation | complete | `src/model.rs`, `src/store.rs`, `src/ids.rs`; migrations, FTS5, dedup, evidence projection |
-| 03 REA / Ghidra integration | complete | `src/integrations/rea.rs`; `fixtures/rea/evidence-bundle.json` is a genuine canonical bundle; `tests/upstream_contract.rs` |
-| 04 Documentation research integration | complete | `ingest action=record_documentation`; documentation inventory + evidence, agent-side research tools |
-| 05 Runtime and application mapping | complete | 20-domain model with G04 sufficiency; runtime inventory sources and tests |
-| 06 Unwind completeness integration | complete | `src/integrations/unwind.rs`, `src/coverage.rs`; `tests/unwind_parity.rs` (3 tests) pins candidate and coverage arithmetic |
-| 07 Master investigation skill | complete | `skills/application-investigation/` (SKILL.md + investigation, mapping, completeness references) |
-| 08 Reconstruction Companion integration | complete | Requirements/contracts/tests/results model and gates G05/G06; upstream contract test pins the skill |
-| 09 Build Package generation | complete | `src/export.rs`; deterministic package, checksums, `validate {package_dir}` |
-| 10 Independent reconstruction and parity | not started | Requires a real target application and an independent agent; no benchmark target chosen yet |
-| 11 Production hardening | in progress | Integrity checks (G07), workspace confinement, subprocess argument validation, SBOM/audit/deny in CI; adversarial review outstanding |
+| 00 Upstream assessment | differentially verified | `docs/upstream/assessment.md`, `upstream.lock.json`; CI runs the real REA CLI and Unwind parity check |
+| 01 Rust MCP foundation | tested | `src/mcp.rs`; `tests/mcp_protocol.rs` drives the real binary |
+| 02 Persistent knowledge foundation | tested | `src/model.rs`, `src/store.rs`; 37 → 44 lib tests including migrations, identity, verdicts |
+| 03 REA / Ghidra integration | differentially verified | `src/integrations/rea.rs`; the `ev_` digest is recomputed and checked against vectors from `rea-agents` 7.0.0 itself |
+| 04 Documentation research integration | tested | G01 regressions in `tests/readiness_gates.rs` |
+| 05 Runtime and application mapping | tested | 20-domain model; `tests/readiness_gates.rs` |
+| 06 Unwind completeness integration | tested | `tests/unwind_parity.rs`; arithmetic parity against the pinned scanner |
+| 07 Master investigation skill | implemented | `skills/application-investigation/`; not executed by an agent here |
+| 08 Reconstruction Companion integration | implemented | Model and gates exist; a real Companion run producing requirements has not been demonstrated |
+| 09 Build Package generation | tested | `src/export.rs`; AT-13, AT-18, disclosure tests |
+| 10 Independent reconstruction and parity | **blocked** | Needs the authorised benchmark of P10-01; fixtures are not parity |
+| 11 Production hardening | partly tested | Integrity, confinement, pinned dependencies, denies; resource limits and large-investigation benchmarks are **not** done |
+
+## Verification status (2026-12-02)
+
+* Local: `cargo test --offline` → 84 passing (44 lib, 22 `tests/acceptance_at.rs`,
+  5 protocol, 5 readiness gates, 3 Unwind parity, 5 upstream contract), plus 14
+  Python tests for the vendor verifier and the pinned security-tool installer.
+* `cargo fmt --check` and `cargo clippy --all-targets` are clean.
+* CI runs the complete suite and every security step fails closed.
+
+## Audit remediation ledger
+
+The independent audit's findings and what actually changed. "Tested" means a test
+fails if the behaviour is removed; "differentially verified" means it was checked
+against the real upstream implementation.
+
+| Finding | Change | Level |
+|---|---|---|
+| CI suppressed failures and ran named targets only | `ci.yml` fails closed, runs `--all-targets`, SBOM is mandatory | tested by CI itself |
+| Readiness could be reached with an empty project; three-capability floor was arbitrary | The cap floor is gone; G01/G02/G04/G05/G06/G08 test substance; `an_empty_project_is_never_ready` | tested |
+| Test status could be set to `passed` by hand | Test status is rejected; verification comes from a validated result record and a derived `verdicts` row | tested (AT-16) |
+| Identity depended on mutable display names | Identity is derived from body content; `rename` keeps the identifier | tested (AT-04) |
+| Exclusions and inaccessibility were self-approved | `scope_approval` records approver and rationale; unapproved exclusions fail G08 | tested |
+| Coverage reported 100% over empty denominators | `percent` returns 0; the six §12.2 metrics are reported separately with denominators | tested |
+| Export omitted relationships and task ordering | `knowledge.jsonl` carries relationships and reverse links; tasks are topologically ordered with cycle rejection | tested |
+| Package verification trusted manifest paths | Every path is confined and symlink-resolved; mandatory files enforced; unlisted files rejected | tested (AT-13) |
+| REA evidence ids were trusted, not recomputed | RFC 8785 canonical JSON plus REA's own semantic projection; mismatch rejects the record | differentially verified |
+| Artifacts were exported without a disclosure decision | Per-artifact disclose/withhold decision required; withheld hashes listed | tested |
+| Vendored crates were unpinned and unverified | `vendor.lock.json` plus `verify-vendor.py` on every build; ten adversarial tests | tested |
+| Security tooling was unpinned and broke the job | Pinned release binaries by pinned SHA-256 | tested |
+| Traceability was asserted, not evidenced | `docs/acceptance-traceability.md`; a test enforces every cited test exists | tested |
+| AT labels were used for readiness gates that were not the AT | Gates renamed honestly; AT-01..AT-20 implemented 1:1 in `tests/acceptance_at.rs` | tested |
+
+Still open, stated plainly: AT-19 and AT-20, Phase 10, P11 resource limits and
+benchmarks, and a real Companion run. None of these can be closed from inside
+this repository without an independent agent and the authorised benchmark.
 
 ## Decisions taken (with reasons)
 
@@ -92,19 +132,31 @@ See `docs/upstream/assessment.md#environment-constraints-observed-during-phase-0
 
 ## Open questions / blockers
 
-* None blocking. Node-version mismatch for REA is environmental (see above): the
-  sandbox runs Node 22.22.3 and REA requires ^22.23.4, so REA verification happens
-  in CI. `verify-rea.sh` was exercised locally against the published package with
-  the runtime check bypassed only in a throwaway shim, never in the repository.
-* Phase 10 needs a benchmark target and an independent implementing agent. Until
-  one is authorized, the package's verification path is exercised by tests.
+* **AT-19, AT-20 and Phase 10 are blocked**, not done. They need an independent
+  agent session and the authorised benchmark application. Fixture-based protocol
+  tests are not parity evidence, and no agent may certify its own package.
+* **P11-05, P11-10, P11-11 are not implemented**: resource limits,
+  large-investigation benchmarking and the optimisation that would follow from it.
+* **Companion has not been demonstrated end to end** on a real application; the
+  record model and gates exist and are tested, the producing run is not.
+* REA requires Node ^22.23.4; this sandbox has 22.22.3, so REA runs in CI rather
+  than here. The local digest cross-check used REA's own `canonicalDigest.js`
+  directly, which needs no supported runtime.
 
 ## Next actions
 
-1. Continue the adversarial review: the vacuous-project hole is closed and
-   covered; next look at coverage arithmetic and export (draft packages must
-   state their blocking gates) and at scope-exclusion approvals.
-2. Benchmark ladder levels 1–6 (specification §14), starting with the smallest
-   open-source application and ending with Adobe Acrobat Mobile.
-3. AT-01..AT-20 acceptance-test traceability table in `docs/`.
-4. Dependency and licence audit of the vendored set; SBOM publication on release.
+Done in this session: the audit remediation ledger above, including coverage
+arithmetic, export completeness, disclosure decisions, dependency pinning and the
+AT-01..AT-20 traceability matrix.
+
+Remaining, in order of what unblocks the most:
+
+1. **Authorise a benchmark application** (P10-01). Everything in Phase 10 and
+   AT-20 is blocked on it, and it is the only way to turn the differential tests
+   from protocol checks into parity evidence.
+2. **Run the package against an independent agent** (AT-19), with the original
+   source withheld, and record what the agent actually built.
+3. **Demonstrate a real Companion run** producing requirements and contracts for
+   that application (P08).
+4. **Resource limits and a large-investigation benchmark** (P11-05, P11-10), then
+   optimise only what the benchmark shows is slow (P11-11).

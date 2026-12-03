@@ -54,7 +54,7 @@ Every AT keeps its original identifier and definition. None has been repurposed.
 | AT-16 | Attempt to mark unexecuted test as passed | `at_16_an_unexecuted_test_cannot_be_marked_passed` | tested | Test status cannot be set at all: verification comes from a validated result record. |
 | AT-17 | Change reference application version | `at_17_a_reference_version_change_marks_findings_for_revalidation` | tested | Verdicts recorded against the previous build become stale. |
 | AT-18 | Export unchanged canonical revision | `at_18_exporting_an_unchanged_revision_is_deterministic` | tested | Authoritative content is byte-identical across exports. |
-| AT-19 | Independent agent consumes package | none | **blocked** | Requires an independent agent session and a real Build Package from a completed investigation. It cannot be established from inside this repository, and no agent may certify its own package. |
+| AT-19 | Independent agent consumes package | `a_draft_package_announces_that_it_is_a_draft` (partial) | **blocked** | A draft package now states its own incompleteness at the point a receiving agent reads, which is a precondition for correct scope establishment. Full AT-19 needs an independent agent session against a real package and cannot be established from inside this repository; no agent may certify its own package. |
 | AT-20 | Reconstruct benchmark application | none | **blocked** | Requires the authorised benchmark application of Phase 10 (P10-01), which is not available here. Fixture-based protocol tests are not parity evidence. |
 
 AT-19 and AT-20 are deliberately unverified. Marking them otherwise would be the
@@ -140,7 +140,7 @@ These are known and unresolved. They are listed rather than quietly omitted.
 
 | Item | Status |
 |---|---|
-| AT-19, AT-20 | blocked on an independent agent and the authorised benchmark |
+| AT-19, AT-20 | blocked on an independent agent and the authorised benchmark; package-side precondition for AT-19 now covered |
 | P10-01 … P10-09 | blocked on the benchmark application |
 | P11-05 resource limits, P11-10 large-investigation benchmark, P11-11 optimisation | not implemented |
 | Companion producing implementation-ready requirements end-to-end | not demonstrated against a real application |
