@@ -83,6 +83,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The verifier is what makes the dependency pin meaningful, so its own
       # adversarial tests run before anything is built with the vendor tree.
+      # A workflow that does not parse produces a run with zero jobs, which looks like
+      # an outage. This check costs seconds and catches it before the runner does.
+      - name: Install the workflow parser
+        run: python3 -m pip install --quiet pyyaml
+      - name: Workflow files parse
+        run: python3 scripts/ci/test_workflow_yaml.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
       # The release pipeline's claims are checked here, because a release job that
