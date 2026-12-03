@@ -393,6 +393,64 @@ class AcceptanceGateTest(unittest.TestCase):
 
 
 
+class FrozenCandidateTest(unittest.TestCase):
+    """The acceptance candidate must be identifiable and its integrity checkable (AUD-046).
+
+    An acceptance result belongs to a candidate. If the artifacts can change without
+    the recorded identity changing, the result cannot be reviewed.
+    """
+
+    def test_the_committed_manifest_is_valid(self):
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+                                 "--verify", os.path.join(ROOT, "acceptance", "manifest.json")],
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0,
+                         "the committed manifest does not verify; acceptance evidence "
+                         "recorded against it would be meaningless\n" + result.stderr)
+
+    def test_the_manifest_records_every_frozen_artifact(self):
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        self.assertEqual(manifest["missing"], [],
+                         "a frozen candidate with absent artifacts is not frozen")
+        for required in ("mcp_binary", "reference_1_0_0", "reference_1_1_0",
+                         "ground_truth_structured", "evaluator", "semantic"):
+            self.assertIn(required, manifest["artifacts"])
+            digest = manifest["artifacts"][required]["sha256"]
+            self.assertEqual(len(digest), 64, f"{required} has no sha256")
+        self.assertEqual(len(manifest["upstream_revisions"]), 5)
+
+    def test_verification_fails_when_a_frozen_artifact_differs(self):
+        """Without this, --verify could pass by comparing nothing."""
+        directory = tempfile.mkdtemp(prefix="freeze-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        copy_path = os.path.join(directory, "manifest.json")
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        manifest["artifacts"]["evaluator"]["sha256"] = "0" * 64
+        with open(copy_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+                                 "--verify", copy_path],
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("evaluator", result.stderr)
+
+    def test_the_toolchain_and_upstream_revisions_are_recorded(self):
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        self.assertIn("rustc", manifest["toolchain"])
+        self.assertNotEqual(manifest["toolchain"]["rustc"], "not installed")
+        # Reading `components` as a mapping raised AttributeError on the first run;
+        # the entries are a list and this guards the shape.
+        revisions = manifest["upstream_revisions"]
+        for name in ("rea", "rmcp", "unwind"):
+            self.assertIn(name, revisions)
+            self.assertTrue(revisions[name]["revision"],
+                            f"{name} has no recorded revision")
+
+
+
 class RoleProvisioningTest(unittest.TestCase):
     """Isolation must be enforced by real directories, not declared in JSON (AUD-045).
 
