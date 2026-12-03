@@ -12,8 +12,8 @@ diff: `4cebd85`.
 
 | State | Count | Findings |
 |---|---:|---|
-| Closed with a test | 13 | AUD-001, 002, 003, 005, 006, 007, 009, 010, 011, 012, 013, 014, 015 |
-| Partially closed | 3 | AUD-004, AUD-008, AUD-016 |
+| Closed with a test | 14 | AUD-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014, 015 |
+| Partially closed | 2 | AUD-004, AUD-016 |
 | Open | 0 | — |
 
 The previously claimed "all findings remediated" is not accurate. AUD-013 and
@@ -56,13 +56,26 @@ agent-assigned sufficiency statuses. Newly covered by
 `accounted_inventory_without_evidence_blocks_readiness`, which pins the G02
 blocking behaviour so it cannot regress into a note.
 
-### AUD-008 — reference change invalidation
+### AUD-008 — reference change invalidation — now closed
 
-Reference-build changes call `invalidate_verdicts` and record the count, and
-`stale_verdict_count` is measured in G08. What is **not** done: evidence,
-requirements, contracts and inventory are not marked for revalidation — only test
-verdicts are. `at_17_a_reference_version_change_marks_findings_for_revalidation`
-covers verdicts, not the wider graph.
+Only verdicts were invalidated, so evidence, requirements, contracts, entities and
+inventory survived a reference-version change looking current. That would let a
+v1.0 investigation be relabelled v2.0 with its readiness intact.
+
+Migration `0008_record_revalidation` adds `observed_build` (which build a record was
+established against) and `revalidate`. Ingest stamps `observed_build` from project
+metadata; a reference change flags every record whose `observed_build` differs, and
+`validate` reports a `revalidation` block with the backlog by kind.
+
+The backlog blocks rather than annotates: G07 fails while any record awaits
+revalidation, so a stale investigation cannot be `package_ready`. Records are
+flagged, not deleted — the prior work is the best available starting point, it is
+simply no longer trustworthy as-is.
+
+A second defect was found on the way: `reference_build` was only written to project
+metadata on `action=update`, never on `create`, so nothing was ever stamped.
+Creation now records it. `a_reference_change_marks_records_for_revalidation` fails
+if the invalidation or the G07 block is removed.
 
 ### AUD-016 — vendor reproducibility
 
@@ -117,7 +130,7 @@ applicability, and cross-source duplicate reconciliation is carried by
 
 ## Verification status
 
-- `cargo test --offline`: 88 tests across 8 suites, all passing.
+- `cargo test --offline`: 89 tests across 8 suites, all passing.
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
   §19 rather than the earlier mismatched ones.
 - AT-19 and AT-20 remain blocked: they require an independent agent and an

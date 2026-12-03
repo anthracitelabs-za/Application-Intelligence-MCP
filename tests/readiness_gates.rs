@@ -775,3 +775,45 @@ fn a_capability_with_an_unspecified_requirement_fails_g04() {
     assert_eq!(specified["applicable"], json!(2), "{specified}");
     assert_eq!(specified["satisfied"], json!(1), "{specified}");
 }
+
+#[test]
+fn a_reference_change_marks_records_for_revalidation() {
+    // AUD-008: only verdicts used to be invalidated. Evidence, requirements,
+    // contracts and the entities they describe are all observations of a specific
+    // build; relabelling the reference left them looking current, so a v1.0
+    // investigation could survive being renamed v2.0.
+    let dir = workspace("at09");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+
+    let before = validate(&mut client, "full");
+    assert_eq!(before["ready"], json!(true), "{before}");
+
+    let updated = client.call(
+        "project",
+        json!({
+            "action": "update",
+            "slug": "full",
+            "reference_build": "2.0.0 (7)"
+        }),
+    );
+    assert!(
+        updated["invalidated_records"].as_u64().unwrap() >= 5,
+        "every record observed against 1.0.0 is flagged: {updated}"
+    );
+
+    let after = validate(&mut client, "full");
+    assert!(
+        after["revalidation"]["pending"].as_u64().unwrap() > 0,
+        "the backlog is visible in the report: {after}"
+    );
+    // A backlog that only produces a note is the AUD-004 defect again: readiness
+    // has to drop, because its findings now describe a build that no longer exists.
+    assert_eq!(
+        after["ready"],
+        json!(false),
+        "a stale investigation is not ready: {after}"
+    );
+    assert_eq!(after["lifecycle"], json!("investigating"), "{after}");
+}

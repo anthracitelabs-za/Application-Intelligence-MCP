@@ -195,7 +195,14 @@ impl ApplicationIntelligence {
                         updated_at: String::new(),
                         authorization: params.authorization,
                     };
-                    let project = Project::create(&workspace, info)?;
+                    let mut project = Project::create(&workspace, info)?;
+                    // Record the reference build as project metadata at creation,
+                    // not only on update: ingest compares against this key to stamp
+                    // each record with the build it was observed against, and
+                    // without it a later reference change has nothing to compare.
+                    if let Some(build) = project.info.reference_build.clone() {
+                        project.store.set_meta("reference_build", &build_name(&build))?;
+                    }
                     Ok(json!({
                         "created": true,
                         "project": project.info,
@@ -252,8 +259,13 @@ impl ApplicationIntelligence {
                     // old one: the reference application may behave differently, so
                     // an earlier pass cannot silently carry over (AT-17).
                     let mut invalidated = 0usize;
+                    let mut invalidated_records = 0usize;
                     if let Some(build) = params.reference_build {
                         let normalized = build_name(&build);
+                        // Recompute before overwriting the meta, so records are
+                        // compared against the build they were actually observed
+                        // against rather than against the new one.
+                        invalidated_records = project.store.invalidate_records(&normalized)?;
                         project.store.set_meta("reference_build", &normalized)?;
                         project.info.reference_build = Some(build);
                         invalidated = project.store.invalidate_verdicts(&normalized)?;
@@ -274,6 +286,7 @@ impl ApplicationIntelligence {
                         "updated": true,
                         "project": project.info,
                         "invalidated_verdicts": invalidated,
+                        "invalidated_records": invalidated_records,
                         "revalidation": if invalidated > 0 {
                             "results taken against the previous reference build are now stale; re-execute the affected tests"
                         } else {

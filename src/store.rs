@@ -163,6 +163,20 @@ const MIGRATIONS: &[(&str, &str)] = &[
         );
         "#,
     ),
+    (
+        // AUD-008: a reference-version change invalidates more than verdicts.
+        // `observed_build` records which build a record was established against,
+        // and `revalidate` marks it no longer trustworthy once that build is
+        // superseded. Both are needed: without the first there is nothing to
+        // compare, and without the second a stale record is indistinguishable
+        // from a current one.
+        "0008_record_revalidation",
+        r#"
+        ALTER TABLE records ADD COLUMN observed_build TEXT;
+        ALTER TABLE records ADD COLUMN revalidate INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX records_revalidate ON records(project, revalidate);
+        "#,
+    ),
 ];
 
 /// Reads a `COUNT(*)` result as `usize`.
@@ -1092,6 +1106,48 @@ impl Store {
         Ok(changed)
     }
 
+    /// Marks every record whose content was observed against the previous
+    /// reference build as needing revalidation (AUD-008).
+    ///
+    /// Verdicts alone are not enough. Evidence, requirements and contracts all
+    /// describe a specific build; when the reference changes they are claims about
+    /// something that no longer exists, and silently reusing them is how a v1.0
+    /// investigation survives being relabelled v2.0. Records are flagged rather
+    /// than deleted: the prior work is still the best available starting point, it
+    /// is just no longer trustworthy as-is.
+    ///
+    /// Returns the number of records newly flagged, so a caller can report the
+    /// real impact instead of a reassuring zero.
+    pub fn invalidate_records(&mut self, current_build: &str) -> Result<usize> {
+        let changed = self.conn.execute(
+            "UPDATE records SET revalidate = 1
+             WHERE project = ?1 AND revalidate = 0 AND kind IN
+                 ('evidence','requirement','contract','entity','inventory','claim')
+               AND COALESCE(observed_build, '') <> '' AND observed_build <> ?2",
+            params![self.project, current_build],
+        )?;
+        Ok(changed)
+    }
+
+    /// Records awaiting revalidation, by kind, so a report can say where the work is.
+    pub fn revalidation_backlog(&self) -> Result<Vec<(String, usize)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT kind, COUNT(*) FROM records
+             WHERE project = ?1 AND revalidate = 1
+             GROUP BY kind ORDER BY kind",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            let kind: String = row.get(0)?;
+            let count: usize = crate::store::count_from_row(row, 1)?;
+            Ok((kind, count))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn stale_verdict_count(&self) -> Result<usize> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM verdicts WHERE project = ?1 AND stale = 1",
@@ -1674,9 +1730,18 @@ fn ingest_row(
     let domain = body.domain();
     let id = Store::next_id(project, transaction, kind, entity_type)?;
     let body_json = serde_json::to_string(&strip_kind(body))?;
+    // Stamp the build this record was established against, so a later reference
+    // change can tell which records no longer describe the current application.
+    let observed_build: Option<String> = transaction
+        .query_row(
+            "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+            params![project],
+            |row| row.get(0),
+        )
+        .optional()?;
     transaction.execute(
-            "INSERT INTO records (id, project, kind, identity, normalized, name, status, domain, body, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+            "INSERT INTO records (id, project, kind, identity, normalized, name, status, domain, body, observed_build, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
             params![
                 id,
                 project,
@@ -1687,6 +1752,7 @@ fn ingest_row(
                 status,
                 domain.map(Domain::code),
                 body_json,
+                observed_build,
                 now()
             ],
         )?;

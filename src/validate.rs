@@ -89,6 +89,14 @@ pub struct SuccessorVerification {
     pub failures: Vec<String>,
 }
 
+/// Outstanding work created by a reference-version change (AUD-008).
+#[derive(Debug, Clone, Serialize)]
+pub struct Revalidation {
+    pub pending: usize,
+    /// Records to re-establish, by kind, so the work is addressable.
+    pub by_kind: Vec<Value>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ValidationReport {
     pub gates: Vec<GateResult>,
@@ -101,6 +109,7 @@ pub struct ValidationReport {
     pub notes: Vec<String>,
     pub lifecycle: LifecycleState,
     pub successor: SuccessorVerification,
+    pub revalidation: Revalidation,
 }
 
 /// Computes the full report.
@@ -576,10 +585,33 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         ));
     }
 
-    // G07 — Integrity: identifiers, schemas, relationships and artifacts.
-    let g07_passed = integrity.items.is_empty();
+    // G07 — Integrity: identifiers, schemas, relationships, artifacts, and that
+    // the records still describe the application under investigation (AUD-008).
+    //
+    // A record observed against a superseded build is an integrity defect, not a
+    // housekeeping note: the investigation would otherwise carry findings about an
+    // application version nobody is looking at any more, with nothing to say so.
+    let stale_records = store.revalidation_backlog()?;
+    let stale_total: usize = stale_records.iter().map(|(_, count)| count).sum();
+    let g07_passed = integrity.items.is_empty() && stale_total == 0;
     let mut g07_measured = BTreeMap::new();
     g07_measured.insert("integrity_issues".into(), integrity.items.len());
+    g07_measured.insert("awaiting_revalidation".into(), stale_total);
+    let mut g07_failures = Vec::new();
+    if stale_total > 0 {
+        let detail: Vec<String> = stale_records
+            .iter()
+            .map(|(kind, count)| format!("{count} {kind}"))
+            .collect();
+        g07_failures.push(format!(
+            "{stale_total} records were observed against a superseded reference build and must \
+             be revalidated ({})",
+            detail.join(", ")
+        ));
+    }
+    for item in &integrity.items {
+        g07_failures.push(item.clone());
+    }
     g07_measured.insert("artifacts_checked".into(), artifacts_checked);
 
     // G08 — Independent audit: no unresolved mandatory blockers, and every
@@ -734,7 +766,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         title: "Integrity",
         passed: g07_passed,
         measured: g07_measured,
-        failures: integrity.items.clone(),
+        failures: g07_failures,
     });
     gates.push(GateResult {
         id: "G08",
@@ -749,6 +781,21 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         .filter(|gate| !gate.passed)
         .map(|gate| gate.id)
         .collect();
+    let backlog = store.revalidation_backlog()?;
+    let revalidation = Revalidation {
+        pending: backlog.iter().map(|(_, count)| count).sum(),
+        by_kind: backlog
+            .iter()
+            .map(|(kind, count)| json!({ "kind": kind, "records": count }))
+            .collect(),
+    };
+    if revalidation.pending > 0 {
+        notes.push(format!(
+            "{} records were established against a superseded reference build and must be \
+             revalidated before their findings can be relied on",
+            revalidation.pending
+        ));
+    }
     let package_ready = blocking_gates.is_empty();
     let successor = SuccessorVerification {
         verified: package_ready && unverified_ids.is_empty(),
@@ -772,6 +819,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         notes,
         lifecycle,
         successor,
+        revalidation,
     })
 }
 
