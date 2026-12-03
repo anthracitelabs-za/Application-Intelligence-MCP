@@ -186,7 +186,7 @@ any correction was attempted.
 | AUD-019 | **Fixed** | `export` staged and verified before replacement; two tests reproduce the original destruction |
 | AUD-017 | **Fixed** | one governing verdict; later failure revokes a pass; cross-build evidence rejected |
 | AUD-020, 023 | **Fixed** | staleness measured against project metadata; G03 numerator counts only mandatory evidence |
-| AUD-018, 021 | Verified, open | see below |
+| AUD-018, 021 | **Fixed** | passes require execution provenance; approvals require a token the investigator cannot obtain |
 | AUD-004/022, 024, 026, 027, 030, 031 | Verified, open | |
 | AUD-025, 016/029, 028 | Verified, open | |
 | AUD-032 | In progress | this document |
@@ -224,6 +224,50 @@ was never enforced:
 Regressions: `a_later_failure_revokes_an_earlier_pass` (RT-01) and
 `results_from_different_successor_builds_cannot_be_combined` (RT-02). Each fails
 when its fix is reverted.
+
+### AUD-018 — execution provenance — FIXED
+
+Reproduced first: `outcome: "passed"` with an observation, a timestamp and a build
+was accepted as verification, though nothing recorded what executed the procedure,
+where it ran, or which revision of the procedure it was. A verdict that cannot be
+attributed cannot be reproduced, and independent verification is the act of
+reproducing it.
+
+A pass now requires `runner_id`, `environment` and `test_revision`, on the same
+footing as the existing `executed_at` and `reference_build` requirements. This
+extends a rule the evidence model already states (§8.2 asks every observation for
+its collection method and tool version) to the one record family that did not
+follow it.
+
+The attribution is stored on the verdict (migration `0009_execution_provenance`),
+not only in the result record, so `validate` and `inspect` can show who ran what,
+where, without reconstructing history. Fixtures take their provenance from one
+shared helper, so "a test genuinely ran" has a single definition.
+
+Regressions: `a_pass_must_carry_execution_provenance` (RT-03) and
+`a_recorded_verdict_exposes_its_execution_provenance`.
+
+### AUD-021 — approval separation — FIXED
+
+Reproduced first: an agent recorded a scope approval with
+`approved_by: "investigation-agent"` and the platform accepted it. The approver was
+a free-text string the agent wrote, so an agent could reduce the scope of its own
+audit — the control §12.2 requires, exercised by the party it is meant to constrain.
+
+Approving an exclusion now requires a token derived from the workspace's
+`.approval-key`: 256 bits from the OS entropy source, created with the first
+project, readable only by its owner, living outside every project directory, never
+returned by a tool, and issued from a terminal by `app-intel-mcp approval-token`.
+An agent speaking MCP can read neither the key nor the command.
+
+This is the minimum that provides the property — no accounts, no service, no PKI, no
+new dependency. `/dev/urandom` supplies the entropy and the SHA-256 already used for
+content addressing supplies the derivation. The token comparison is constant-time,
+so a wrong token does not leak how wrong it was.
+
+Regressions: `the_investigating_agent_cannot_approve_its_own_scope_exclusion`
+(RT-07, covering self-approval, a guessed token and the owner's approval) and
+`the_workspace_approval_key_never_reaches_a_package`.
 
 ### AUD-019 — destructive export — FIXED
 
