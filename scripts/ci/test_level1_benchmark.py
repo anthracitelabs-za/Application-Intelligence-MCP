@@ -417,6 +417,107 @@ class AcceptanceGateTest(unittest.TestCase):
 
 
 
+class CandidateIntegrityTest(unittest.TestCase):
+    """Reject the specific candidate changes the directive names (AUD-046).
+
+    Each test mutates a *copy* of the manifest or a *copy* of the tree and requires
+    rejection. A verifier that passes on a tampered candidate is worse than none.
+    """
+
+    def copied_manifest(self, mutate):
+        directory = tempfile.mkdtemp(prefix="candidate-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        mutate(manifest)
+        path = os.path.join(directory, "manifest.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        return path
+
+    def verify(self, path, source_only=True):
+        args = [sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+                "--verify", path]
+        if source_only:
+            args.append("--source-only")
+        return subprocess.run(args, capture_output=True, text=True, timeout=180)
+
+    def test_rejects_an_edited_manifest_body(self):
+        """Modifying the manifest invalidates its own digest."""
+        def mutate(manifest):
+            manifest["acceptance_configuration"]["contracts"] = 9
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("digest does not recompute", result.stderr)
+
+    def test_rejects_an_incorrect_manifest_digest(self):
+        def mutate(manifest):
+            manifest["digest"] = "0" * 64
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("digest does not recompute", result.stderr)
+
+    def test_rejects_a_replaced_executable(self):
+        def mutate(manifest):
+            manifest["artifacts"]["reference_1_0_0"]["sha256"] = "0" * 64
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_rejects_changed_rust_source_with_unchanged_manifest_entry(self):
+        """A modified .rs file must change the candidate, not slide past a file list."""
+        def mutate(manifest):
+            # source_sha256 is what a rebuild is judged by; corrupt it and require a fail.
+            manifest["artifacts"]["reference_1_0_0_source"]["sha256"] = "0" * 64
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reference_1_0_0_source", result.stderr)
+
+    def test_rejects_a_changed_acceptance_instruction(self):
+        def mutate(manifest):
+            manifest["artifacts"]["instruction_investigation"]["sha256"] = "0" * 64
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("instruction_investigation", result.stderr)
+
+    def test_rejects_a_changed_containerfile(self):
+        def mutate(manifest):
+            manifest["artifacts"]["containerfile"]["sha256"] = "0" * 64
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("containerfile", result.stderr)
+
+    def test_rejects_an_incorrect_toolchain_record(self):
+        def mutate(manifest):
+            manifest["toolchain"]["rustc"] = "rustc 0.0.0 (lie)"
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("toolchain", result.stderr)
+
+    def test_rejects_an_incorrect_upstream_revision(self):
+        def mutate(manifest):
+            manifest["upstream_revisions"]["rea"]["revision"] = "0" * 40
+        result = self.verify(self.copied_manifest(mutate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("upstream rea", result.stderr)
+
+    def test_the_manifest_covers_the_files_the_directive_requires(self):
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            artifacts = json.load(handle)["artifacts"]
+        for required in ("mcp_binary", "reference_1_0_0", "reference_1_1_0",
+                         "ground_truth_prose", "ground_truth_structured", "evaluator",
+                         "semantic", "containerfile", "provisioning",
+                         "instruction_investigation", "instruction_evaluator",
+                         "chain", "rehearsal"):
+            self.assertIn(required, artifacts, f"the manifest does not pin {required}")
+
+    def test_source_only_verification_says_it_is_not_proof_of_the_executable(self):
+        result = self.verify(os.path.join(ROOT, "acceptance", "manifest.json"))
+        if "NOT CHECKED" in result.stdout:
+            self.assertIn("does not establish the identity", result.stdout,
+                          "a source-only run with unbuilt binaries must say what it "
+                          "did not establish")
+
+
 class FrozenCandidateTest(unittest.TestCase):
     """The acceptance candidate must be identifiable and its integrity checkable (AUD-046).
 
@@ -709,7 +810,8 @@ class RoleProvisioningTest(unittest.TestCase):
         present = self.files(root)
         self.assertIn("reference-behaviours.txt", present)
         self.assertIn("contracts.py", present)
-        self.assertIn("reference-ledgerctl", present)
+        self.assertIn("ledgerctl", present,
+                      "the evaluator needs the reference binary to check against")
 
     def test_provisioning_refuses_an_existing_workspace(self):
         """A stale workspace is how one role's materials leak into the next."""

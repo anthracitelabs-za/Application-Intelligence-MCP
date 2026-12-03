@@ -1,16 +1,19 @@
 #!/bin/sh
-# Provision one acceptance role's workspace, enforcing what it may not see.
+# Provision one acceptance role's workspace from an explicit allowlist.
 #
-# A JSON document describing isolation is not proof that isolation exists. This
-# script builds a real directory tree containing only what the role is allowed, and
-# then *verifies* the absence of the withheld material by searching it. A role
-# workspace that contains the source, the ground truth or the evaluator is a
-# failure, not a warning.
+# The previous version copied a hard-coded set and then searched for forbidden
+# filenames. A deny-list can only reject what somebody thought to name, so a file nobody
+# named passed silently. This version copies exactly what acceptance/isolation-allowlist.json
+# permits and then asserts the positive property: everything in the workspace is on the
+# allowlist. Anything else is a violation regardless of whether it is on a deny-list.
 #
-#   provision-role.sh investigation <outdir>
-#   provision-role.sh consumer      <outdir>
-#   provision-role.sh reconstruction <outdir>
-#   provision-role.sh evaluator     <outdir>
+# It also reports whether the role is LAUNCHABLE. A role missing a required file cannot
+# be run, and saying "provisioned" would be a lie a maintainer only discovers later.
+#
+#   provision-role.sh <role> <outdir>
+#
+# Refuses an existing directory: a stale workspace from a previous role is how withheld
+# material leaks into the next run.
 set -eu
 cd "$(dirname "$0")/.."
 repo="$(pwd)"
@@ -18,100 +21,95 @@ repo="$(pwd)"
 role="${1:-}"; out="${2:-}"
 [ -n "$role" ] && [ -n "$out" ] || { echo "usage: $0 <role> <outdir>" >&2; exit 2; }
 
-case "$role" in
-    investigation|consumer|reconstruction|evaluator) ;;
-    *) echo "unknown role: $role" >&2; exit 2 ;;
-esac
+allowlist="acceptance/isolation-allowlist.json"
+[ -f "$allowlist" ] || { echo "missing $allowlist" >&2; exit 1; }
 
-# Refuse to overwrite: a stale workspace from a previous role is exactly how
-# withheld material leaks into the next run.
+python3 - "$allowlist" "$role" > "/tmp/provision-plan.$$" <<'PY'
+import json, sys
+allow = json.load(open(sys.argv[1]))
+role = sys.argv[2]
+if role not in allow["roles"]:
+    raise SystemExit(f"unknown role: {role}")
+entry = allow["roles"][role]
+for path in entry["files"]:
+    print("FILE", path)
+for path in entry["directories"]:
+    print("DIR", path)
+for path in entry["required"]:
+    print("REQUIRED", path)
+PY
+plan="/tmp/provision-plan.$$"
+trap 'rm -f "$plan"' EXIT
+
 if [ -e "$out" ]; then
-    echo "refusing: $out already exists; removers must do so deliberately" >&2
+    echo "refusing: $out already exists; remove it deliberately" >&2
     exit 3
 fi
 mkdir -p "$out"
 
-copy() { cp -a "$1" "$2"; }
+copied=""
+launchable=1
+while read -r kind path; do
+    case "$kind" in
+        DIR)
+            mkdir -p "$out/$path"
+            ;;
+        FILE)
+            name="$(basename "$path")"
+            if [ -e "$path" ]; then
+                cp -a "$path" "$out/$name"
+                copied="$copied $name"
+            fi
+            ;;
+        REQUIRED)
+            name="$(basename "$path")"
+            if [ ! -e "$out/$name" ]; then
+                echo "NOT LAUNCHABLE: required file missing: $path" >&2
+                launchable=0
+            fi
+            ;;
+    esac
+done < "$plan"
 
-# Copy if present, say so if not. A role workspace missing the MCP binary is a real
-# gap, but it is not a reason to refuse the entire workspace: the artifact and the
-# instructions are what the role needs first, and the binary is a build in progress.
-copy_optional() {
-    if [ -e "$1" ]; then
-        cp -a "$1" "$2"
-    else
-        echo "note: $1 is not built here; $3 will lack it" >&2
-    fi
-}
-
-case "$role" in
-  investigation)
-    # The compiled artifact, the instructions, and the tool. No source, no ground
-    # truth, no evaluator, no repository.
-    mkdir -p "$out/instructions"
-    copy benchmark/level1/reference/target/release/ledgerctl "$out/ledgerctl"
-    copy benchmark/level1/instructions/01-investigation.md "$out/instructions/"
-    copy benchmark/level1/artifact-hashes.txt "$out/artifact-hashes.txt"
-    copy_optional target/release/application-intelligence-mcp \
-        "$out/application-intelligence-mcp" "the investigation workspace"
-    mkdir -p "$out/workspace"
-    ;;
-  consumer)
-    # Only a package. The caller places it before the run; this creates the frame.
-    mkdir -p "$out/instructions" "$out/package"
-    copy benchmark/level1/instructions/02-build-package.md "$out/instructions/"
-    copy benchmark/level1/consumer_brief.py "$out/consumer_brief.py"
-    ;;
-  reconstruction)
-    mkdir -p "$out/instructions" "$out/package" "$out/project"
-    copy benchmark/level1/instructions/03-successor.md "$out/instructions/"
-    ;;
-  evaluator)
-    # The only role that receives the ground truth.
-    mkdir -p "$out"
-    copy benchmark/level1/reference-behaviours.txt "$out/"
-    copy benchmark/level1/contracts.py "$out/"
-    copy benchmark/level1/evaluator.py "$out/"
-    copy benchmark/level1/reference_check.py "$out/"
-    copy benchmark/level1/scoring.py "$out/"
-    copy benchmark/level1/semantic.py "$out/"
-    copy benchmark/level1/consumer_brief.py "$out/"
-    copy benchmark/level1/differential.py "$out/"
-    copy benchmark/level1/reference/target/release/ledgerctl "$out/reference-ledgerctl"
-    ;;
-esac
-
-# ---- enforce the negative space ------------------------------------------------
-# These patterns must not occur anywhere in a restricted workspace. Searching the
-# built tree is the check; the intent in isolation.json is not.
-forbidden=""
-case "$role" in
-  investigation|consumer|reconstruction)
-    forbidden="reference-behaviours contracts.py scoring.py reference_check.py differential.py reference/src reference/Cargo.toml"
-    ;;
-  evaluator)
-    : # the evaluator holds the ground truth by design
-    ;;
-esac
-
-status=0
-for pattern in $forbidden; do
-    if find "$out" -name "$pattern" -o -name "$(basename "$pattern")" 2>/dev/null | grep -q .; then
-        echo "ISOLATION VIOLATION: $role workspace contains $pattern" >&2
-        status=1
-    fi
+# ---- positive check: everything present must be allowlisted -------------------
+violations=""
+for entry in $(find "$out" -mindepth 1 -maxdepth 1 -exec basename {} \;); do
+    case " $(echo "$copied" | tr ' ' '\n' | sed '/^$/d' | tr '\n' ' ') " in
+        *" $entry "*) : ;;
+        *)
+            # Directory entries are allowed only if the allowlist names them.
+            if grep -q "^DIR $entry$" "$plan"; then : ; else
+                violations="$violations $entry"
+            fi
+            ;;
+    esac
 done
 
-# The source tree must not be reachable by path either.
-if [ "$role" != "evaluator" ] && [ -e "$out/reference" ]; then
-    echo "ISOLATION VIOLATION: $role workspace contains the reference source" >&2
-    status=1
-fi
-
-if [ "$status" -ne 0 ]; then
-    echo "provisioning $role FAILED isolation checks" >&2
+if [ -n "$violations" ]; then
+    echo "ISOLATION VIOLATION: $role workspace contains non-allowlisted entries:$violations" >&2
     exit 1
 fi
 
-echo "provisioned $role at $out; withheld material verified absent"
-find "$out" -maxdepth 2 -type f | sed "s|^$out/|  |" | sort
+# ---- negative checks that name the specific withheld classes ------------------
+case "$role" in
+  investigation|consumer|reconstruction)
+    # consumer_brief.py is allowlisted for the consumer (it is the validator it runs),
+    # so it is not in this list. The allowlist is the authority; this is a redundant
+    # guard for the files no blind role may ever hold.
+    for forbidden in reference-behaviours.txt contracts.py scoring.py evaluator.py \
+                     differential.py semantic.py; do
+        if [ -e "$out/$forbidden" ]; then
+            echo "ISOLATION VIOLATION: $role may not hold $forbidden" >&2
+            exit 1
+        fi
+    done
+    ;;
+esac
+
+if [ "$launchable" -eq 0 ]; then
+    echo "provisioned $role at $out but NOT LAUNCHABLE (see above)" >&2
+    exit 4
+fi
+
+echo "provisioned $role at $out; allowlist satisfied, withheld material absent"
+find "$out" -mindepth 1 -maxdepth 2 | sed "s|^$out/|  |" | sort

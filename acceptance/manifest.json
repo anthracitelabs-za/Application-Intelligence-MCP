@@ -1,10 +1,12 @@
 {
-  "schema": "application-intelligence/acceptance-manifest@1",
+  "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "3ceb75a3cdd1d945115f7da585413d66c76f6c66",
+    "commit": "57249630fe8ed84d9e39bdd2706c1cb819eedf16",
     "branch": "integration/main-consolidation",
-    "tree": "b13a22a1d17e44be61de2a3b16d211ea4c2cd926",
-    "dirty": false
+    "tree": "757eeaa5f85e59a85a7514eae7d3dd9619ccea88",
+    "dirty": true,
+    "source_tree_sha256": "8440915c3f91230b35f8d6b7636f5f5a6712973f602c86a3a5f317961683c08a",
+    "tracked_files": 127
   },
   "artifacts": {
     "mcp_binary": {
@@ -101,13 +103,59 @@
       "path": "upstream.lock.json",
       "sha256": "85ba7bbbb7f55a406fc8a92873b5d9fc422fc3fc6dfae70f084943baa324c04c",
       "bytes": 1476
+    },
+    "containerfile": {
+      "path": "acceptance/Containerfile",
+      "sha256": "498123ed557663af6f8431653349a613677671ff2d5d16f7ed36ddbcab1eb990",
+      "bytes": 5727
+    },
+    "provisioning": {
+      "path": "acceptance/provision-role.sh",
+      "sha256": "22921bf4eb4f2d54b8420a813bbd131f8ea12adbe4ce031cab66d9ac9783f5b0",
+      "bytes": 3919
+    },
+    "environment_verifier": {
+      "path": "acceptance/verify-environment.sh",
+      "sha256": "b327c2017d8b2ef3e70c696a307ea9cf4b0b47e093075712fe1b19af44563f13",
+      "bytes": 5270
+    },
+    "chain": {
+      "path": "acceptance/run-chain.sh",
+      "sha256": "36d8bdbe34313b263e1fe1b2092f22107cbfe10743db29dc61eb38e313e96e94",
+      "bytes": 10529
+    },
+    "rehearsal": {
+      "path": "acceptance/rehearse-launch.sh",
+      "sha256": "b7596a8d721ca2c8fc66dafaad4121b2463c04522b37eee92de71c375df153f4",
+      "bytes": 6404
+    },
+    "instruction_investigation": {
+      "path": "benchmark/level1/instructions/01-investigation.md",
+      "sha256": "78c1a59aa7a79a7ae7647f219b037d959b4691280acc8f7f3a078c927fb3996f",
+      "bytes": 2151
+    },
+    "instruction_consumer": {
+      "path": "benchmark/level1/instructions/02-build-package.md",
+      "sha256": "74251bcec56f2abb5d6d89a58e8b6c9ee0114165005cb0a4b7a3ec09412a428a",
+      "bytes": 1474
+    },
+    "instruction_reconstruction": {
+      "path": "benchmark/level1/instructions/03-successor.md",
+      "sha256": "fa5ff1114af7acc8922ec12ed426ea0f39b30ed38306a3f5736d2252232860fe",
+      "bytes": 1267
+    },
+    "instruction_evaluator": {
+      "path": "benchmark/level1/instructions/04-evaluator.md",
+      "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
+      "bytes": 1641
     }
   },
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
     "python": "Python 3.11.2",
-    "node": "v22.22.3"
+    "node": "v22.22.3",
+    "java": "not installed"
   },
   "upstream_revisions": {
     "rea": {
@@ -131,6 +179,11 @@
       "version": null
     }
   },
+  "image": {
+    "base_image": "debian:bookworm-slim",
+    "image_digest": "",
+    "note": "set by the acceptance-environment workflow after the image is built; an empty value means no image was built for this candidate"
+  },
   "acceptance_configuration": {
     "contracts": 10,
     "capabilities": 7,
@@ -139,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "d312c6aecb0736348650456df0b3fc9345dac68b281e0f40419cf5132d400a1e"
+  "digest": "d7e9b8b21b679278c6daca0f94c7319962d9e399e5590dbe9f202004ce8539f3"
 }

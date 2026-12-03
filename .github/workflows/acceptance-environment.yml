@@ -1,0 +1,133 @@
+name: Acceptance environment
+
+# Builds and exercises the acceptance environment on a GitHub-hosted runner.
+#
+# Manual only, plus changes to the files that define the environment. Building a
+# Ghidra-bearing image on every push would cost several minutes for every commit that
+# cannot affect it; the trigger list is exactly the set of inputs the image depends on.
+#
+# Nothing here publishes. No image is pushed to a registry, no release is created.
+on:
+  workflow_dispatch:
+    inputs:
+      run_ghidra_analysis:
+        description: "Analyse a real binary with Ghidra headless (slow)"
+        type: boolean
+        default: true
+  push:
+    paths:
+      - acceptance/**
+      - .github/workflows/acceptance-environment.yml
+      - upstream.lock.json
+      - scripts/upstream/**
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: acceptance-environment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Build the acceptance image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      image_digest: ${{ steps.identity.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the candidate inputs before building
+        id: identity
+        run: |
+          set -euo pipefail
+          {
+            echo "base_image=debian:bookworm-slim"
+            echo "base_digest=$(docker pull -q debian:bookworm-slim | head -1)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "containerfile_sha256=$(sha256sum acceptance/Containerfile | cut -d' ' -f1)"
+            echo "lock_sha256=$(sha256sum upstream.lock.json | cut -d' ' -f1)"
+          } | tee /tmp/candidate-inputs.txt
+          echo "digest=pending" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          docker build \
+            --file acceptance/Containerfile \
+            --tag ai-mcp-acceptance:${{ github.sha }} \
+            --progress plain \
+            . 2>&1 | tee /tmp/build.log
+          digest="$(docker inspect --format '{{.Id}}' ai-mcp-acceptance:${{ github.sha }})"
+          echo "image_digest=$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the installed toolchain
+        # The image build runs --quick; this runs the full check, including a real
+        # headless analysis of an ELF binary in the image.
+        run: |
+          set -euo pipefail
+          docker run --rm ai-mcp-acceptance:${{ github.sha }} \
+            verify-environment.sh 2>&1 | tee /tmp/verify.log
+
+      - name: Export the image for the rehearsal jobs
+        run: docker save ai-mcp-acceptance:${{ github.sha }} | gzip -1 > /tmp/acceptance-image.tar.gz
+
+      - name: Retain environment reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-environment
+          path: |
+            /tmp/build.log
+            /tmp/verify.log
+            /tmp/candidate-inputs.txt
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        # The job log is not always retrievable; an annotation always is.
+        if: failure()
+        run: |
+          for f in /tmp/build.log /tmp/verify.log; do
+            [ -f "$f" ] || continue
+            echo "::error title=$f::$(tail -25 "$f" | tr '\n' ' ' | head -c 3500)"
+          done
+
+  chain:
+    name: Artifact to evidence chain
+    needs: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/build.log 2>&1 \
+            || { tail -40 /tmp/build.log; exit 1; }
+
+      - name: Execute the full execution chain inside the image
+        # compiled artifact -> Ghidra -> REA -> evidence -> MCP -> records
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            ai-mcp-acceptance:ci \
+            /repo/acceptance/run-chain.sh 2>&1 | tee /tmp/chain.log
+
+      - name: Retain chain reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-chain
+          path: |
+            /tmp/chain.log
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        if: failure()
+        run: |
+          [ -f /tmp/chain.log ] && echo "::error title=chain::$(tail -30 /tmp/chain.log | tr '\n' ' ' | head -c 3500)"

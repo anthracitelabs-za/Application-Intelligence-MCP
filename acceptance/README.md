@@ -78,17 +78,39 @@ rebuilds the application in `/srv/accept/reconstruction/project/`.
 
 ## 7. Evaluate
 
+The evaluator's real interface, verified by running `--help` and by the launch
+rehearsal. The previous version of this file gave `--reconstruction`, which does not
+exist, and omitted `--reference`, which is required. Both would have failed for the
+maintainer at the first attempt.
+
 ```sh
 python3 /srv/accept/evaluator/evaluator.py \
+    --reference /srv/accept/evaluator/ledgerctl \
     --package /srv/accept/investigation/workspace/package \
     --consumer-report /srv/accept/consumer/brief.json \
-    --semantic-assessment /srv/accept/evaluator/semantic.json \
-    --reconstruction /srv/accept/reconstruction/project
+    --semantic-assessment /srv/accept/evaluator/semantic.json
 ```
 
 Exit 0 means accepted. Any other exit, read the `unmet` list. A missing semantic
-assessment is the expected outcome of a run where nobody assessed the output, and it
-is reported as such rather than scored around.
+assessment is the expected outcome of a run where nobody assessed the output, and it is
+reported as such rather than scored around.
+
+Useful flags that are supported and were also checked:
+
+| flag | effect |
+|---|---|
+| `--verify-ground-truth` | runs the ten contracts against the reference binary |
+| `--report <path>` | writes the full decision, not just the exit status |
+| `--diagnostic-only` | scores without deciding acceptance; always exits 0 |
+
+The differential harness, for comparing a reconstruction against the reference:
+
+```sh
+python3 /srv/accept/evaluator/differential.py \
+    --reference /srv/accept/evaluator/ledgerctl \
+    --candidate /srv/accept/reconstruction/project/target/release/successor \
+    --report /srv/accept/differential.json
+```
 
 ## 8. Record the outcome
 

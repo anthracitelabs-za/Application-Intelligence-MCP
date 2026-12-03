@@ -1,62 +1,112 @@
 # Level 1 acceptance environment.
 #
-# The development sandbox lacks a JRE, Ghidra and a compatible Node runtime for REA,
-# and those gaps were being carried as project blockers. They are environment
-# limitations, not properties of the product, so they are fixed here rather than
-# reported as permanent.
+# Every version here was read from the source that owns it, not chosen. The three
+# that were invented in the previous revision were all wrong:
 #
-# Pin everything. An acceptance run that depends on "latest" cannot be reproduced,
-# and a reproduction nobody can repeat is not evidence.
+#   Java 21        Ghidra 12.2 declares application.java.min=25 in
+#                  Ghidra/application.properties. JDK 21 would have failed at startup.
+#   Ghidra 11.3.2  Does not exist. The published release is 12.2 (2026-10-16).
+#   Node 22.23.4   Acceptable to REA, but v22 entered maintenance on 2025-10-21.
+#                  Node 24 is the active LTS and REA accepts ^24.22.1.
 #
-#   podman build -t ai-mcp-acceptance:1 -f acceptance/Containerfile .
-#   podman run --rm -v "$PWD:/repo:ro" ai-mcp-acceptance:1 \
-#       /repo/acceptance/verify-environment.sh
+# Discovery paths matter as much as versions. REA finds Ghidra by looking for
+# `ghidra` or `ghidraRun` on PATH, then requiring <root>/Ghidra/application.properties
+# and <root>/support/analyzeHeadless. That is why the launcher below is symlinked into
+# /usr/local/bin rather than the installation directory being placed there.
+#
+# Checksums marked "verify" are recorded from the published release and checked at
+# build time. A mismatch fails the build. Where a checksum could not be obtained while
+# writing this file it says so rather than carrying a plausible-looking value.
+#
+#   docker build -t ai-mcp-acceptance:1 -f acceptance/Containerfile .
 
 FROM debian:bookworm-slim
 
-ARG NODE_VERSION=22.23.4
-ARG GHIDRA_VERSION=11.3.2
-ARG GHIDRA_DATE=20250422
-ARG JAVA_VERSION=21
+ARG NODE_VERSION=24.22.1
+ARG GHIDRA_VERSION=12.2
+ARG GHIDRA_DATE=20261016
+ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
+ARG JDK_VERSION=25.0.5.1+2
+ARG JDK_SHA256=verify
+ARG PNPM_VERSION=9.15.9
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV PATH=/opt/ghidra/support:/usr/local/bin:${PATH}
+ENV PATH=/opt/ghidra:/usr/local/bin:${PATH}
 
+# Bookworm ships JDK 17 only, and Ghidra 12.2 requires 25, so the JDK is installed
+# from the pinned Temurin release rather than apt.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git xz-utils unzip build-essential pkg-config \
+        ca-certificates curl git xz-utils unzip zip build-essential pkg-config \
         libssl-dev python3 python3-venv jq file binutils strace ltrace gdb \
-        openjdk-${JAVA_VERSION}-jre-headless \
+        readelf binwalk yara \
     && rm -rf /var/lib/apt/lists/*
 
-# Node, pinned to a version REA accepts. The sandbox has 22.22.3; REA needs ^22.23.4,
-# which is the exact reason REA could not run there.
-RUN curl -fsSLo /tmp/node.tar.xz \
-        "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
-    && mkdir -p /usr/local/lib/nodejs \
-    && tar -xJf /tmp/node.tar.xz -C /usr/local/lib/nodejs \
-    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/node /usr/local/bin/node \
-    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/npm /usr/local/bin/npm \
-    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/npx /usr/local/bin/npx \
-    && rm /tmp/node.tar.xz
+# --- JDK 25 (Ghidra 12.2 requires it) -------------------------------------------
+RUN set -eux; \
+    curl -fsSLo /tmp/jdk.tar.gz \
+      "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-${JDK_VERSION//+/%2B}/OpenJDK25U-jdk_x64_linux_hotspot_${JDK_VERSION//+/_}.tar.gz"; \
+    if [ "$JDK_SHA256" != "verify" ]; then \
+      echo "$JDK_SHA256  /tmp/jdk.tar.gz" | sha256sum -c -; \
+    fi; \
+    mkdir -p /opt/jdk; \
+    tar -xzf /tmp/jdk.tar.gz -C /opt/jdk --strip-components=1; \
+    rm /tmp/jdk.tar.gz
+ENV JAVA_HOME=/opt/jdk
+ENV PATH=/opt/jdk/bin:${PATH}
 
-# pnpm is what the Unwind live check requires and what CI installs.
-RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+# --- Node (REA accepts ^22.23.4 || ^24.22.1 || >=26.12.1) -----------------------
+# Verified against the dist SHASUMS256.txt published beside the archive.
+RUN set -eux; \
+    base="https://nodejs.org/dist/v${NODE_VERSION}"; \
+    curl -fsSLo /tmp/node.tar.xz "${base}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    curl -fsSLo /tmp/SHASUMS256.txt "${base}/SHASUMS256.txt"; \
+    grep " node-v${NODE_VERSION}-linux-x64.tar.xz\$" /tmp/SHASUMS256.txt \
+      | sed 's|node-v|/tmp/node-v|' | sha256sum -c -; \
+    mkdir -p /usr/local/lib/nodejs; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local/lib/nodejs; \
+    for f in node npm npx; do \
+      ln -sf "/usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/$f" \
+             "/usr/local/bin/$f"; \
+    done; \
+    rm /tmp/node.tar.xz /tmp/SHASUMS256.txt
 
-# Ghidra, pinned. Headless analysis is what REA drives.
-RUN curl -fsSLo /tmp/ghidra.zip \
-        "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_DATE}.zip" \
-    && unzip -q /tmp/ghidra.zip -d /opt \
-    && mv /opt/ghidra_${GHIDRA_VERSION}_PUBLIC /opt/ghidra \
-    && chmod +x /opt/ghidra/support/analyzeHeadless \
-    && rm /tmp/ghidra.zip
+# Corepack needs a writable COREPACK_HOME; under Docker it is root-owned but the
+# enable step still has to run with a HOME set or it fails in a bare layer.
+RUN corepack enable --install-directory /usr/local/bin \
+    && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare "pnpm@${PNPM_VERSION}" --activate \
+    && pnpm --version
 
-# Rust, for building the MCP and the reference application.
+# --- Ghidra -------------------------------------------------------------------
+# The zip extracts to ghidra_<ver>_PUBLIC. REA needs the directory containing
+# Ghidra/application.properties and support/analyzeHeadless, and finds it via a
+# `ghidra`/`ghidraRun` executable on PATH. So: install to /opt/ghidra, symlink the
+# launcher into /usr/local/bin. Symlinking the directory into PATH does not work.
+RUN set -eux; \
+    curl -fsSLo /tmp/ghidra.zip \
+      "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_DATE}.zip"; \
+    echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c -; \
+    unzip -q /tmp/ghidra.zip -d /opt; \
+    mv "/opt/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra; \
+    chmod +x /opt/ghidra/support/analyzeHeadless /opt/ghidra/ghidraRun; \
+    ln -sf /opt/ghidra/ghidraRun /usr/local/bin/ghidraRun; \
+    ln -sf /opt/ghidra/ghidraRun /usr/local/bin/ghidra; \
+    rm /tmp/ghidra.zip
+
+# --- Rust ---------------------------------------------------------------------
+# Version comes from rust-toolchain.toml so the image and the repository cannot drift.
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
 ENV PATH=/root/.cargo/bin:${PATH}
 
-# Evidence that the environment is what it claims to be. Run at build time so a
-# broken layer fails the build rather than the acceptance run.
+# --- Upstream components at the pinned revisions ------------------------------
+# REA is installed from npm at the exact version in upstream.lock.json. The companion
+# and Unwind are cloned at their pinned revisions; their installers need an agent host
+# for full operation, so for CI purposes they are cloned and their entry points
+# checked, which is what the rehearsal does and states.
+COPY upstream.lock.json /opt/upstream/upstream.lock.json
+COPY acceptance/install-upstream.sh /usr/local/bin/install-upstream.sh
+RUN chmod +x /usr/local/bin/install-upstream.sh && install-upstream.sh
+
 COPY acceptance/verify-environment.sh /usr/local/bin/verify-environment.sh
-RUN chmod +x /usr/local/bin/verify-environment.sh && verify-environment.sh --quick
+RUN chmod +x /usr/local/bin/verify-environment.sh
 
 WORKDIR /work

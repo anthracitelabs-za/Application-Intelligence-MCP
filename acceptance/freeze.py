@@ -1,24 +1,41 @@
 #!/usr/bin/env python3
-"""Freeze the acceptance candidate into an immutable manifest.
+"""Freeze and verify the acceptance candidate.
 
-An acceptance run is only evidence if what it ran against is recorded exactly. This
-captures every identity the run depends on — the MCP commit and binary, both
-reference artifacts, the ground truth, the evaluator, upstream revisions, toolchain
-versions and the acceptance configuration — into one manifest whose own digest is
-recorded at the end.
+An acceptance result belongs to a candidate. If the artifacts can change without the
+recorded identity changing, the result cannot be reviewed, and a verifier that checks
+less than it claims is worse than no verifier because it manufactures confidence.
 
-Two rules make it usable rather than decorative:
+What this verifies, and why each one matters:
 
-  --verify   re-derives everything and fails if anything moved. During an acceptance
-             run this is what prevents a frozen artifact being silently replaced.
+  manifest digest       the manifest itself is unmodified since it was written
+  candidate identity    the frozen commit is an ancestor of HEAD and no file changed
+  source tree           a digest over every tracked file, so a modified .rs file is
+                        caught even when Cargo.toml is untouched
+  artifacts             MCP binary, both reference binaries, ground truth, evaluator,
+                        scoring, semantic gate, instructions, Containerfile
+  upstream revisions    the five pinned components, at full commit hashes
+  toolchain             rustc/cargo/python/node, compared not merely recorded
+  acceptance config     the contract and capability counts the run depends on
 
-Any implementation change produces a different manifest digest, which invalidates
-acceptance evidence recorded against the previous one. That is the point: a result
-belongs to a candidate, not to a repository.
+Two verification modes, and the difference is not cosmetic:
+
+  --verify        complete. Every artifact must be present and match byte for byte,
+                  and the manifest's own digest must recompute. This is what a
+                  maintainer runs before and after a real acceptance run.
+  --source-only   for a machine that has not built the binaries. Build outputs are
+                  judged by their recorded *source* digest, and anything absent is
+                  reported as NOT CHECKED. This is never proof of the executable's
+                  identity, and the summary line says so.
+
+Circularity: the manifest cannot record the commit it is committed at, because writing
+it creates a new commit. It records the commit it was generated against and requires
+that commit to be an ancestor with no subsequent file changes. Regenerating after a
+change produces a new digest, which invalidates evidence recorded against the old one.
 
 Usage:
     python3 acceptance/freeze.py --out acceptance/manifest.json
     python3 acceptance/freeze.py --verify acceptance/manifest.json
+    python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only
 """
 
 from __future__ import annotations
@@ -33,22 +50,20 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEVEL1 = os.path.join(ROOT, "benchmark", "level1")
 
-# Build outputs are not tracked in git and are absent on a fresh checkout. They are
-# still part of the candidate identity: a manifest that ignored them would say nothing
-# about what was actually executed.
+# Build outputs are not tracked and are absent on a fresh checkout. They are still part
+# of the candidate identity: a manifest that ignored them would say nothing about what
+# was executed.
 BUILD_OUTPUTS = {"mcp_binary", "reference_1_0_0", "reference_1_1_0"}
 
-# The *source* of each build output. A rebuild on another machine with another
-# toolchain produces a different binary, so a digest recorded here cannot travel.
-# What can travel is the source digest: same source plus the same pinned toolchain
-# means the same program, and the manifest records the toolchain as well.
+# The source each build output is produced from. A rebuild on another machine with
+# another toolchain produces different bytes, so a binary digest cannot travel. The
+# source digest can, and the manifest records the toolchain as well.
 BUILD_SOURCES = {
     "mcp_binary": "mcp_manifest",
     "reference_1_0_0": "reference_1_0_0_source",
     "reference_1_1_0": "reference_1_1_0_source",
 }
 
-# Everything the run depends on. Order matters only for readability.
 FROZEN_FILES = {
     "mcp_binary": "target/release/application-intelligence-mcp",
     "mcp_manifest": "Cargo.toml",
@@ -69,6 +84,18 @@ FROZEN_FILES = {
     "isolation_contract": "benchmark/level1/isolation.json",
     "authorization": "benchmark/level1/authorization.json",
     "upstream_lock": "upstream.lock.json",
+    # The environment is part of the candidate: a different image is a different run.
+    "containerfile": "acceptance/Containerfile",
+    "provisioning": "acceptance/provision-role.sh",
+    "environment_verifier": "acceptance/verify-environment.sh",
+    "chain": "acceptance/run-chain.sh",
+    "rehearsal": "acceptance/rehearse-launch.sh",
+    # Role instructions define what an independent agent is asked to do. They are
+    # acceptance inputs, so a silent edit must change the candidate.
+    "instruction_investigation": "benchmark/level1/instructions/01-investigation.md",
+    "instruction_consumer": "benchmark/level1/instructions/02-build-package.md",
+    "instruction_reconstruction": "benchmark/level1/instructions/03-successor.md",
+    "instruction_evaluator": "benchmark/level1/instructions/04-evaluator.md",
 }
 
 
@@ -80,22 +107,54 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
-def git_ok(*args: str) -> bool:
-    """True when a git predicate succeeds. `--is-ancestor` prints nothing on success,
-    so reading its stdout reported every ancestor as missing."""
+def git(*args: str) -> str:
     try:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
-                              text=True, timeout=30).returncode == 0
+                              text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def git_ok(*args: str) -> bool:
+    """True when a git predicate succeeds.
+
+    `merge-base --is-ancestor` prints nothing on success, so reading stdout reported
+    every ancestor as missing. The exit status is the answer.
+    """
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
+                              text=True, timeout=60).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def git(*args: str) -> str:
-    try:
-        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
-                              text=True, timeout=30).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+def tracked_files() -> list[str]:
+    return [line for line in git("ls-files").splitlines() if line.strip()]
+
+
+def source_tree_digest(commit: str | None = None) -> str:
+    """A digest over every tracked file's path and content.
+
+    This is what catches a modified Rust source file with an unchanged Cargo.toml. The
+    previous verifier hashed a handful of named files, so any file outside that list
+    could change without affecting the candidate identity.
+    """
+    digest = hashlib.sha256()
+    if commit:
+        listing = git("ls-tree", "-r", "--full-tree", commit)
+        for line in sorted(listing.splitlines()):
+            meta, _, path = line.partition("\t")
+            blob = meta.split()[2] if len(meta.split()) >= 3 else ""
+            digest.update(path.encode())
+            digest.update(blob.encode())
+        return digest.hexdigest()
+    for path in sorted(tracked_files()):
+        absolute = os.path.join(ROOT, path)
+        if not os.path.isfile(absolute):
+            continue
+        digest.update(path.encode())
+        digest.update(sha256(absolute).encode())
+    return digest.hexdigest()
 
 
 def toolchain() -> dict:
@@ -103,10 +162,12 @@ def toolchain() -> dict:
     for tool, args in (("rustc", ["rustc", "--version"]),
                        ("cargo", ["cargo", "--version"]),
                        ("python", ["python3", "--version"]),
-                       ("node", ["node", "--version"])):
+                       ("node", ["node", "--version"]),
+                       ("java", ["java", "-version"])):
         try:
-            out[tool] = subprocess.run(args, capture_output=True, text=True,
-                                       timeout=20).stdout.strip() or "not installed"
+            result = subprocess.run(args, capture_output=True, text=True, timeout=30)
+            text = (result.stdout or result.stderr).strip().splitlines()
+            out[tool] = text[0] if text else "not installed"
         except (OSError, subprocess.SubprocessError):
             out[tool] = "not installed"
     return out
@@ -118,22 +179,16 @@ def upstream_revisions() -> dict:
         return {}
     with open(path, encoding="utf-8") as handle:
         lock = json.load(handle)
-    # `components` is a list of entries, each naming itself. Reading it as a mapping
-    # raised AttributeError on the first run; the shape is checked rather than assumed.
-    components = lock.get("components", [])
     revisions = {}
-    for entry in components:
+    for entry in lock.get("components", []):
         name = entry.get("name") or entry.get("package") or "unnamed"
-        revisions[name] = {
-            "revision": entry.get("revision") or entry.get("commit") or entry.get("tag"),
-            "version": entry.get("version"),
-        }
+        revisions[name] = {"revision": entry.get("revision") or entry.get("commit"),
+                           "version": entry.get("version")}
     return revisions
 
 
 def build() -> dict:
-    files = {}
-    missing = []
+    files, missing = {}, []
     for name, relative in FROZEN_FILES.items():
         absolute = os.path.join(ROOT, relative)
         if os.path.exists(absolute):
@@ -143,16 +198,26 @@ def build() -> dict:
             missing.append(relative)
 
     manifest = {
-        "schema": "application-intelligence/acceptance-manifest@1",
+        "schema": "application-intelligence/acceptance-manifest@2",
         "candidate": {
             "commit": git("rev-parse", "HEAD"),
             "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
             "tree": git("rev-parse", "HEAD^{tree}"),
             "dirty": bool(git("status", "--porcelain")),
+            "source_tree_sha256": source_tree_digest(),
+            "tracked_files": len(tracked_files()),
         },
         "artifacts": files,
         "toolchain": toolchain(),
         "upstream_revisions": upstream_revisions(),
+        "image": {
+            # Filled in by CI when the image is built; absent locally, and the absence
+            # is recorded rather than implied.
+            "base_image": "debian:bookworm-slim",
+            "image_digest": "",
+            "note": ("set by the acceptance-environment workflow after the image is "
+                     "built; an empty value means no image was built for this candidate"),
+        },
         "acceptance_configuration": {
             "contracts": 10,
             "capabilities": 7,
@@ -162,61 +227,80 @@ def build() -> dict:
         },
         "missing": missing,
     }
-    manifest["digest"] = hashlib.sha256(
-        json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    manifest["digest"] = manifest_digest(manifest)
     return manifest
 
 
+def manifest_digest(manifest: dict) -> str:
+    """Digest over everything except the digest field itself."""
+    body = {key: value for key, value in manifest.items() if key != "digest"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
 def verify(path: str, source_only: bool = False) -> int:
-    """Re-derive the candidate and compare it with the recorded manifest.
-
-    Two modes exist because the artifacts are not all available in the same place.
-
-    Default: everything must be present and match. This is what a maintainer runs
-    before and after an acceptance run, on the machine that produced the artifacts.
-
-    --source-only: a rebuild elsewhere cannot reproduce another machine's binaries, so
-    build outputs are judged by their recorded *source* digest instead. Same source
-    and the same pinned toolchain mean the same program; the manifest records both.
-    A CI runner therefore verifies that it is about to test the source the manifest
-    names, which is the claim worth making on a different machine.
-
-    A binary that does not match in this mode is reported as a note, not a failure,
-    because "rebuilt elsewhere" is expected and "rebuilt from different source" is what
-    the source digests already rule out.
-
-    The earlier version compared the frozen commit against HEAD with `git diff`. That
-    was wrong twice over: it reported every later commit as a change, so a PR merge
-    ref could never verify, and it duplicated what the digests already establish while
-    being far more fragile. The artifact digests are the check.
-    """
     with open(path, encoding="utf-8") as handle:
         recorded = json.load(handle)
+
+    problems: list[str] = []
+    notes: list[str] = []
+    checked: list[str] = []
+    unchecked: list[str] = []
+
+    # --- the manifest's own digest -------------------------------------------
+    expected = manifest_digest(recorded)
+    if recorded.get("digest") != expected:
+        problems.append(
+            "the manifest digest does not recompute: the file was edited after it was "
+            f"written (recorded {str(recorded.get('digest'))[:12]}, "
+            f"computed {expected[:12]})")
+
+    # --- candidate identity ---------------------------------------------------
+    frozen = recorded["candidate"]["commit"]
+    head = git("rev-parse", "HEAD")
+    if frozen and frozen != head:
+        if not git_ok("merge-base", "--is-ancestor", frozen, "HEAD"):
+            problems.append(f"frozen commit {frozen[:7]} is not an ancestor of HEAD")
+
     current = build()
 
-    problems, notes = [], []
-    checked, unchecked = [], []
+    if not source_only:
+        # In complete mode the source tree must be identical to the recorded one.
+        recorded_tree = recorded["candidate"].get("source_tree_sha256")
+        if recorded_tree and recorded_tree != current["candidate"]["source_tree_sha256"]:
+            changed = _changed_paths()
+            problems.append(
+                "the source tree differs from the frozen candidate: "
+                + ", ".join(changed[:12]) if changed else
+                "the source tree differs from the frozen candidate")
+    else:
+        # In source-only mode only the artifacts named in the manifest are compared, so
+        # a manifest frozen at an earlier commit can still verify. That is the honest
+        # scope of a check that cannot see the binaries.
+        if current["candidate"]["dirty"]:
+            dirt = [line for line in git("status", "--porcelain").splitlines()
+                    if line.strip()]
+            problems.append("the working tree is dirty: " + "; ".join(dirt[:8]))
+
+    # --- artifacts ------------------------------------------------------------
     for name, entry in recorded.get("artifacts", {}).items():
         now = current["artifacts"].get(name)
         is_build = name in BUILD_OUTPUTS
         if not now:
             if is_build and source_only:
-                notes.append(f"{name}: not built here (source-only verification)")
+                notes.append(f"{name}: not built here (NOT CHECKED)")
                 unchecked.append(name)
             else:
                 problems.append(f"{name}: recorded but now missing")
         elif now["sha256"] == entry["sha256"]:
             checked.append(name)
+        elif is_build and source_only:
+            notes.append(f"{name}: rebuilt here with a different digest "
+                         f"({now['sha256'][:12]} vs recorded {entry['sha256'][:12]}); "
+                         f"the source digest is what is checked in this mode")
+            unchecked.append(name)
         else:
-            if is_build and source_only:
-                notes.append(
-                    f"{name}: rebuilt here with a different digest "
-                    f"({now['sha256'][:12]} vs recorded {entry['sha256'][:12]}); "
-                    f"source digest is what is checked in this mode")
-                unchecked.append(name)
-            else:
-                problems.append(
-                    f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
+            problems.append(
+                f"{name}: sha256 {now['sha256'][:12]} != recorded {entry['sha256'][:12]}")
 
     for name in current["artifacts"]:
         if name not in recorded.get("artifacts", {}):
@@ -224,20 +308,27 @@ def verify(path: str, source_only: bool = False) -> int:
 
     if source_only:
         for output, source in BUILD_SOURCES.items():
-            if output in recorded.get("artifacts", {}) and source not in recorded.get("artifacts", {}):
+            if output in recorded.get("artifacts", {}) \
+               and source not in recorded.get("artifacts", {}):
                 problems.append(f"{output} has no recorded source digest ({source})")
 
     if recorded.get("missing"):
         problems.append(f"the manifest itself recorded absent artifacts: "
                         f"{recorded['missing']}")
 
-    if current["candidate"]["dirty"]:
-        # Name the files. "the tree is dirty" sends the reader looking for a cause;
-        # the cause is one git command away and belongs in the message.
-        dirt = [line for line in git("status", "--porcelain").splitlines() if line.strip()]
-        problems.append(
-            "the working tree is dirty; a frozen candidate must be clean: "
-            + "; ".join(dirt[:8]))
+    # --- toolchain ------------------------------------------------------------
+    for tool, value in recorded.get("toolchain", {}).items():
+        actual = current["toolchain"].get(tool)
+        if value and value != "not installed" and actual != value:
+            problems.append(f"toolchain {tool}: recorded {value!r}, now {actual!r}")
+
+    # --- upstream revisions ---------------------------------------------------
+    for name, entry in recorded.get("upstream_revisions", {}).items():
+        now = current["upstream_revisions"].get(name)
+        if not now or now.get("revision") != entry.get("revision"):
+            problems.append(
+                f"upstream {name}: recorded {str(entry.get('revision'))[:12]}, "
+                f"now {str((now or {}).get('revision'))[:12]}")
 
     for note in notes:
         print("  note: " + note)
@@ -250,14 +341,34 @@ def verify(path: str, source_only: bool = False) -> int:
               "acceptance evidence recorded against the previous one.", file=sys.stderr)
         return 1
 
-    # State what was actually checked. A verification that reports "19 artifacts" while
-    # three of them were absent overstates what it established, and that overstatement
-    # is the failure mode this whole exercise is about.
-    print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
-          f"({len(checked)} of {len(recorded['artifacts'])} artifacts checked"
-          f"{', source only' if source_only else ''}"
-          f"{f'; not present here: {sorted(unchecked)}' if unchecked else ''})")
+    total = len(recorded.get("artifacts", {}))
+    if unchecked:
+        print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
+              f"({len(checked)} of {total} artifacts checked, {len(unchecked)} NOT "
+              f"CHECKED: {sorted(unchecked)})")
+        print("SOURCE-ONLY: this does not establish the identity of any executable "
+              "that was not present on this machine.")
+    else:
+        print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
+              f"({len(checked)} of {total} artifacts checked, complete)")
     return 0
+
+
+def _changed_paths() -> list[str]:
+    """Files that differ from the frozen commit, excluding the manifest itself."""
+    frozen = ""
+    try:
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            frozen = json.load(handle)["candidate"]["commit"]
+    except (OSError, KeyError, json.JSONDecodeError):
+        return []
+    if not frozen:
+        return []
+    changed = git("diff", "--name-only", frozen, "HEAD")
+    dirty = git("status", "--porcelain")
+    paths = [p for p in changed.splitlines() if p.strip()]
+    paths += [line[3:].strip() for line in dirty.splitlines() if line.strip()]
+    return [p for p in dict.fromkeys(paths) if p != "acceptance/manifest.json"]
 
 
 def main() -> int:
@@ -265,21 +376,27 @@ def main() -> int:
     parser.add_argument("--out")
     parser.add_argument("--verify")
     parser.add_argument("--source-only", action="store_true",
-                        help="do not require build outputs to be present")
+                        help="do not require build outputs; NOT proof of executable identity")
+    parser.add_argument("--image-digest", help="record the built container image digest")
     args = parser.parse_args()
 
     if args.verify:
         return verify(args.verify, args.source_only)
 
     manifest = build()
-    text = json.dumps(manifest, indent=2, sort_keys=False) + "\n"
+    if args.image_digest:
+        manifest["image"]["image_digest"] = args.image_digest
+        manifest["digest"] = manifest_digest(manifest)
+
+    text = json.dumps(manifest, indent=2) + "\n"
     if args.out:
         with open(args.out, "w", encoding="utf-8") as handle:
             handle.write(text)
         print(f"wrote {args.out}")
-        print(f"  commit: {manifest['candidate']['commit'][:7]}")
-        print(f"  dirty:  {manifest['candidate']['dirty']}")
-        print(f"  digest: {manifest['digest'][:24]}")
+        print(f"  commit:  {manifest['candidate']['commit'][:7]}")
+        print(f"  tree:    {manifest['candidate']['source_tree_sha256'][:16]}")
+        print(f"  dirty:   {manifest['candidate']['dirty']}")
+        print(f"  digest:  {manifest['digest'][:24]}")
         if manifest["missing"]:
             print(f"  WARNING: {len(manifest['missing'])} frozen file(s) absent: "
                   f"{manifest['missing']}")
