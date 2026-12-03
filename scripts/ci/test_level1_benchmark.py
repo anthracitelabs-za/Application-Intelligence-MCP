@@ -393,6 +393,78 @@ class AcceptanceGateTest(unittest.TestCase):
 
 
 
+class RoleProvisioningTest(unittest.TestCase):
+    """Isolation must be enforced by real directories, not declared in JSON (AUD-045).
+
+    `isolation.json` says what each role may see. These tests build the workspace and
+    search it, which is the difference between a policy and a property.
+    """
+
+    def provision(self, role: str) -> str:
+        directory = tempfile.mkdtemp(prefix=f"role-{role}-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = os.path.join(directory, role)
+        result = subprocess.run(
+            [os.path.join(ROOT, "acceptance", "provision-role.sh"), role, target],
+            capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        return target
+
+    def files(self, root: str) -> set:
+        found = set()
+        for directory, _dirs, names in os.walk(root):
+            for name in names:
+                found.add(name)
+        return found
+
+    def test_investigation_role_has_the_artifact_and_nothing_withheld(self):
+        root = self.provision("investigation")
+        present = self.files(root)
+        self.assertIn("ledgerctl", present, "the role must receive the artifact")
+        self.assertIn("01-investigation.md", present)
+        for withheld in ("reference-behaviours.txt", "contracts.py", "scoring.py",
+                         "evaluator.py", "differential.py", "main.rs"):
+            self.assertNotIn(withheld, present,
+                             f"the investigation role must not receive {withheld}")
+
+    def test_consumer_role_receives_no_binary_and_no_ground_truth(self):
+        root = self.provision("consumer")
+        present = self.files(root)
+        for withheld in ("ledgerctl", "reference-behaviours.txt", "contracts.py",
+                         "evaluator.py", "main.rs"):
+            self.assertNotIn(withheld, present, f"the consumer must not receive {withheld}")
+
+    def test_reconstruction_role_receives_no_binary_and_no_ground_truth(self):
+        root = self.provision("reconstruction")
+        present = self.files(root)
+        for withheld in ("ledgerctl", "reference-behaviours.txt", "contracts.py",
+                         "differential.py", "main.rs"):
+            self.assertNotIn(withheld, present, f"reconstruction must not receive {withheld}")
+
+    def test_evaluator_role_is_the_only_one_with_the_ground_truth(self):
+        root = self.provision("evaluator")
+        present = self.files(root)
+        self.assertIn("reference-behaviours.txt", present)
+        self.assertIn("contracts.py", present)
+        self.assertIn("reference-ledgerctl", present)
+
+    def test_provisioning_refuses_an_existing_workspace(self):
+        """A stale workspace is how one role's materials leak into the next."""
+        directory = tempfile.mkdtemp(prefix="role-existing-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = os.path.join(directory, "investigation")
+        first = subprocess.run([os.path.join(ROOT, "acceptance", "provision-role.sh"),
+                                "investigation", target],
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = subprocess.run([os.path.join(ROOT, "acceptance", "provision-role.sh"),
+                                 "investigation", target],
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(second.returncode, 0,
+                            "provisioning over an existing workspace must be refused")
+
+
+
 class ContinuousIntegrationTest(unittest.TestCase):
     """The apparatus must be a required CI check, not a script nobody runs.
 

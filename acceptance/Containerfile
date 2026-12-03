@@ -1,0 +1,62 @@
+# Level 1 acceptance environment.
+#
+# The development sandbox lacks a JRE, Ghidra and a compatible Node runtime for REA,
+# and those gaps were being carried as project blockers. They are environment
+# limitations, not properties of the product, so they are fixed here rather than
+# reported as permanent.
+#
+# Pin everything. An acceptance run that depends on "latest" cannot be reproduced,
+# and a reproduction nobody can repeat is not evidence.
+#
+#   podman build -t ai-mcp-acceptance:1 -f acceptance/Containerfile .
+#   podman run --rm -v "$PWD:/repo:ro" ai-mcp-acceptance:1 \
+#       /repo/acceptance/verify-environment.sh
+
+FROM debian:bookworm-slim
+
+ARG NODE_VERSION=22.23.4
+ARG GHIDRA_VERSION=11.3.2
+ARG GHIDRA_DATE=20250422
+ARG JAVA_VERSION=21
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH=/opt/ghidra/support:/usr/local/bin:${PATH}
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl git xz-utils unzip build-essential pkg-config \
+        libssl-dev python3 python3-venv jq file binutils strace ltrace gdb \
+        openjdk-${JAVA_VERSION}-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node, pinned to a version REA accepts. The sandbox has 22.22.3; REA needs ^22.23.4,
+# which is the exact reason REA could not run there.
+RUN curl -fsSLo /tmp/node.tar.xz \
+        "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+    && mkdir -p /usr/local/lib/nodejs \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local/lib/nodejs \
+    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/node /usr/local/bin/node \
+    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/npm /usr/local/bin/npm \
+    && ln -s /usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/npx /usr/local/bin/npx \
+    && rm /tmp/node.tar.xz
+
+# pnpm is what the Unwind live check requires and what CI installs.
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+
+# Ghidra, pinned. Headless analysis is what REA drives.
+RUN curl -fsSLo /tmp/ghidra.zip \
+        "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_DATE}.zip" \
+    && unzip -q /tmp/ghidra.zip -d /opt \
+    && mv /opt/ghidra_${GHIDRA_VERSION}_PUBLIC /opt/ghidra \
+    && chmod +x /opt/ghidra/support/analyzeHeadless \
+    && rm /tmp/ghidra.zip
+
+# Rust, for building the MCP and the reference application.
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
+ENV PATH=/root/.cargo/bin:${PATH}
+
+# Evidence that the environment is what it claims to be. Run at build time so a
+# broken layer fails the build rather than the acceptance run.
+COPY acceptance/verify-environment.sh /usr/local/bin/verify-environment.sh
+RUN chmod +x /usr/local/bin/verify-environment.sh && verify-environment.sh --quick
+
+WORKDIR /work
