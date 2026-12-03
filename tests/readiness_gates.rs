@@ -817,3 +817,153 @@ fn a_reference_change_marks_records_for_revalidation() {
     );
     assert_eq!(after["lifecycle"], json!("investigating"), "{after}");
 }
+
+#[test]
+fn an_optional_requirement_cannot_mask_an_unsupported_mandatory_one() {
+    // AUD-023 / RT-10: G03's numerator counted requirements with evidence but
+    // never filtered for mandatory ones, while the denominator counted only
+    // mandatory ones. Two evidenced optional requirements could therefore make
+    // `with_evidence (2) >= mandatory (1)` hold while the mandatory requirement
+    // had no evidence at all — a false pass built purely from unrelated rows.
+    let dir = workspace("rt10");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "mask");
+
+    let evidence = record_id(&ingest(
+        &mut client,
+        "mask",
+        "evidence",
+        json!({
+            "name": "Observed behaviour",
+            "source": "documentation",
+            "source_locator": "https://example.invalid/docs",
+            "collection_method": "documentation review",
+            "observation": "The reference exports to PDF",
+            "confidence": "observed"
+        }),
+    ));
+
+    // One mandatory requirement with NO evidence.
+    let mandatory = record_id(&ingest(
+        &mut client,
+        "mask",
+        "requirement",
+        json!({
+            "name": "Export to PDF",
+            "statement": "The successor must export to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["a PDF is produced"]
+        }),
+    ));
+    // Two optional requirements WITH evidence.
+    for name in ["Nice to have theming", "Nice to have shortcuts"] {
+        let optional = record_id(&ingest(
+            &mut client,
+            "mask",
+            "requirement",
+            json!({ "name": name, "statement": format!("{name}."), "mandatory": false }),
+        ));
+        ingest(
+            &mut client,
+            "mask",
+            "relate",
+            json!({ "source": optional, "type": "supported_by", "target": evidence }),
+        );
+    }
+
+    let report = validate(&mut client, "mask");
+    assert_eq!(
+        gate(&report, "G03")["measured"]["mandatory_requirements"],
+        json!(1),
+        "{report}"
+    );
+    assert_eq!(
+        gate(&report, "G03")["measured"]["mandatory_requirements_with_evidence"],
+        json!(0),
+        "the numerator must count only mandatory requirements: {report}"
+    );
+    assert_eq!(
+        gate(&report, "G03")["passed"],
+        json!(false),
+        "optional evidence cannot stand in for a mandatory requirement: {report}"
+    );
+    // The failure has to name the requirement, not just a count.
+    let failures = gate(&report, "G03")["failures"].as_array().unwrap();
+    assert!(
+        failures
+            .iter()
+            .any(|failure| failure.as_str().unwrap().contains(&mandatory)),
+        "the unsupported requirement {mandatory} is named: {report}"
+    );
+}
+
+#[test]
+fn a_result_declared_against_an_old_build_is_marked_stale() {
+    // AUD-020 / RT-04: `ingest_result` preferred the caller's declared build and
+    // then compared it against itself, so `stale` was always false. A result
+    // claiming an old build was recorded as current and counted as verification.
+    let dir = workspace("rt04");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "stale");
+    assert_eq!(
+        client.call("project", json!({ "action": "inspect", "slug": "stale" }))["project"]["reference_build"],
+        json!("1.0.0 (1)")
+    );
+
+    let requirement = record_id(&ingest(
+        &mut client,
+        "stale",
+        "requirement",
+        json!({
+            "name": "Export to PDF",
+            "statement": "The successor must export to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["a PDF is produced"]
+        }),
+    ));
+    let test = record_id(&ingest(
+        &mut client,
+        "stale",
+        "test",
+        json!({
+            "name": "PDF parity",
+            "kind": "differential",
+            "procedure": "export and compare",
+            "expected": "equal page counts",
+            "oracle": "page count equality"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "stale",
+        "relate",
+        json!({ "source": requirement, "type": "verified_by", "target": test }),
+    );
+
+    // Declares 0.9.0, but the project is on 1.0.0 (1).
+    ingest(
+        &mut client,
+        "stale",
+        "result",
+        json!({
+            "name": "PDF parity run against the old build",
+            "test": test,
+            "outcome": "passed",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "0.9.0",
+            "observed": "page counts equal"
+        }),
+    );
+
+    let report = validate(&mut client, "stale");
+    assert_eq!(
+        gate(&report, "G08")["measured"]["stale_verdicts"],
+        json!(1),
+        "a result for a superseded build is stale: {report}"
+    );
+    assert_eq!(
+        gate(&report, "G08")["measured"]["mandatory_tests_passed"],
+        json!(0),
+        "a stale verdict cannot verify anything: {report}"
+    );
+}

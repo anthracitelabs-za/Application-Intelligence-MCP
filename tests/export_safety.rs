@@ -82,7 +82,10 @@ fn a_failed_export_leaves_the_previous_package_intact() {
     let first = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
     let package = std::path::PathBuf::from(first["package_dir"].as_str().unwrap());
     let before = std::fs::read(package.join("manifest.json")).unwrap();
-    assert!(package.join("checksums.json").is_file(), "first export is complete");
+    assert!(
+        package.join("checksums.json").is_file(),
+        "first export is complete"
+    );
 
     // A staging directory left behind by an interrupted run must not be mistaken
     // for the package, and must not corrupt the next export.
@@ -114,5 +117,8 @@ fn a_failed_export_leaves_the_previous_package_intact() {
     );
     assert_eq!(verified["intact"], json!(true), "{verified}");
     // And the first package was byte-identical in shape, not merely non-empty.
-    assert_eq!(before.len(), std::fs::read(after.join("manifest.json")).unwrap().len());
+    assert_eq!(
+        before.len(),
+        std::fs::read(after.join("manifest.json")).unwrap().len()
+    );
 }

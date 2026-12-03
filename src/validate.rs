@@ -398,10 +398,15 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let mandatory_reqs_with_evidence: usize = store
         .conn
         .prepare(
+            // AUD-023: this counted every evidenced requirement while the
+            // denominator counted only mandatory ones, so two evidenced optional
+            // requirements could satisfy the gate with the mandatory requirement
+            // wholly unsupported.
             "SELECT COUNT(DISTINCT r.id) FROM records r
              JOIN relationships rel ON rel.source = r.id AND rel.type = 'supported_by'
              JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
-             WHERE r.project = ?1 AND r.kind = 'requirement'",
+             WHERE r.project = ?1 AND r.kind = 'requirement'
+               AND json_extract(r.body, '$.mandatory') = 1",
         )?
         .query_row(rusqlite::params![store.project], |row| {
             crate::store::count_from_row(row, 0)
@@ -421,6 +426,17 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         g03_failures.push(format!(
             "{} claims have no supporting evidence",
             claims_total - claims_supported
+        ));
+    }
+    // AUD-023: name the requirements. A count tells an agent that something is
+    // wrong but not what to collect evidence for, and a list of identifiers is
+    // directly actionable.
+    if mandatory_reqs_with_evidence < mandatory_reqs {
+        let unsupported: Vec<String> = store.mandatory_requirements_without_evidence()?;
+        g03_failures.push(format!(
+            "{} mandatory requirements have no supporting evidence: {}",
+            mandatory_reqs - mandatory_reqs_with_evidence,
+            unsupported.join(", ")
         ));
     }
     if mandatory_reqs_with_evidence < mandatory_reqs {

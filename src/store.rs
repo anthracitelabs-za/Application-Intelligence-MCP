@@ -439,22 +439,32 @@ impl Store {
                 )?;
             }
         }
-        let reference_build = result
-            .reference_build
+        // AUD-020: the authoritative reference build comes from project metadata,
+        // which the investigator cannot set through a result. The previous version
+        // preferred the caller's *declared* build and then compared it against
+        // itself, so `stale` was always false and a result against an old build
+        // was recorded as current.
+        let current_reference: Option<String> = transaction
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+                params![project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let reference_build = current_reference
             .clone()
-            .or(transaction
-                .query_row(
-                    "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
-                    params![project],
-                    |row| row.get(0),
-                )
-                .optional()?)
+            .filter(|value| !value.is_empty())
             .unwrap_or_default();
-        let stale = !reference_build.is_empty()
-            && result
-                .reference_build
-                .as_deref()
-                .is_some_and(|declared| declared != reference_build);
+        let declared = result.reference_build.as_deref().filter(|v| !v.is_empty());
+        // Stale when the caller declares a different build from the one on record,
+        // or when the project has a build on record and the caller declared none
+        // (an unqualified result cannot be shown to describe the current build).
+        let stale = match (declared, current_reference.as_deref()) {
+            (Some(declared_build), Some(current)) => declared_build.trim() != current.trim(),
+            (Some(_), None) => false,
+            (None, Some(_)) => true,
+            (None, None) => false,
+        };
         transaction.execute(
             "INSERT OR REPLACE INTO verdicts
                (project, test, outcome, result_id, executed_at, reference_build,
@@ -634,6 +644,33 @@ impl Store {
             .query_map(params![self.project, kind.as_str(), needle], row_to_record)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Mandatory requirements that carry no supporting evidence, by identifier.
+    ///
+    /// A gate that fails without naming what failed forces the investigating agent
+    /// to guess; returning identifiers makes the next step obvious.
+    pub fn mandatory_requirements_without_evidence(&self) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT r.id FROM records r
+             WHERE r.project = ?1 AND r.kind = 'requirement'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+                   WHERE rel.source = r.id AND rel.type = 'supported_by'
+               )
+             ORDER BY r.id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            let id: String = row.get(0)?;
+            Ok(id)
+        })?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
     }
 
     /// Mandatory acceptance tests that have no current passing verdict.
