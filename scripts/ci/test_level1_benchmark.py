@@ -663,7 +663,7 @@ class CandidateIntegrityTest(unittest.TestCase):
     def test_rejects_an_incorrect_toolchain_record(self):
         def mutate(manifest):
             manifest["toolchain"]["rustc"] = "rustc 0.0.0 (lie)"
-        result = self.verify(self.copied_manifest(mutate))
+        result = self.verify(self.rescaled_manifest(mutate))
         if not self.rust_available():
             self.assertIn("toolchain rustc", result.stderr)
             return
