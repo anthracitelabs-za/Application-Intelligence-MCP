@@ -541,33 +541,36 @@ impl Store {
             &normalized,
             status_value,
         )?;
-        if created {
-            for (relation_type, target) in relationships {
-                let target_exists: Option<String> = transaction
-                    .query_row(
-                        "SELECT id FROM records WHERE id = ?1 AND project = ?2",
-                        params![target, self.project],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                if target_exists.is_none() {
-                    // Dropping the transaction rolls the record back with it.
-                    return Err(Error::invalid(format!(
-                        "cannot create relationship: {target} is not a record in this project"
-                    )));
-                }
-                transaction.execute(
-                    "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        self.project,
-                        record_id,
-                        relation_type.as_str(),
-                        target,
-                        now()
-                    ],
-                )?;
+        // AUD-031: relationships are written on every ingestion, not only on the
+        // first. A duplicate is a no-op for the record itself, but the caller may
+        // have brought new relationships with it — dropping them lost the
+        // enrichment and reported success. `INSERT OR IGNORE` makes the repeat a
+        // no-op for relationships that already exist.
+        for (relation_type, target) in relationships {
+            let target_exists: Option<String> = transaction
+                .query_row(
+                    "SELECT id FROM records WHERE id = ?1 AND project = ?2",
+                    params![target, self.project],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if target_exists.is_none() {
+                // Dropping the transaction rolls the record back with it.
+                return Err(Error::invalid(format!(
+                    "cannot create relationship: {target} is not a record in this project"
+                )));
             }
+            transaction.execute(
+                "INSERT OR IGNORE INTO relationships(project, source, type, target, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.project,
+                    record_id,
+                    relation_type.as_str(),
+                    target,
+                    now()
+                ],
+            )?;
         }
         transaction.commit()?;
         let record = self.get(&record_id)?;

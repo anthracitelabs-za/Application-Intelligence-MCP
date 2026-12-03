@@ -1732,3 +1732,196 @@ fn a_decomposition_element_without_substance_fails_g02() {
     );
     let _ = claim;
 }
+
+#[test]
+fn re_ingesting_an_item_does_not_lose_its_relationships() {
+    // AUD-031: ingesting the same inventory item twice is meant to be a no-op, not
+    // a duplicate. What happens to a relationship added between the two ingestions
+    // is the question: if the second ingestion replaces the record, an enrichment
+    // quietly disappears and the item reverts to unexamined.
+    let dir = workspace("rt13");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    let item = record_id(&ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted"
+        }),
+    ));
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "ExportAsPdf symbol",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x4120",
+            "collection_method": "static analysis",
+            "observation": "The symbol is present and referenced by the menu handler",
+            "confidence": "observed"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": item, "type": "supported_by", "target": evidence
+        }),
+    );
+
+    // The same item again — as a re-run of discovery would produce.
+    let again = ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted"
+        }),
+    );
+    assert_eq!(
+        again["created"],
+        json!(false),
+        "the duplicate is recognised, not inserted: {again}"
+    );
+
+    let inspected = client.call(
+        "inspect",
+        json!({ "slug": "full", "action": "relationships", "id": item }),
+    );
+    let relationships = serde_json::to_string(&inspected).unwrap();
+    assert!(
+        relationships.contains(&evidence),
+        "the enrichment survives re-ingestion: {inspected}"
+    );
+}
+
+#[test]
+fn re_ingesting_an_item_cannot_downgrade_its_recorded_progress() {
+    // AUD-031: a re-run of discovery re-sends items it already found. If that
+    // overwrites the status, an item the investigator has since examined reverts to
+    // `unaccounted` and the progress is lost — the enrichment is undone by the very
+    // act of re-observing. A duplicate must not be able to move work backwards.
+    let dir = workspace("rt13b");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "unaccounted"
+        }),
+    );
+    // The investigator examines it.
+    ingest(
+        &mut client,
+        "full",
+        "status",
+        json!({
+            "kind": "inventory",
+            "id": "INV-000001",
+            "status": "accounted"
+        }),
+    );
+    // Discovery is re-run and re-sends the same item, still unaccounted in its own
+    // output — it knows nothing about the examination.
+    ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "unaccounted"
+        }),
+    );
+
+    let inspected = client.call(
+        "inspect",
+        json!({ "slug": "full", "action": "record", "id": "INV-000001" }),
+    );
+    assert_eq!(
+        inspected["record"]["status"],
+        json!("accounted"),
+        "a duplicate observation does not undo the investigation: {inspected}"
+    );
+}
+
+#[test]
+fn a_duplicate_ingestion_still_enriches_its_relationships() {
+    // AUD-031: relationships were written only when the record was first created
+    // (`if created`). A re-run of discovery that re-sends an item *with* new
+    // relationships therefore discarded them silently — the enrichment a duplicate
+    // ingestion is supposed to contribute was dropped, and the caller was told the
+    // record already existed as if nothing had been lost.
+    let dir = workspace("rt13c");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    let item = record_id(&ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted"
+        }),
+    ));
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "ExportAsPdf symbol",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x4120",
+            "collection_method": "static analysis",
+            "observation": "The symbol is present",
+            "confidence": "observed"
+        }),
+    ));
+
+    // Second discovery pass: same item, now with the evidence it found.
+    let again = ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted",
+            "relationships": [
+                { "type": "supported_by", "target": evidence }
+            ]
+        }),
+    );
+    assert_eq!(again["created"], json!(false), "recognised as a duplicate");
+
+    let inspected = client.call(
+        "inspect",
+        json!({ "slug": "full", "action": "relationships", "id": item }),
+    );
+    let relationships = serde_json::to_string(&inspected).unwrap();
+    assert!(
+        relationships.contains(&evidence),
+        "the relationships supplied by the duplicate are recorded: {inspected}"
+    );
+}
