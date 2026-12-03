@@ -15,7 +15,10 @@ build_only=""
 [ "${1:-}" = "--build-only" ] && build_only=1
 
 out="versions/1.1.0"
-rm -rf "$out"
+# Remove build products, not the directory. `rm -rf "$out"` also deleted the tracked
+# artifact-hashes.txt, so a --build-only run left a deleted tracked file and dirtied
+# the tree — the same failure it was added to prevent.
+rm -rf "$out/target" "$out/src"
 mkdir -p "$out/src"
 cp reference/Cargo.toml "$out/Cargo.toml"
 python3 - "$out" <<'PY'

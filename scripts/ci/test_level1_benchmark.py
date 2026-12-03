@@ -512,6 +512,41 @@ class CiBuildHygieneTest(unittest.TestCase):
         self.assertIn("./build-1.1.0.sh --build-only", workflow,
                       "CI must not let the 1.1.0 build rewrite artifact-hashes.txt")
 
+    def test_build_only_leaves_tracked_files_untouched(self):
+        """The regression that reached CI twice: a --build-only run deleted a tracked file.
+
+        `rm -rf versions/1.1.0` removed artifact-hashes.txt along with the build products,
+        so the tree went dirty and the frozen-candidate check failed. Testing that the
+        flag exists did not catch it; running the script does.
+        """
+        directory = tempfile.mkdtemp(prefix="build-only-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = os.path.join(directory, "level1")
+        shutil.copytree(os.path.join(ROOT, "benchmark", "level1"), target)
+        before = set()
+        for base, dirs, names in os.walk(os.path.join(target, "versions", "1.1.0")):
+            # `target` is a directory, so it must be pruned from dirs. Filtering on the
+            # file name recorded every build product as expected and then reported its
+            # removal as a lost tracked file.
+            dirs[:] = [d for d in dirs if d != "target"]
+            for name in names:
+                before.add(os.path.join(base, name))
+        result = subprocess.run(["./build-1.1.0.sh", "--build-only"], cwd=target,
+                                capture_output=True, text=True, timeout=300,
+                                env={**os.environ, "CARGO_NET_OFFLINE": "false"})
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        after = set()
+        for base, dirs, names in os.walk(os.path.join(target, "versions", "1.1.0")):
+            dirs[:] = [d for d in dirs if d != "target"]
+            for name in names:
+                after.add(os.path.join(base, name))
+        self.assertEqual(sorted(before - after), [],
+                         "a --build-only run removed tracked files")
+        hashes = os.path.join(target, "versions", "1.1.0", "artifact-hashes.txt")
+        self.assertTrue(os.path.exists(hashes),
+                        "--build-only must preserve the recorded artifact identity")
+
+
     def test_every_ci_build_script_supports_build_only(self):
         for script in ("benchmark/level1/build-reference.sh",
                        "benchmark/level1/build-1.1.0.sh"):
