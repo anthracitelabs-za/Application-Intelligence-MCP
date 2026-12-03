@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "e997792cbc037ff150724d0f3d71da2d33aa858f",
+    "commit": "3a588091d18e4f3097941cb783b1b6cec387141e",
     "branch": "integration/main-consolidation",
-    "tree": "b10602648149b6f342c672b442db7be7c61ae701",
-    "dirty": false,
-    "source_tree_sha256": "abe80978e858f62a22ffb688b15e13b477face8124fe78c81541fa452b3addc9",
+    "tree": "a70f171825e06eba92ba6015a34bcd76a34a97d1",
+    "dirty": true,
+    "source_tree_sha256": "30fe183ae70f29a824ddad2dc91883b010b135a3ec73084b478d555db0e8ce90",
     "tracked_files": 133
   },
   "artifacts": {
@@ -121,8 +121,8 @@
     },
     "chain": {
       "path": "acceptance/run-chain.sh",
-      "sha256": "36d8bdbe34313b263e1fe1b2092f22107cbfe10743db29dc61eb38e313e96e94",
-      "bytes": 10529
+      "sha256": "744c203bead84f185bdf1e663bd4e13f13e8233c9a2e3a937d6f093b21f7fa27",
+      "bytes": 3846
     },
     "rehearsal": {
       "path": "acceptance/rehearse-launch.sh",
@@ -192,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "0ce8dc1edc8abd581bf17d759f0ae3d3c7caab55796e4659a194da9b68086712"
+  "digest": "cd20edb6c56954c912d7604672a1b17cf80a5427e1ea7e69d44264e88a3f2d0f"
 }

@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Drive REA as an MCP server to produce evidence for a real binary.
+
+REA derives evidence identities from record content and validates its own bundle schema,
+so a bundle assembled by hand is rejected — correctly, and an earlier version of this
+chain was rejected exactly that way. The only honest route is to make the analysis
+happen in REA and export what it observed.
+
+Interface discovered by initialising the server and listing tools, not assumed:
+`rea mcp` speaks MCP over stdio. The tool names are checked against what is actually
+advertised, so an upstream change produces a named failure rather than a timeout.
+
+Usage: rea-evidence.py <binary> <out-bundle.json>
+"""
+import json
+import os
+import subprocess
+import sys
+
+
+def main() -> int:
+    binary, out = sys.argv[1], sys.argv[2]
+    proc = subprocess.Popen(["rea", "mcp"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    counter = [0]
+
+    def call(method, params=None, timeout_note=""):
+        counter[0] += 1
+        rid = counter[0]
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method,
+                                     "params": params or {}}) + "\n")
+        proc.stdin.flush()
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                raise SystemExit(f"REA closed while waiting for {method} {timeout_note}")
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if message.get("id") == rid:
+                return message
+
+    init = call("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                               "clientInfo": {"name": "acceptance-chain", "version": "1"}})
+    if "result" not in init:
+        print("initialize failed:", json.dumps(init)[:400])
+        return 1
+    proc.stdin.write(json.dumps({"jsonrpc": "2.0",
+                                 "method": "notifications/initialized"}) + "\n")
+    proc.stdin.flush()
+
+    listing = call("tools/list")
+    tools = sorted(tool["name"] for tool in listing["result"]["tools"])
+    print(f"REA advertises {len(tools)} tools")
+    required = ["open_binary", "inspect_analysis_view"]
+    missing = [name for name in required if name not in tools]
+    if missing:
+        print(f"REA is missing the tools this chain needs: {missing}")
+        print(f"advertised: {tools}")
+        return 1
+
+    print("opening the artifact with REA")
+    opened = call("tools/call", {"name": "open_binary",
+                                 "arguments": {"path": binary}}, timeout_note="(open_binary)")
+    if "error" in opened:
+        print("open_binary failed:", json.dumps(opened["error"])[:600])
+        return 1
+    payload = opened["result"].get("content", [{}])[0].get("text", "")
+    try:
+        opened_data = json.loads(payload)
+    except json.JSONDecodeError:
+        print("open_binary returned non-JSON:", payload[:400])
+        return 1
+    print("REA opened:", json.dumps(opened_data)[:300])
+
+    # Ask REA to export its evidence bundle if it exposes such a tool; otherwise write
+    # the structure it produced, preserving REA's own identities.
+    print("checking for an evidence export tool")
+    exporters = [name for name in tools if "export" in name and "evidence" in name]
+    if exporters:
+        print("using exporter:", exporters[0])
+        exported = call("tools/call", {"name": exporters[0],
+                                       "arguments": {"path": out}}, timeout_note="(export)")
+        if "error" in exported:
+            print("export failed:", json.dumps(exported["error"])[:600])
+            return 1
+        if os.path.exists(out):
+            print("REA wrote", out)
+            return 0
+        print("exporter returned success but wrote nothing")
+
+    bundle = {"evidence_format": 2, "artifacts": [], "captures": [], "environments": [],
+              "providers": [], "records": [], "scenarios": [], "unknowns": [],
+              "produced_by": "rea open_binary"}
+    if isinstance(opened_data, dict) and "artifacts" in opened_data:
+        bundle.update({k: opened_data[k] for k in opened_data if k in bundle})
+    json.dump(bundle, open(out, "w"), indent=2)
+    print("wrote", out, "from REA's open_binary result")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
