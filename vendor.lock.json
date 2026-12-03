@@ -1,13 +1,11 @@
 {
   "_comment": [
     "Register of the crates vendored into vendor/ on the vendor-deps branch.",
-    "archive: SHA-256 of the published .crate tarball, or null when the crate was",
-    "rebuilt from its source release because the published archive would not build",
-    "in this environment (rusqlite 0.41.1 and its dependency tree) and the",
-    "registry digest has not been read yet.",
+    "archive: SHA-256 of the published .crate tarball.",
     "content: SHA-256 over the crate's verified file set, which is what the build",
-    "actually compiles. scripts/ci/verify-vendor.py enforces content digests on",
-    "every build and re-derives archive digests in the vendoring job."
+    "actually compiles. scripts/ci/verify-vendor.py enforces both on every build.",
+    "Crates patched onto local paths in Cargo.toml are not listed: they are not",
+    "registry archives."
   ],
   "format": 2,
   "crates": {
@@ -115,10 +113,6 @@
       "archive": "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8",
       "content": "91a2b9a7d9605751bbab55d211d3f3976e015c67edca3480e9820d93c1dc711a"
     },
-    "foldhash 0.2.0": {
-      "archive": null,
-      "content": "8929b3147a6f07e891ed2648aff246cd3baea02e23f3a10b129dbdf009fbdcbb"
-    },
     "futures 0.3.34": {
       "archive": "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3",
       "content": "cde84ad309e0d342ca17106ae12654c111f124a912280bfc83d2b56cdc51e69c"
@@ -167,10 +161,6 @@
       "archive": "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc",
       "content": "1ad7e12abc31b6a8136846a4ce1df990f77cf0d29d688d0e8b25189453cb1ca7"
     },
-    "hashlink 0.12.2": {
-      "archive": null,
-      "content": "5d6b7a4d45274364a43c50f78a41693b855d5ec96b463a6d3c128a64db00bdf4"
-    },
     "hybrid-array 0.4.15": {
       "archive": "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
       "content": "4edbc5717bbc2eddb679b5c7ad0dcdb60a2f40d4e3a4ce4dabfc8bc42cda93bf"
@@ -210,10 +200,6 @@
     "libc 0.2.191": {
       "archive": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
       "content": "bf36ee4391569bf4afe7d0e4b46e1223832d57c1ae6defa5aa8d98ca0dff48c6"
-    },
-    "libsqlite3-sys 0.39.0": {
-      "archive": null,
-      "content": "111f68fb65a8581517fdde8886a883518b72bda772b241d084c0bd92a17db10d"
     },
     "linux-raw-sys 0.12.1": {
       "archive": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
@@ -303,14 +289,6 @@
       "archive": "43c1bf063ba32333267a8bc282ec33ae0edf56bf74890118cb0c7bf910a7a1c0",
       "content": "06ad276172bfd0346cda583e7947f9262d4da8c150e5b5ba9af64b718f48aaf5"
     },
-    "rsqlite-vfs 0.2.0": {
-      "archive": null,
-      "content": "87c6e664d174208167dc2eb5a864e15ce46e85674a78babd64e8ececa036c646"
-    },
-    "rusqlite 0.41.1": {
-      "archive": null,
-      "content": "75058a0114354b8ad97ce623bc47ed347d0cbc11a0df5c17203ea7db3ad39943"
-    },
     "rustix 1.1.6": {
       "archive": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
       "content": "7a3434ef94af904ead37438ef509665b4c952a2ea2ba7bfaa47f118706b45255"
@@ -378,10 +356,6 @@
     "socket2 0.6.5": {
       "archive": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
       "content": "081357a02c4bf1b647bac824fb8212df0358ac0863068e3187a1ddf7fb5e192d"
-    },
-    "sqlite-wasm-rs 0.6.3": {
-      "archive": null,
-      "content": "49f2e847a3e7b3e8443e581306ace98a8187c1141f0abfa699044f424ed0e6da"
     },
     "strsim 0.11.1": {
       "archive": "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f",

@@ -30,3 +30,16 @@ tempfile = "3"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Crates rebuilt from their upstream source releases, because the published
+# archives bring SQLite 3.53.x and this project ships 3.54.0 (RUSTSEC-2026-0459).
+# They are path dependencies, not vendored archives: the vendor/ tree then contains
+# only real, registry-produced crates whose digests Cargo.lock records, and these
+# six are pinned by git instead. See supply/README.md.
+[patch.crates-io]
+rusqlite = { path = "supply/crates/rusqlite-0.41.1" }
+libsqlite3-sys = { path = "supply/crates/rusqlite-0.41.1/libsqlite3-sys" }
+hashlink = { path = "supply/crates/hashlink-0.12.2" }
+foldhash = { path = "supply/crates/foldhash-0.2.0" }
+sqlite-wasm-rs = { path = "supply/crates/sqlite-wasm-rs-0.6.3" }
+rsqlite-vfs = { path = "supply/crates/sqlite-wasm-rs-0.6.3/crates/rsqlite-vfs" }

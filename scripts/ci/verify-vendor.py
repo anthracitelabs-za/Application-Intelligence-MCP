@@ -46,6 +46,22 @@ def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
     raise SystemExit(1)
 
 
+def patched_packages(root: str) -> set[str]:
+    """Names patched onto local paths in Cargo.toml.
+
+    A `[patch.crates-io]` entry replaces the registry crate with a path
+    dependency, so that crate is legitimately absent from vendor/ and has no
+    registry archive to pin.
+    """
+    manifest_path = os.path.join(root, "Cargo.toml")
+    if not os.path.exists(manifest_path):
+        return set()
+    with open(manifest_path, "rb") as handle:
+        manifest = tomllib.load(handle)
+    patch = manifest.get("patch", {}).get("crates-io", {})
+    return set(patch)
+
+
 def lock_packages(root: str) -> dict[str, str]:
     with open(os.path.join(root, "Cargo.lock"), "rb") as handle:
         lock = tomllib.load(handle)
@@ -126,6 +142,7 @@ def main() -> None:
     if not locked:
         fail("Cargo.lock lists no registry packages")
 
+    patched = patched_packages(root)
     directories = sorted(
         name for name in os.listdir(vendor) if os.path.isdir(os.path.join(vendor, name))
     )
@@ -148,7 +165,7 @@ def main() -> None:
         seen.add(key)
         total_files += verify_files(path)
 
-    missing = sorted(set(locked) - seen)
+    missing = sorted(key for key in set(locked) - seen if key.split(" ")[0] not in patched)
     if missing:
         fail("Cargo.lock requires crates that are not vendored: " + ", ".join(missing))
 
@@ -185,9 +202,15 @@ def main() -> None:
                 f"note: {len(unpinned)} crate(s) have no published-archive digest yet: "
                 + ", ".join(sorted(unpinned))
             )
-        unknown = sorted(set(recorded) - set(directories_keys(directories, vendor)))
+        unknown = sorted(
+            key
+            for key in set(recorded) - directories_keys(directories, vendor)
+            if key.split(" ")[0] not in patched
+        )
         if unknown:
             fail("vendor.lock.json pins crates that are not vendored: " + ", ".join(unknown))
+        if patched:
+            print("patched onto local paths (not vendored): " + ", ".join(sorted(patched)))
 
     print(
         f"vendor verified: {len(seen)} crates, {total_files} files, "

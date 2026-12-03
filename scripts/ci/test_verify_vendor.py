@@ -94,6 +94,18 @@ class VerifyVendor(unittest.TestCase):
         result = self.run_verifier("--strict")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_patched_crate_is_not_expected_in_vendor(self) -> None:
+        # A crate patched onto a local path replaces the registry crate, so
+        # Cargo.lock lists it without a source and vendor/ must not contain it.
+        with open(os.path.join(self.root, "Cargo.toml"), "w", encoding="utf-8") as handle:
+            handle.write('[package]\nname = "demo"\nversion = "0.1.0"\n\n')
+            handle.write('[patch.crates-io]\nother = { path = "supply/other" }\n')
+        with open(os.path.join(self.root, "Cargo.lock"), "a", encoding="utf-8") as handle:
+            handle.write('\n[[package]]\nname = "other"\nversion = "0.1.0"\n')
+        result = self.run_verifier("--strict")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("patched onto local paths", result.stdout)
+
     def test_a_modified_file_is_caught(self) -> None:
         with open(os.path.join(self.vendor, "demo-1.2.3", "lib.rs"), "w") as handle:
             handle.write("pub fn evil() {}\n")

@@ -27,47 +27,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      # The vendoring job needs the repository's recorded vendor set as an input:
-      # some crates are rebuilt from source releases because their published
-      # archives are not usable here, and are never on crates.io in that form.
-      - uses: ./.github/actions/checkout-vendor
-        # A first run has no vendor-deps branch yet; the fetch then fails and the
-        # job vendors from crates.io alone, which is the original behaviour.
-        continue-on-error: true
-      - name: Apply crates rebuilt from source releases
-        # Six crates cannot come from their published archives here: rusqlite
-        # 0.41.1 and its dependency tree were cut from the upstream source
-        # releases to ship SQLite 3.54.0 (RUSTSEC-2026-0459). Their exact content
-        # is checked in, with a digest, and extracted here before `cargo vendor`
-        # reconciles the rest from crates.io.
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, json, zipfile
-          expected = json.load(open("supply/vendor-overrides.json"))["sha256"]
-          actual = hashlib.sha256(open("supply/vendor-overrides.zip", "rb").read()).hexdigest()
-          if actual != expected:
-              raise SystemExit(f"vendor overrides digest {actual} does not match {expected}")
-          import os
-          os.makedirs("vendor", exist_ok=True)
-          with zipfile.ZipFile("supply/vendor-overrides.zip") as bundle:
-              bundle.extractall(".")
-          print(f"applied {len(json.load(open('supply/vendor-overrides.json'))['crates'])} rebuilt crates")
-          PY
       - name: Fetch crates and vendor them
         run: |
           set -uo pipefail
           # The workflow log is the only diagnostics channel in this environment.
           exec > >(tee /tmp/job-log.txt) 2>&1
           set -x
-          # Start from the repository's recorded set when it was fetched, then
-          # let `cargo vendor` reconcile it with Cargo.lock. Rebuilding from a
-          # pristine registry fetch is the fallback when it was not.
-          if [ -f .cargo/config.toml ]; then
-            cargo vendor --versioned-dirs vendor >> /tmp/vendor-reconcile.log 2>&1 || \
-              echo "reconcile left the recorded set as fetched" >> /tmp/vendor-reconcile.log
-            cat /tmp/vendor-reconcile.log >> /tmp/job-log.txt
-          fi
+          # The working tree must resolve from the registry, not from a vendor
+          # directory that does not exist yet. Crates patched onto local paths in
+          # Cargo.toml are compiled from their source trees, not fetched.
           rm -f .cargo/config.toml
           status=0
           for attempt in 1 2 3 4 5; do
@@ -81,7 +49,11 @@ jobs:
             echo "::error::cargo fetch failed"
             tail -c 3000 /tmp/job-log.txt | tr '\n' ' '
           else
+            rm -rf vendor
             cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
+            # The vendoring job is the one place that can read the registry, so it
+            # records the published archive digests and content digests for review.
+            python3 scripts/ci/publish-vendor-register.py >> /tmp/job-log.txt 2>&1 || status=$?
           fi
           echo "$status" > /tmp/status
       # Publish through the API: this environment cannot download step logs, and
@@ -116,6 +88,10 @@ jobs:
       # adversarial tests run before anything is built with the vendor tree.
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
+      # A zero checksum in Cargo.lock is a false statement about a crate's
+      # content. It must have been filled in by the vendoring job.
+      - name: Cargo.lock checksums are not placeholders
+        run: python3 scripts/ci/lock-digests.py --check
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy

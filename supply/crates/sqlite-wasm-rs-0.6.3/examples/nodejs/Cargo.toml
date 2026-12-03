@@ -1,0 +1,12 @@
+[package]
+name = "nodejs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wasm-bindgen = { version = "0.2.128", default-features = false }
+sqlite-wasm-rs = { path = "../..", features = ["wasm-bindgen"] }
+wasm-bindgen-futures = "0.4.78"
+
+[lib]
+crate-type = ["cdylib"]

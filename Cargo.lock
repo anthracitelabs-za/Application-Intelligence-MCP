@@ -233,8 +233,6 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 [[package]]
 name = "foldhash"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 
 [[package]]
 name = "futures"
@@ -357,8 +355,6 @@ dependencies = [
 [[package]]
 name = "hashlink"
 version = "0.12.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 dependencies = [
  "hashbrown",
 ]
@@ -457,8 +453,6 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libsqlite3-sys"
 version = "0.39.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 dependencies = [
  "cc",
  "pkg-config",
@@ -662,8 +656,6 @@ dependencies = [
 [[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 dependencies = [
  "thiserror",
 ]
@@ -671,8 +663,6 @@ dependencies = [
 [[package]]
 name = "rusqlite"
 version = "0.41.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 dependencies = [
  "bitflags",
  "fallible-iterator",
@@ -853,8 +843,6 @@ dependencies = [
 [[package]]
 name = "sqlite-wasm-rs"
 version = "0.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 dependencies = [
  "cc",
  "rsqlite-vfs",

@@ -57,8 +57,14 @@ the `vendor-deps` branch, and local builds consume it:
 ```
 git fetch origin vendor-deps
 mkdir -p .cargo
-git show FETCH_HEAD:vendor-deps.tar > /tmp/vendor-deps.tar
-tar --extract --file /tmp/vendor-deps.tar --directory .
+# The archive is published in parts (GitHub rejects blobs above ~100 MB).
+parts=$(git show FETCH_HEAD:vendor-deps.zip.parts)
+: > /tmp/vendor-deps.zip
+for i in $(seq 0 $((parts - 1))); do
+  git show "FETCH_HEAD:vendor-deps.zip.part$(printf '%03d' "$i")" >> /tmp/vendor-deps.zip
+done
+python3 -c 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(".")' /tmp/vendor-deps.zip
+python3 scripts/ci/verify-vendor.py --strict
 cat > .cargo/config.toml <<'EOF'
 [source.crates-io]
 replace-with = "vendored-sources"
@@ -98,7 +104,7 @@ re-validating the adapters.
 
 | Job | Purpose |
 |---|---|
-| `vendor` | fetch crates, vendor them, publish `vendor-deps.tar` |
+| `vendor` | fetch crates, vendor them, publish the archive and refresh `vendor.lock.json` |
 | `quality` | fmt, clippy (`-D warnings`), unit tests, protocol tests |
 | `security` | cargo-audit, cargo-deny, CycloneDX SBOM via Syft |
 | `upstream` | pinned upstream clones, contract tests, REA and Unwind verification |
