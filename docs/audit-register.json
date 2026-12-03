@@ -572,9 +572,10 @@
         "scripts/ci/test_upstream_scripts.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "quality and upstream jobs",
-      "remaining_limitations": "Live Unwind integration is demonstrated. REA and Companion live execution remain fixture-based; see the traceability document's open items.",
-      "independent_acceptance": "not_independently_accepted"
+      "ci_evidence": "upstream job step 'Unwind coverage parity' in run 47058119894 (job 144086759419): verify-unwind.sh ran the pinned scanner at revision 32f1c80 and its comparison printed 'Live Unwind scan agrees with the committed manifest on 3 files', then the single success line 'Unwind verification passed: fixture regression and live integration'.",
+      "remaining_limitations": "Live integration is demonstrated in the narrow sense that the pinned upstream scanner executes and its output matches the committed manifest. It is not a complete application investigation: the scan target is a three-file fixture source tree, and it exercises Unwind's inventory and candidate extraction only. No Build Package has been produced from a live scan, and Ghidra analysis of a compiled application, Companion execution and runtime investigation remain outstanding. The script also writes the manifest into the copied source tree during a scan, which later comparisons tolerate.",
+      "independent_acceptance": "not_independently_accepted",
+      "operational_verification": "demonstrated by CI run 47058119894"
     },
     {
       "id": "AUD-026",

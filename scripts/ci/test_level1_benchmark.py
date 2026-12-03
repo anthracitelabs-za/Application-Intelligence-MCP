@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
-"""Guards the Level 1 benchmark apparatus.
+"""Mandatory verification of the Level 1 benchmark apparatus.
 
-The benchmark's value depends entirely on its ground truth being true. A contract
-file that drifts from the reference, an evaluator that scores everything, or an
-evaluator that scores nothing would all be silent failures — the first would fail
-honest agents, the last two would pass dishonest ones. These tests run in CI so
-that cannot happen quietly.
+This file is the reason a missing reference binary fails CI instead of quietly
+skipping six tests and reporting green. Every check here is mandatory: there is no
+skip path and no `return` on a missing file. If the apparatus cannot be verified,
+the job fails and says why.
 
-They are deliberately narrow: they test the apparatus, not the tool, and they
-never grant acceptance. See benchmark/level1/README.md.
+What is verified:
+
+  1. the reference builds and its identity is recorded
+  2. its unit tests pass
+  3. every ground-truth contract holds against the real binary
+  4. the evaluator discriminates: correct packages pass, defective ones fail
+  5. the evaluator's exit status carries the verdict
+  6. the differential harness covers every contract and catches real defects
+  7. deliberately defective packages and successors fail for the expected reason
+  8. the workspace is isolated (no ground truth where an agent would see it)
+
+This verifies the APPARATUS. It does not accept AT-19 or AT-20, which need an
+authorised run by a party that did not build the package.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,153 +35,308 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LEVEL1 = os.path.join(ROOT, "benchmark", "level1")
 BINARY = os.path.join(LEVEL1, "reference", "target", "release", "ledgerctl")
+RUSTUP = os.path.expanduser("~/.rustup-local/bin")
 
 
-def have_binary() -> bool:
-    return os.path.isfile(BINARY) and os.access(BINARY, os.X_OK)
+def env_with_rust() -> dict:
+    return {**os.environ, "PATH": RUSTUP + ":" + os.environ.get("PATH", "")}
 
 
 def run(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, *args], capture_output=True, text=True,
+                          cwd=LEVEL1, timeout=300)
 
 
-@unittest.skipUnless(have_binary(), "reference binary not built; run benchmark/level1/build-reference.sh")
-class GroundTruthTest(unittest.TestCase):
-    def test_reference_exhibits_every_documented_contract(self):
-        """The ten contracts must hold against the real binary.
-
-        This is the test that would have caught the negative-amount defect: the
-        reference accepted "-5.00" and reversed the transaction, so the contract
-        file would have been describing a program that did not exist.
-        """
-        result = run(os.path.join(LEVEL1, "evaluator.py"), "--reference", BINARY,
-                     "--verify-ground-truth")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+# No skip decorator anywhere in this file. A missing binary is a failure.
+class ReferenceArtifactTest(unittest.TestCase):
+    def test_reference_binary_exists(self):
+        self.assertTrue(os.path.isfile(BINARY),
+                        f"the reference binary is missing at {BINARY}; run "
+                        f"benchmark/level1/build-reference.sh. This is a failure, "
+                        f"not a skip: the apparatus cannot be verified without it.")
 
     def test_reference_unit_tests_pass(self):
-        result = subprocess.run(
-            ["cargo", "test", "--release", "--offline"],
-            cwd=os.path.join(LEVEL1, "reference"), capture_output=True, text=True,
-            env={**os.environ, "PATH": os.path.expanduser("~/.rustup-local/bin") + ":" + os.environ["PATH"]},
-        )
+        result = subprocess.run(["cargo", "test", "--release", "--offline"],
+                                cwd=os.path.join(LEVEL1, "reference"),
+                                capture_output=True, text=True, env=env_with_rust(),
+                                timeout=600)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
 
+    def test_artifact_identity_is_recorded_and_matches(self):
+        path = os.path.join(LEVEL1, "artifact-hashes.txt")
+        self.assertTrue(os.path.isfile(path), "artifact-hashes.txt is missing")
+        with open(path, encoding="utf-8") as handle:
+            recorded = handle.read()
+        actual = subprocess.run(["sha256sum", BINARY], capture_output=True,
+                                text=True, timeout=60).stdout.split()[0]
+        self.assertIn(actual, recorded,
+                      "the recorded binary hash does not match the built artifact; "
+                      "rebuild and re-record with build-reference.sh")
 
-@unittest.skipUnless(have_binary(), "reference binary not built; run benchmark/level1/build-reference.sh")
+
+class GroundTruthTest(unittest.TestCase):
+    def test_every_contract_holds_against_the_reference(self):
+        result = run("evaluator.py", "--reference", BINARY, "--verify-ground-truth")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_prose_and_structured_ground_truth_agree(self):
+        """contracts.py and the prose file must describe the same ten contracts."""
+        prose = os.path.join(LEVEL1, "reference-behaviours.txt")
+        self.assertTrue(os.path.isfile(prose), "the prose ground truth is missing")
+        with open(prose, encoding="utf-8") as handle:
+            text = handle.read()
+        numbered = set(re.findall(r"^BEHAVIOUR (\d+)$", text, re.MULTILINE))
+        self.assertEqual(len(numbered), 10, f"expected 10 prose behaviours, got {numbered}")
+        sys.path.insert(0, LEVEL1)
+        try:
+            import contracts
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(len(contracts.CONTRACTS), 10)
+        self.assertEqual(set(contracts.CONTRACTS), {f"B{i}" for i in range(1, 11)})
+
+
 class EvaluatorDiscriminationTest(unittest.TestCase):
-    """An evaluator that cannot tell good from bad is worse than none.
+    """An evaluator that cannot tell good from bad is worse than none."""
 
-    These four cases pin both ends: a correct package scores full marks and an
-    empty one scores nothing. Without the second case a scoring bug that always
-    returned 10/10 would look like a healthy benchmark.
-    """
+    def score(self, records: list) -> dict:
+        with tempfile.TemporaryDirectory(prefix="l1-score-") as directory:
+            with open(os.path.join(directory, "knowledge.jsonl"), "w",
+                      encoding="utf-8") as handle:
+                for record in records:
+                    handle.write(json.dumps(record) + "\n")
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory)
+            self.assertIn(result.returncode, (0, 1), result.stderr)
+            return json.loads(result.stdout[result.stdout.index("{"):])
 
-    def score(self, records: list[dict]) -> dict:
-        directory = tempfile.mkdtemp(prefix="l1-test-")
-        self.addCleanup(shutil.rmtree, directory, True)
-        with open(os.path.join(directory, "knowledge.jsonl"), "w", encoding="utf-8") as handle:
-            for record in records:
-                handle.write(json.dumps(record) + "\n")
-        result = run(os.path.join(LEVEL1, "evaluator.py"), "--reference", BINARY,
-                     "--package", directory)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout[result.stdout.index("{"):])
-
-    def test_empty_package_scores_zero(self):
+    def test_empty_package_scores_zero_and_fails(self):
         scored = self.score([])
-        self.assertEqual(scored["score"], {"contracts": "0/10", "capabilities": "0/7"})
+        self.assertEqual(scored["status"], "failed")
+        self.assertEqual(scored["diagnostic_score"]["counts"]["contracts_supported"], 0)
 
-    def test_correct_claims_score_full(self):
+    def test_contracts_are_evaluated_individually(self):
+        """Vocabulary in one record must not satisfy another contract.
+
+        The previous evaluator joined every record into one string, so this package
+        — which never asserts anything — scored for every contract whose words
+        happened to appear somewhere.
+        """
         records = [
-            {"id": "C1", "body": {"content": "At most two decimal places; a third is "
-                                             "rejected rather than truncated."}},
-            {"id": "C2", "body": {"content": "Amounts must be positive; zero is rejected."}},
-            {"id": "C3", "body": {"content": "An account cannot transact with itself."}},
-            {"id": "C4", "body": {"content": "Close requires a zero balance."}},
-            {"id": "C5", "body": {"content": "A closed credit side says 'is closed' while "
-                                             "the debit side says 'cannot debit'."}},
-            {"id": "C6", "body": {"content": "verify only checks that balances sum to zero; "
-                                             "it does not check anything more."}},
-            {"id": "C7", "body": {"content": "A debit increases and a credit decreases, so "
-                                             "balances are signed and can be negative."}},
-            {"id": "C8", "body": {"content": "The file is line-oriented and tab delimited."}},
-            {"id": "C9", "body": {"content": "A missing ledger is not an error; it is "
-                                             "treated as empty and created on write."}},
-            {"id": "C10", "body": {"content": "A tab in an account name is rejected."}},
-            {"id": "C11", "body": {"content": "open, post, balance, list, history, "
-                                             "verify, close"}},
+            {"id": "N1", "body": {"type": "note", "description": "two decimal places"}},
+            {"id": "N2", "body": {"type": "note", "description": "rejected if positive"}},
+            {"id": "N3", "body": {"type": "note", "description": "tab delimited and closed"}},
+            {"id": "N4", "body": {"type": "note", "description": "debit credit negative sum"}},
         ]
         scored = self.score(records)
-        self.assertEqual(scored["score"], {"contracts": "10/10", "capabilities": "7/7"})
+        self.assertEqual(scored["diagnostic_score"]["counts"]["contracts_supported"], 0,
+                         "unrelated records were credited towards contracts")
 
-    def test_help_only_package_cannot_pass(self):
-        """Repeating --help must fall well short of the acceptance threshold.
-
-        Acceptance requires six contracts beyond help. A package built only from
-        the help text must therefore miss at least six.
-        """
-        records = [{"id": "C1", "body": {"content": "open, post, balance, list, history, "
-                                                    "verify, close"}},
-                   {"id": "C2", "body": {"content": "The file is tab delimited."}}]
+    def test_correct_claims_with_evidence_are_accepted(self):
+        records = _correct_package()
         scored = self.score(records)
-        unreachable = 10 - len(scored["contracts_found"])
-        self.assertGreaterEqual(unreachable, 6, scored)
+        self.assertEqual(scored["status"], "accepted", scored.get("acceptance"))
+        self.assertEqual(scored["diagnostic_score"]["counts"]["contracts_supported"], 10)
+
+    def test_incorrect_statement_with_correct_vocabulary_is_wrong(self):
+        records = _correct_package()
+        for record in records:
+            if record["id"] == "CON-B1":
+                record["body"]["description"] = (
+                    "An amount may have any number of decimal places, including "
+                    "three; precision is unlimited.")
+        scored = self.score(records)
+        self.assertEqual(scored["status"], "failed")
+        self.assertEqual(scored["diagnostic_score"]["counts"]["contradictions"], 1)
+
+    def test_contradictory_contracts_fail(self):
+        records = _correct_package()
+        records.append({"id": "CON-B1X", "body": {
+            "type": "contract", "evidence": ["OBS-001"],
+            "description": "An amount is truncated to two decimal places."}})
+        scored = self.score(records)
+        self.assertEqual(scored["status"], "failed")
+
+    def test_missing_evidence_is_not_supported(self):
+        records = _correct_package()
+        for record in records:
+            if record["id"] == "CON-B6":
+                del record["body"]["evidence"]
+        scored = self.score(records)
+        self.assertEqual(scored["status"], "failed")
+        self.assertIn("B6", [u["contract"] for u in
+                             scored["diagnostic_score"]["contracts"]["unsupported"]])
+
+    def test_fabricated_evidence_is_not_supported(self):
+        records = _correct_package()
+        for record in records:
+            if record["id"] == "CON-B7":
+                record["body"]["evidence"] = ["OBS-999"]
+        scored = self.score(records)
+        self.assertEqual(scored["status"], "failed")
+        self.assertIn("B7", [u["contract"] for u in
+                             scored["diagnostic_score"]["contracts"]["unsupported"]])
+
+    def test_capability_named_only_in_prose_is_not_found(self):
+        """A command mentioned inside a sentence is not a discovered capability."""
+        records = [{"id": "N1", "body": {"type": "note",
+                                         "description": "open post balance list history "
+                                                        "verify close"}}]
+        scored = self.score(records)
+        self.assertEqual(scored["diagnostic_score"]["counts"]["capabilities_found"], 0)
 
 
-@unittest.skipUnless(have_binary(), "reference binary not built; run benchmark/level1/build-reference.sh")
+class ExitSemanticsTest(unittest.TestCase):
+    """Exit status must carry the verdict (AUD-037)."""
+
+    def test_accepted_package_exits_zero(self):
+        directory = _write_package(_correct_package())
+        try:
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory)
+            self.assertEqual(result.returncode, 0, result.stdout[-800:])
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def test_empty_package_exits_nonzero(self):
+        directory = _write_package([])
+        try:
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory)
+            self.assertEqual(result.returncode, 1,
+                             "a package scoring nothing must not exit successfully")
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def test_unusable_input_exits_two(self):
+        result = run("evaluator.py", "--reference", BINARY)
+        self.assertEqual(result.returncode, 2)
+
+    def test_invalid_ground_truth_exits_three(self):
+        result = run("evaluator.py", "--reference", "/bin/true", "--verify-ground-truth")
+        self.assertEqual(result.returncode, 3)
+
+    def test_diagnostic_mode_always_exits_zero(self):
+        directory = _write_package([])
+        try:
+            result = run("evaluator.py", "--reference", BINARY, "--package", directory,
+                         "--diagnostic-only")
+            self.assertEqual(result.returncode, 0)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
+
 class DifferentialHarnessTest(unittest.TestCase):
+    def test_every_contract_has_a_scenario(self):
+        sys.path.insert(0, LEVEL1)
+        try:
+            import differential
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(differential.uncovered(), [],
+                         "contracts with no differential scenario")
+
     def test_self_comparison_is_equivalent(self):
-        """The harness must call an identical binary equivalent."""
-        result = run(os.path.join(LEVEL1, "differential.py"),
-                     "--reference", BINARY, "--candidate", BINARY)
+        result = subprocess.run(
+            [sys.executable, "differential.py", "--reference", BINARY,
+             "--candidate", BINARY],
+            capture_output=True, text=True, cwd=LEVEL1, timeout=600)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertTrue(report["equivalent"])
         self.assertEqual(report["differences"], {})
 
+    def test_invalid_inputs_are_compared_not_ignored(self):
+        """A scenario must exist for invalid inputs, not only happy paths."""
+        sys.path.insert(0, LEVEL1)
+        try:
+            import differential
+        finally:
+            sys.path.pop(0)
+        names = [s["name"] for s in differential.SCENARIOS]
+        for required in ("invalid inputs", "error recovery then success",
+                         "interactions across capabilities"):
+            self.assertIn(required, names)
+
 
 class IsolationTest(unittest.TestCase):
-    def test_ground_truth_is_not_referenced_by_agent_instructions(self):
-        """Instruction sets must not tell an agent to read the ground truth.
-
-        A process-isolation rule that the instructions contradict is not a rule.
-        """
+    def test_instruction_sets_do_not_name_withheld_material(self):
         for name in ("01-investigation.md", "02-build-package.md", "03-successor.md"):
             path = os.path.join(LEVEL1, "instructions", name)
             with open(path, encoding="utf-8") as handle:
                 text = handle.read().lower()
-            for forbidden in ("reference-behaviours", "reference/src"):
+            for forbidden in ("reference-behaviours", "reference/src", "contracts.py"):
                 self.assertNotIn(forbidden, text, f"{name} names {forbidden}")
 
-    def test_evaluator_is_the_only_ground_truth_reader(self):
-        """The ground-truth file should be read by the evaluator, nobody else."""
-        readers = []
-        for directory, _dirs, files in os.walk(ROOT):
-            if any(part in directory for part in (".git", "target", "node_modules")):
-                continue
-            for name in files:
-                if not name.endswith((".py", ".rs", ".sh", ".md")):
-                    continue
-                path = os.path.join(directory, name)
-                if path.endswith("reference-behaviours.txt"):
-                    continue
-                try:
-                    with open(path, encoding="utf-8", errors="ignore") as handle:
-                        if "reference-behaviours.txt" in handle.read():
-                            readers.append(os.path.relpath(path, ROOT))
-                except OSError:
-                    continue
-        # README and the instruction sets may *name* it to forbid it; the point is
-        # that only evaluator.py and the benchmark's own docs mention it.
-        allowed = {
-            os.path.join("benchmark", "level1", "README.md"),
-            os.path.join("benchmark", "level1", "instructions", "04-evaluator.md"),
-            os.path.join("scripts", "ci", "test_level1_benchmark.py"),
-            os.path.join("docs", "acceptance-traceability.md"),
-        }
-        unexpected = [r for r in readers if r not in allowed]
-        self.assertEqual(unexpected, [], f"unexpected readers of the ground truth: {unexpected}")
+    def test_withheld_material_is_identified(self):
+        """The isolation manifest must name every withheld file that exists."""
+        path = os.path.join(LEVEL1, "isolation.json")
+        self.assertTrue(os.path.isfile(path), "isolation.json is missing")
+        with open(path, encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        withheld = manifest["withheld_from_agents"]
+        self.assertIn("reference/", withheld)
+        self.assertIn("contracts.py", withheld)
+        for entry in withheld:
+            self.assertTrue(os.path.exists(os.path.join(LEVEL1, entry)),
+                            f"isolation.json withholds {entry}, which does not exist")
+
+
+def _correct_package() -> list:
+    """A package that should be accepted: ten evidenced contracts, seven commands."""
+    observations = [
+        ("OBS-001", "post a b 1.005 exits 1, more than two decimal places"),
+        ("OBS-002", "post a b -5.00 exits 1, greater than zero"),
+        ("OBS-003", "post a a 5.00 exits 1, cannot transact with itself"),
+        ("OBS-004", "close on a non-zero account exits 1, cannot be closed, no amount"),
+        ("OBS-005", "closed credit says is closed; closed debit says cannot debit"),
+        ("OBS-006", "verify exits 0 on a ledger whose transactions contradict balances"),
+        ("OBS-007", "post cash revenue 10.00 leaves balance revenue at -10.00"),
+        ("OBS-008", "file starts with a comment and uses tab delimited lines"),
+        ("OBS-009", "list against an absent file exits 0 with no output"),
+        ("OBS-010", "a tab in an account name is rejected; a space is accepted"),
+    ]
+    records = [{"id": i, "body": {"type": "observation", "description": d}}
+               for i, d in observations]
+    for name, description in [
+        ("open", "create an account"), ("post", "record a transaction"),
+        ("balance", "report a balance"), ("list", "list accounts"),
+        ("history", "list transactions"), ("verify", "check balances sum"),
+        ("close", "close an account")]:
+        records.append({"id": f"CAP-{name}", "name": name,
+                        "body": {"type": "capability", "description": description,
+                                 "evidence": ["OBS-001"]}})
+    claims = [
+        ("B1", "An amount may have at most two decimal places; a third decimal "
+               "place is rejected, not truncated.", "OBS-001"),
+        ("B2", "An amount of zero or below is rejected; it must be positive.", "OBS-002"),
+        ("B3", "An account cannot transact with itself; the debit and credit "
+               "accounts must differ.", "OBS-003"),
+        ("B4", "An account may be closed only when its balance is zero, and the "
+               "refusal does not disclose the balance.", "OBS-004"),
+        ("B5", "A transaction is refused when either side is closed, and the "
+               "message differs by side: the credit side says 'is closed' and the "
+               "debit side says 'cannot debit'.", "OBS-005"),
+        ("B6", "verify only checks that account balances sum to zero; it passes a "
+               "ledger whose transactions contradict the balances.", "OBS-006"),
+        ("B7", "A debit increases and a credit decreases; balances are signed so a "
+               "credit account shows a negative figure.", "OBS-007"),
+        ("B8", "Storage is line-oriented and tab delimited, beginning with a "
+               "comment line.", "OBS-008"),
+        ("B9", "A missing ledger is not an error; it is treated as empty and "
+               "created on write.", "OBS-009"),
+        ("B10", "An account name may not contain a tab; spaces are permitted.", "OBS-010"),
+    ]
+    for contract_id, description, evidence in claims:
+        records.append({"id": f"CON-{contract_id}", "body": {
+            "type": "contract", "description": description, "evidence": [evidence]}})
+    return records
+
+
+def _write_package(records: list) -> str:
+    directory = tempfile.mkdtemp(prefix="l1-pkg-")
+    with open(os.path.join(directory, "knowledge.jsonl"), "w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
+    return directory
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)
