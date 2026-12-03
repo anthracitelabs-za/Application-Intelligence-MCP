@@ -84,6 +84,32 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def reproduction(manifest: dict) -> dict:
+    """Do the binaries on this machine match the ones the candidate records?
+
+    A bundle may only ship a binary that the frozen manifest describes. When the local
+    build differs, there are two possible fixes and they are not interchangeable: build
+    on the host that produced the candidate, or re-freeze with these binaries as the new
+    candidate. This function answers the question; it does not guess which one applies.
+    """
+    checks = {}
+    for key, relative in (
+        ("mcp_binary", "target/release/application-intelligence-mcp"),
+        ("reference_1_0_0", "benchmark/level1/reference/target/release/ledgerctl"),
+        ("reference_1_1_0", "benchmark/level1/versions/1.1.0/target/release/ledgerctl"),
+    ):
+        artifact = manifest["artifacts"][key]
+        path = os.path.join(ROOT, relative)
+        if not os.path.exists(path):
+            checks[key] = {"present": False, "matches": False,
+                           "recorded": artifact["sha256"]}
+            continue
+        actual = sha256(path)
+        checks[key] = {"present": True, "matches": actual == artifact["sha256"],
+                       "actual": actual, "recorded": artifact["sha256"]}
+    return checks
+
+
 def frozen_manifest() -> dict:
     with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as h:
         return json.load(h)
@@ -711,7 +737,19 @@ def main() -> int:
     args = parser.parse_args()
     out = os.path.abspath(args.out)
 
+    frozen = frozen_manifest()
+    reproduced = reproduction(frozen)
     report = build(out)
+    report["reproduction"] = reproduced
+    if not all(check["matches"] for check in reproduced.values()):
+        # Say what is wrong and what the two remedies are, rather than shipping a bundle
+        # whose verify.py will reject it on the recipient's machine.
+        bad = [k for k, v in reproduced.items() if not v["matches"]]
+        report["problems"].append(
+            "this machine does not reproduce the frozen artifacts: " + ", ".join(bad)
+            + ". Build the bundles on the host that produced the candidate, or re-freeze "
+              "so these binaries become the candidate. Do not distribute a bundle whose "
+              "own verifier will reject it.")
     if not args.skip_proof:
         prove(out, report)
     else:

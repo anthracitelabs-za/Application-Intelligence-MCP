@@ -196,6 +196,15 @@ jobs:
           (cd benchmark/level1 && ./build-reference.sh)
           (cd benchmark/level1 && ./build-1.1.0.sh)
 
+      - name: Record the toolchain and artifact identities
+        # A bundle built here is only comparable with the frozen candidate if the
+        # binaries are byte-identical to the ones the manifest records. Whether they are
+        # is a fact about this runner, so it is printed rather than assumed.
+        run: |
+          set -euo pipefail
+          python3 acceptance/record-identities.py 2>&1 | tee /tmp/toolchain.log || true
+
+
       - name: Generate the bundles, proving each one runs
         run: |
           set -euo pipefail
