@@ -47,6 +47,13 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      # Windows images the checkout path differently, and the vendored source path is
+      # written from the repository root by the action. Recording it makes a path
+      # problem a message rather than a compile error.
+      - name: Show the vendored configuration
+        shell: bash
+        run: cat .cargo/config.toml || echo "no .cargo/config.toml (action did not run)"
+
       - name: Add the target
         run: rustup target add ${{ matrix.target }}
 

@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "a4d6f7048a67700aaa814feadfaf4dbd54acea72",
+    "commit": "8b4e1f3eb9a866de1735fd4f3149bcd8ccc25f1d",
     "branch": "integration/main-consolidation",
-    "tree": "e0a6202712bee20db092531faaf336c50e66a9bf",
-    "dirty": false,
-    "source_tree_sha256": "fe285a1d2c5787c87fe47b5b1a1da1e7983439d2d4a17fec630446c6474e1ac1",
+    "tree": "ee8182ab31611e7dd2e13c118a3a386984a95dba",
+    "dirty": true,
+    "source_tree_sha256": "e3ae2c2c1fcc17873ae528d07ff00daf2eba715b8614c737ede160bd98c4b470",
     "tracked_files": 137
   },
   "artifacts": {
@@ -156,8 +156,8 @@
     },
     "platform_workflow": {
       "path": ".github/workflows/platform-rehearsal.yml",
-      "sha256": "1b68872b4d01acfaf5b73f466a1fd3acc4a68ac227ac73cba9165f70b19eab51",
-      "bytes": 4736
+      "sha256": "8bfc330b25f5b8e3a42185053486a547f6b1660d0a83f7430866c4e8c31e9bcd",
+      "bytes": 5115
     },
     "instruction_investigation": {
       "path": "benchmark/level1/instructions/01-investigation.md",
@@ -222,5 +222,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "29e311f6d3f1dd1eae05ce1f9b1d89ec40055e57462503043bb60d7f587837c9"
+  "digest": "f7811196740faf0ec4f212fd33b661e1a447a26dc936875d64614ecdbd2ea7b8"
 }
