@@ -190,11 +190,35 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build the MCP and both references
+        # Built inside the acceptance image, not on the bare runner, and for a measured
+        # reason. Three artifacts were rebuilt on ubuntu-latest with the same rustc
+        # 1.100.1, host triple and compiler commit as the machine that froze the
+        # manifest, and none matched: same sizes, different digests. With the GNU
+        # build-id removed and the metadata pinned the difference remained, which leaves
+        # the linker — binutils on a rolling Ubuntu against the Debian bookworm one the
+        # candidate was built with. A rustflag cannot reconcile two linkers, so the build
+        # runs where the toolchain is pinned instead.
+        #
+        # The image is the one this workflow builds and verifies two jobs earlier, and
+        # the one the execution chain runs in, so the bundle is produced by the same
+        # environment that is recorded as the candidate's.
         run: |
           set -euo pipefail
-          cargo build --release --locked
-          (cd benchmark/level1 && ./build-reference.sh)
-          (cd benchmark/level1 && ./build-1.1.0.sh)
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/build.log 2>&1 \
+            || { tail -40 /tmp/build.log; exit 1; }
+          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+            bash -c 'cargo build --release --locked \
+                     && cd benchmark/level1 \
+                     && ./build-reference.sh \
+                     && ./build-1.1.0.sh' 2>&1 | tee /tmp/build-artifacts.log
+          # The mounts are root-owned after the container exits; the later steps run as
+          # the runner user and need to read them.
+          sudo chown -R "$(id -u):$(id -g)" target benchmark/level1/reference/target \
+                                              benchmark/level1/versions/1.1.0/target || true
+          # Prove the artifacts are readable before the next step depends on them.
+          sha256sum target/release/application-intelligence-mcp \
+                    benchmark/level1/reference/target/release/ledgerctl \
+                    benchmark/level1/versions/1.1.0/target/release/ledgerctl
 
       - name: Diagnose the reproducibility gap
         # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
