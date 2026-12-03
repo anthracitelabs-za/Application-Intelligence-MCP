@@ -1,10 +1,10 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "32c7da5a06f48b6bf2d8ac6744b605dd556c7c75",
+    "commit": "0aa55838796a79b404bc0e3ba451c6ee2a31a7b8",
     "branch": "integration/main-consolidation",
-    "tree": "b071e243d899bcb996e1ebb4014a8e791b3c037d",
-    "dirty": true,
+    "tree": "897fb80eeb7cf96684e93aaf05840f4af0809644",
+    "dirty": false,
     "source_tree_sha256": "0f033055ea34ef8519d10b1e426e89a1322525e2d450d8b210cc634028a350c1",
     "tracked_files": 133
   },
@@ -192,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "36689ae0f03cc7f5d0dd13d4d14f4f0d5f7b67eca46204e911733eb7520af80d"
+  "digest": "f8b042995009127af7109de7edee86f1429bd24ae68c3a11f70e45c21aad070d"
 }
