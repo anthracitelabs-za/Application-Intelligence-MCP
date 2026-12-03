@@ -64,12 +64,14 @@ else
 fi
 
 say "5. build the Application Intelligence MCP"
-cp -r "$repo" "$work/repo"
-if ( cd "$work/repo" && cargo build --release --offline >/dev/null 2>&1 ); then
-    mcp="$work/repo/target/release/application-intelligence-mcp"
+# The checkout is mounted read-only and has no vendor/ tree, so an offline build cannot
+# resolve dependencies. Building in place is the only honest option: the alternative is
+# vendoring the whole dependency set into the image to save one flag.
+if ( cd "$repo" && cargo build --release > "$work/mcp-build.log" 2>&1 ); then
+    mcp="$repo/target/release/application-intelligence-mcp"
     ok "MCP built sha256=$(sha256sum "$mcp" | cut -d' ' -f1)"
 else
-    no "the MCP did not build"; exit 1
+    no "the MCP did not build"; tail -25 "$work/mcp-build.log"; exit 1
 fi
 
 say "6. the MCP ingests REA evidence and persists it"

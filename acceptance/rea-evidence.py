@@ -72,7 +72,7 @@ def main() -> int:
     except json.JSONDecodeError:
         print("open_binary returned non-JSON:", payload[:400])
         return 1
-    print("REA opened:", json.dumps(opened_data)[:300])
+    print("REA opened:", json.dumps(opened_data)[:1200])
 
     # Ask REA to export its evidence bundle if it exposes such a tool; otherwise write
     # the structure it produced, preserving REA's own identities.
@@ -93,10 +93,22 @@ def main() -> int:
     bundle = {"evidence_format": 2, "artifacts": [], "captures": [], "environments": [],
               "providers": [], "records": [], "scenarios": [], "unknowns": [],
               "produced_by": "rea open_binary"}
-    if isinstance(opened_data, dict) and "artifacts" in opened_data:
-        bundle.update({k: opened_data[k] for k in opened_data if k in bundle})
+    if isinstance(opened_data, dict):
+        for key in bundle:
+            if key in opened_data:
+                bundle[key] = opened_data[key]
+        # open_binary may return the analysis under a different key; take anything that
+        # looks like a record list rather than leaving the bundle empty and calling it
+        # a success.
+        for key in ("records", "evidence", "observations"):
+            if not bundle["records"] and isinstance(opened_data.get(key), list):
+                bundle["records"] = opened_data[key]
+    if not bundle["records"]:
+        print("REA returned no records; open_binary result keys:",
+              list(opened_data.keys()) if isinstance(opened_data, dict) else type(opened_data))
+        return 1
     json.dump(bundle, open(out, "w"), indent=2)
-    print("wrote", out, "from REA's open_binary result")
+    print("wrote", out, "with", len(bundle["records"]), "record(s)")
     return 0
 
 
