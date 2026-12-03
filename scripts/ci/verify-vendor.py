@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Verify vendored crates against Cargo.lock and the reviewed digest register.
+
+Three independent things are checked, and any of them failing is fatal:
+
+1. Completeness — every registry crate Cargo.lock requires has a directory in
+   vendor/. A missing crate means the build would silently fall back to
+   something other than the reviewed set.
+2. Identity — the name and version in each vendored Cargo.toml match the
+   directory name and appear in Cargo.lock, so a crate cannot be substituted
+   under a familiar directory name.
+3. Integrity — every file listed in the crate's .cargo-checksum.json is present
+   and hashes to the recorded value. Cargo verifies this when vendoring; doing it
+   again on every build means a tampered or partially-extracted vendor tree is
+   caught even if it was produced elsewhere.
+
+With --strict the register in vendor.lock.json is enforced as well: a crate
+whose archive digest differs from the reviewed one fails, and so does a crate in
+vendor/ that the register does not mention. That flag belongs on the build jobs,
+not on the job that is allowed to introduce new dependencies.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import tomllib
+
+
+def fail(message: str) -> "NoReturn":  # type: ignore[name-defined]
+    print(f"::error::{message}")
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def lock_packages(root: str) -> dict[str, str]:
+    with open(os.path.join(root, "Cargo.lock"), "rb") as handle:
+        lock = tomllib.load(handle)
+    packages: dict[str, str] = {}
+    for package in lock.get("package", []):
+        source = package.get("source", "")
+        if not source.startswith("registry+"):
+            continue
+        packages[f"{package['name']} {package['version']}"] = source
+    return packages
+
+
+def crate_manifest(path: str) -> tuple[str, str]:
+    with open(os.path.join(path, "Cargo.toml"), "rb") as handle:
+        manifest = tomllib.load(handle)
+    package = manifest.get("package") or {}
+    name, version = package.get("name"), package.get("version")
+    if not name or not version:
+        fail(f"{path}: Cargo.toml has no package name/version")
+    return name, version
+
+
+def verify_files(path: str) -> int:
+    checksum_path = os.path.join(path, ".cargo-checksum.json")
+    if not os.path.exists(checksum_path):
+        fail(f"{path}: no .cargo-checksum.json, so its contents cannot be verified")
+    with open(checksum_path, "rb") as handle:
+        record = json.load(handle)
+    files = record.get("files") or {}
+    if not files:
+        fail(f"{path}: .cargo-checksum.json lists no files")
+    verified = 0
+    for relative, expected in files.items():
+        candidate = os.path.normpath(os.path.join(path, relative))
+        if os.path.isabs(relative) or not candidate.startswith(os.path.normpath(path) + os.sep):
+            fail(f"{path}: checksum manifest escapes the crate directory: {relative}")
+        if not os.path.isfile(candidate):
+            fail(f"{path}: {relative} is listed in the checksum manifest but missing")
+        digest = hashlib.sha256()
+        with open(candidate, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected:
+            fail(f"{path}: {relative} does not match its recorded checksum")
+        verified += 1
+    return verified
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--strict", action="store_true", help="enforce vendor.lock.json")
+    parser.add_argument("--root", default=".")
+    args = parser.parse_args()
+    root = args.root
+
+    vendor = os.path.join(root, "vendor")
+    if not os.path.isdir(vendor):
+        fail("vendor/ is missing; run the vendoring job or scripts/ci/checkout-vendor.sh")
+
+    locked = lock_packages(root)
+    if not locked:
+        fail("Cargo.lock lists no registry packages")
+
+    directories = sorted(
+        name for name in os.listdir(vendor) if os.path.isdir(os.path.join(vendor, name))
+    )
+    if not directories:
+        fail("vendor/ is empty")
+
+    seen: set[str] = set()
+    total_files = 0
+    for directory in directories:
+        path = os.path.join(vendor, directory)
+        name, version = crate_manifest(path)
+        key = f"{name} {version}"
+        expected_directory = f"{name}-{version}"
+        if directory != expected_directory:
+            fail(f"vendor/{directory} contains {key}; the directory name must match")
+        if key not in locked:
+            fail(f"vendor/{directory} is not required by Cargo.lock")
+        if key in seen:
+            fail(f"vendor/ contains {key} twice")
+        seen.add(key)
+        total_files += verify_files(path)
+
+    missing = sorted(set(locked) - seen)
+    if missing:
+        fail("Cargo.lock requires crates that are not vendored: " + ", ".join(missing))
+
+    if args.strict:
+        register_path = os.path.join(root, "vendor.lock.json")
+        if not os.path.exists(register_path):
+            fail("vendor.lock.json is missing; the vendored archives are unpinned")
+        with open(register_path, "rb") as handle:
+            register = json.load(handle)
+        recorded = register.get("crates") or {}
+        if not recorded:
+            fail("vendor.lock.json records no crates")
+        for directory in directories:
+            key = " ".join(crate_manifest(os.path.join(vendor, directory)))
+            actual = json.load(
+                open(os.path.join(vendor, directory, ".cargo-checksum.json"), "rb")
+            ).get("package")
+            if key not in recorded:
+                fail(f"{key} is vendored but not in the reviewed register")
+            if recorded[key] != actual:
+                fail(
+                    f"{key}: archive digest {actual} differs from the reviewed "
+                    f"digest {recorded[key]}"
+                )
+        unknown = sorted(set(recorded) - set(directories_keys(directories, vendor)))
+        if unknown:
+            fail("vendor.lock.json pins crates that are not vendored: " + ", ".join(unknown))
+
+    print(
+        f"vendor verified: {len(seen)} crates, {total_files} files, "
+        f"all required by Cargo.lock"
+        + (", all archives match the reviewed register" if args.strict else "")
+    )
+
+
+def directories_keys(directories: list[str], vendor: str) -> set[str]:
+    return {" ".join(crate_manifest(os.path.join(vendor, directory))) for directory in directories}
+
+
+if __name__ == "__main__":
+    main()

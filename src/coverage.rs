@@ -161,9 +161,180 @@ pub fn compute(project: &Project) -> Result<InventoryCoverage> {
     })
 }
 
-/// Percentage of `part` in `whole`; an empty universe is fully covered.
+/// Percentage of `part` in `whole`, or 0 when there is nothing to measure.
+///
+/// An empty denominator means "no applicable items were found", which is a
+/// statement about discovery, not about completeness. Reporting it as 100% made
+/// an empty project look fully covered (§12.2, AUD-014); it is reported as 0 and
+/// is distinguishable because the denominator travels alongside it.
 pub fn percent(part: usize, whole: usize) -> u32 {
-    (part.saturating_mul(100).checked_div(whole).unwrap_or(100)) as u32
+    (part.saturating_mul(100).checked_div(whole).unwrap_or(0)) as u32
+}
+
+/// One of the six §12.2 measurements. They are deliberately separate: an
+/// investigation can account for every file and still have specified none of the
+/// capabilities, and a single blended number would hide that.
+#[derive(Debug, Clone, Serialize)]
+pub struct Metric {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Items meeting the criterion.
+    pub satisfied: usize,
+    /// Items the criterion applies to.
+    pub applicable: usize,
+    pub pct: u32,
+}
+
+impl Metric {
+    fn new(id: &'static str, label: &'static str, satisfied: usize, applicable: usize) -> Self {
+        Self {
+            id,
+            label,
+            satisfied,
+            applicable,
+            pct: percent(satisfied, applicable),
+        }
+    }
+}
+
+/// The six measurements of §12.2, computed independently.
+pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
+    let store = &project.store;
+    let inventory = compute(project)?;
+
+    // 2. Required capabilities sufficiently investigated.
+    let capabilities: usize = store.count_where(
+        RecordKind::Entity,
+        "json_extract(body, '$.entity_type') = 'capability'",
+    )?;
+    let sufficient: usize = store.count_where(
+        RecordKind::Entity,
+        "json_extract(body, '$.entity_type') = 'capability' AND status = 'sufficient'",
+    )?;
+
+    // 3. Required capabilities specified: a capability is specified when it has
+    // at least one requirement and every requirement about it carries acceptance
+    // criteria, so a bare requirement cannot make a capability look specified.
+    let specified: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records cap
+             WHERE cap.project = ?1 AND cap.kind = 'entity'
+               AND json_extract(cap.body, '$.entity_type') = 'capability'
+               AND EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records req ON req.id = rel.target AND req.kind = 'requirement'
+                   WHERE rel.source = cap.id AND rel.type = 'derived_from'
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records req ON req.id = rel.target AND req.kind = 'requirement'
+                   WHERE rel.source = cap.id AND rel.type = 'derived_from'
+                     AND COALESCE(json_array_length(json_extract(req.body, '$.acceptance_criteria')), 0) = 0
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+
+    // 4. Mandatory requirements linked to evidence.
+    let mandatory: usize = store.count_where(
+        RecordKind::Requirement,
+        "json_extract(body, '$.mandatory') = 1",
+    )?;
+    let evidenced: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records r
+             WHERE r.project = ?1 AND r.kind = 'requirement'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
+                   WHERE rel.source = r.id AND rel.type = 'supported_by'
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+
+    // 5. Mandatory requirements covered by tests.
+    let tested: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(*) FROM records r
+             WHERE r.project = ?1 AND r.kind = 'requirement'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND EXISTS (
+                   SELECT 1 FROM relationships rel
+                   JOIN records t ON t.id = rel.target AND t.kind = 'test'
+                   WHERE rel.source = r.id AND rel.type = 'verified_by'
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+
+    // 6. Mandatory acceptance tests passed — from derived verdicts, never from a
+    // status someone set. A stale verdict does not count.
+    let mandatory_tests: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT t.id) FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test'
+               AND json_extract(r.body, '$.mandatory') = 1",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+    let passed: usize = store
+        .conn
+        .prepare(
+            "SELECT COUNT(DISTINCT t.id) FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND EXISTS (
+                   SELECT 1 FROM verdicts v
+                   WHERE v.project = t.project AND v.test = t.id
+                     AND v.outcome = 'passed' AND v.stale = 0
+               )",
+        )?
+        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+
+    Ok(vec![
+        Metric::new(
+            "inventory_accounted",
+            "Known inventory accounted for",
+            inventory.applicable_accounted,
+            inventory.applicable_total,
+        ),
+        Metric::new(
+            "capabilities_investigated",
+            "Required capabilities sufficiently investigated",
+            sufficient,
+            capabilities,
+        ),
+        Metric::new(
+            "capabilities_specified",
+            "Required capabilities specified",
+            specified,
+            capabilities,
+        ),
+        Metric::new(
+            "requirements_evidenced",
+            "Mandatory requirements linked to evidence",
+            evidenced,
+            mandatory,
+        ),
+        Metric::new(
+            "requirements_tested",
+            "Mandatory requirements covered by tests",
+            tested,
+            mandatory,
+        ),
+        Metric::new(
+            "tests_passed",
+            "Mandatory acceptance tests passed",
+            passed,
+            mandatory_tests,
+        ),
+    ])
 }
 
 /// Executes the `gaps` tool.
@@ -378,6 +549,7 @@ pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<V
 
     items.truncate(limit);
     let coverage = compute(project)?;
+    let metrics = metrics(project)?;
     Ok(json!({
         "filter": match filter {
             GapFilter::Open => "open",
@@ -389,6 +561,10 @@ pub fn run(project: &mut Project, filter: GapFilter, params: &Value) -> Result<V
         "limit": limit,
         "gaps": items,
         "inventory_coverage": coverage,
+        // The six §12.2 measurements stay separate, each with its own
+        // denominator, so an empty universe reads as "nothing measured" (0/0)
+        // rather than as complete.
+        "coverage_metrics": metrics,
         "hint": "gap items are produced deterministically from the database; there is no way to mark them resolved except by fixing the underlying records",
     }))
 }
@@ -410,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_project_reports_full_coverage() {
+    fn an_empty_project_measures_nothing_rather_than_reporting_full_coverage() {
         let dir = tempfile::tempdir().unwrap();
         let workspace = crate::project::Workspace::open(dir.path().join("ws")).unwrap();
         let project = crate::project::Project::create(
@@ -429,7 +605,20 @@ mod tests {
         .unwrap();
         let coverage = compute(&project).unwrap();
         assert_eq!(coverage.total, 0);
-        assert_eq!(coverage.coverage_pct, 100);
+        // An empty project is not fully covered: nothing was measured at all.
+        assert_eq!(coverage.coverage_pct, 0);
+        assert_eq!(coverage.applicable_total, 0);
+
+        let metrics = metrics(&project).unwrap();
+        assert_eq!(metrics.len(), 6, "the six measurements stay separate");
+        for metric in &metrics {
+            assert_eq!(metric.applicable, 0, "{}: nothing applies yet", metric.id);
+            assert_eq!(
+                metric.pct, 0,
+                "{}: an empty denominator is not completeness",
+                metric.id
+            );
+        }
     }
 
     #[test]

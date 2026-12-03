@@ -32,3 +32,10 @@ runs:
         offline = true
         CONFIG
         ls vendor | wc -l
+    - name: Verify vendored dependencies
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      # Fails closed: a crate missing from vendor/, a substituted crate, a file
+      # that does not match its recorded checksum, or an archive digest that
+      # differs from the reviewed register stops the job before it builds.
+      run: python3 scripts/ci/verify-vendor.py --strict

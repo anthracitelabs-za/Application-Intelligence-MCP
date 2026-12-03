@@ -12,6 +12,7 @@ Environment: GH_TOKEN, GITHUB_REPOSITORY. Usage: publish-vendor.py <status> <bas
 import base64
 import json
 import os
+import re
 import shutil
 import sys
 import traceback
@@ -99,6 +100,39 @@ def publish_diagnostics(base, note):
     )
 
 
+def register():
+    """Writes vendor.lock.json from the vendored crates' archive digests."""
+    crates = {}
+    for name in sorted(os.listdir("vendor")):
+        path = os.path.join("vendor", name)
+        if not os.path.isdir(path):
+            continue
+        with open(os.path.join(path, ".cargo-checksum.json"), "rb") as handle:
+            digest = json.load(handle).get("package")
+        if not digest:
+            raise SystemExit(f"vendor/{name}: no package digest to pin")
+        match = re.match(r"^(?P<name>.+)-(?P<version>\d+\.\d+\.\d+.*)$", name)
+        if match is None:
+            raise SystemExit(f"vendor/{name}: directory is not name-version")
+        crates[f'{match.group("name")} {match.group("version")}'] = digest
+    document = {
+        "_comment": [
+            "Register of the exact crates.io archives vendored into vendor/ on the",
+            "vendor-deps branch. The package digest is the SHA-256 of the .crate",
+            "tarball as published, recorded here so a replacement archive is visible",
+            "in review. scripts/ci/verify-vendor.py checks vendor/ against this file",
+            "on every build, and the vendoring job re-derives the digests from",
+            "crates.io and fails if they differ from what is recorded here."
+        ],
+        "format": 1,
+        "crates": crates,
+    }
+    with open("vendor.lock.json", "w", encoding="utf-8") as handle:
+        json.dump(document, handle, indent=2)
+        handle.write("\n")
+    print(f"pinned {len(crates)} crates in vendor.lock.json", file=sys.stderr)
+
+
 def main():
     status, base = sys.argv[1], sys.argv[2]
     print(f"status={status} base={base}", file=sys.stderr)
@@ -108,9 +142,14 @@ def main():
     if status != "0":
         print("published diagnostics:", publish_diagnostics(base, "dependency fetch failed"))
         return 1
+    # Re-derive and publish the reviewed digest register with the archive so a
+    # new dependency is pinned in the same commit it is introduced, and a
+    # swapped archive is visible against the previous register.
+    register()
     archive_entries("vendor", "/tmp/vendor-deps.zip")
     entries = [
         {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
+        {"path": "vendor.lock.json", "mode": "100644", "type": "blob", "sha": blob(open("vendor.lock.json", "rb").read())},
         {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open("vendor-log.txt", "rb").read())},
     ]
     # GitHub rejects blobs above ~100 MB; 16 MB chunks stay well inside the limit
