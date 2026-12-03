@@ -21,8 +21,8 @@ no()  { printf '   FAIL %s\n' "$1"; fail=$((fail+1)); }
 
 say "1. build the test artifact from source"
 cp -r "$repo/benchmark/level1/reference" "$work/reference"
-if ( cd "$work/reference" && cargo build --release --offline >/dev/null 2>&1 ); then
-    binary="$work/reference/target/release/ledgerctl"
+if ( cd "$work/reference" && CARGO_TARGET_DIR="$work/ref-target" cargo build --release --offline >/dev/null 2>&1 ); then
+    binary="$work/ref-target/release/ledgerctl"
     digest="$(sha256sum "$binary" | cut -d' ' -f1)"
     ok "built ledgerctl sha256=$digest"
 else
@@ -55,20 +55,22 @@ else
 fi
 
 say "4. REA analyses the binary and emits its own evidence bundle"
-python3 "$repo/acceptance/rea-evidence.py" "$binary" "$work/rea-bundle.json" \
-    > "$work/rea-run.log" 2>&1
-if [ -s "$work/rea-bundle.json" ]; then
+# Success is records, not a file. The previous check tested that the bundle file
+# existed, so a failing run that wrote an empty bundle was reported as a pass.
+if python3 "$repo/acceptance/rea-evidence.py" "$binary" "$work/rea-bundle.json" \
+        > "$work/rea-run.log" 2>&1; then
     ok "REA produced $(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(len(d["records"]),"record(s),",len(d.get("artifacts",[])),"artifact(s)")' "$work/rea-bundle.json")"
 else
-    no "REA produced no bundle"; tail -20 "$work/rea-run.log"
+    no "REA produced no usable evidence"; tail -25 "$work/rea-run.log"
 fi
 
 say "5. build the Application Intelligence MCP"
-# The checkout is mounted read-only and has no vendor/ tree, so an offline build cannot
-# resolve dependencies. Building in place is the only honest option: the alternative is
-# vendoring the whole dependency set into the image to save one flag.
+# The checkout is mounted read-only, so cargo cannot create target/ inside it and
+# reports "Read-only file system". Dependencies resolve over the network from the lock
+# file; only the output directory has to be writable, so it is redirected.
+export CARGO_TARGET_DIR="$work/target"
 if ( cd "$repo" && cargo build --release > "$work/mcp-build.log" 2>&1 ); then
-    mcp="$repo/target/release/application-intelligence-mcp"
+    mcp="$work/target/release/application-intelligence-mcp"
     ok "MCP built sha256=$(sha256sum "$mcp" | cut -d' ' -f1)"
 else
     no "the MCP did not build"; tail -25 "$work/mcp-build.log"; exit 1
