@@ -35,6 +35,10 @@ allow = [
   "MPL-2.0",
   "CC0-1.0",
   "BSL-1.0",
+  # Offered as `Unlicense OR MIT` by aho-corasick, jiff and jiff-core; the MIT
+  # arm already applies, so this admits a choice we are already making rather
+  # than widening what the project accepts.
+  "Unlicense",
 ]
 confidence-threshold = 0.93
 
