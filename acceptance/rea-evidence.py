@@ -60,6 +60,17 @@ def main() -> int:
                           ("inspect", "analyze", "decompile", "symbol", "string",
                            "xref", "function", "import_", "list_", "evidence"))]
     print("observation tools:", ", ".join(interesting[:40]))
+
+    # Print the declared input schema for the operations this chain intends to call.
+    # Guessing argument shapes wastes a full CI cycle per guess; the server publishes
+    # them, so they are read.
+    schemas = {}
+    for tool in listing["result"]["tools"]:
+        if tool["name"] in ("inspect_binary_hardening", "decompile_all",
+                            "inspect_binary_layout"):
+            schemas[tool["name"]] = tool.get("inputSchema")
+            print(f"schema {tool['name']}: "
+                  + json.dumps(tool.get("inputSchema"))[:500])
     required = ["open_binary", "inspect_analysis_view"]
     missing = [name for name in required if name not in tools]
     if missing:
@@ -98,7 +109,26 @@ def main() -> int:
             print(f"{operation}: not advertised by this REA release; skipped")
             continue
         print(f"running {operation}")
-        result = call("tools/call", {"name": operation, "arguments": {}},
+        # The server told us the arguments did not match its advertised schema, so the
+        # arguments are derived from that schema: every required property gets a value,
+        # and paths come from the file open_binary already resolved.
+        schema = schemas.get(operation) or {}
+        arguments = {}
+        for name in schema.get("required", []) or []:
+            declared = (schema.get("properties") or {}).get(name, {})
+            kind = declared.get("type")
+            if kind == "string":
+                arguments[name] = binary if "path" in name or "file" in name else "ledgerctl"
+            elif kind in ("integer", "number"):
+                arguments[name] = declared.get("default", 0)
+            elif kind == "boolean":
+                arguments[name] = True
+            elif kind == "array":
+                arguments[name] = []
+            else:
+                arguments[name] = {}
+        print(f"  arguments: {json.dumps(arguments)[:200]}")
+        result = call("tools/call", {"name": operation, "arguments": arguments},
                       timeout_note=f"({operation})")
         if "error" in result:
             print(f"  {operation} returned a protocol error:",
