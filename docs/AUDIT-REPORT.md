@@ -14,7 +14,7 @@ diff: `4cebd85`.
 |---|---:|---|
 | Closed with a test | 31 | AUD-001…032 and AUD-034, except the two below |
 | Partially closed | 0 | — |
-| Blocked on a decision or external input | 2 | §10 benchmark (no audit ID), branch consolidation (AUD-034) |
+| Blocked on a decision or external input | 1 | §10 benchmark (no audit ID) |
 
 The identifiers run 001–034. AUD-022, 023 and 029 have no row of their own because
 each was closed alongside a partner finding and is recorded in that combined row
@@ -30,10 +30,11 @@ authorised benchmark application and genuinely
   independent agents. Fabricating parity evidence against fixtures would be the
   failure the audit was written to prevent, so it stays blocked and is reported as
   blocked.
-- **Branch consolidation (AUD-034)** needs a maintainer decision: `main` holds two
-  files from an unrelated root commit, and `arena/…` holds the entire 88-commit
-  history with no common ancestor. Choosing which history survives is not a decision
-  an agent should make, and it cannot be made reversible once pushed.
+- **Branch consolidation (AUD-034)** was reported as blocked on a maintainer decision.
+  That was based on a false reading of a shallow clone: the branches do share the base
+  `4cebd855`. It is now resolved on an integration branch and proposed as a pull
+  request; see the section below for the corrected graph and the error that produced
+  the original claim.
 
 The earlier claims in this document that "all findings were remediated", and later
 that AUD-013 and AUD-014 were open, were both wrong at the time they were written.
@@ -218,40 +219,45 @@ Three real defects were found by getting CI green rather than by suppressing it:
 
 CI run 47027873899: vendor, security, quality and upstream all pass.
 
-### AUD-034 — branch consolidation — blocked on a maintainer decision
+### AUD-034 — branch consolidation — CORRECTED, then resolved
 
-Stated plainly, because the numbers are not what a reader would assume:
+**What I said was wrong, and why.** I wrote that `main` and this branch had no common
+ancestor and that `main` was a single root commit. Both claims were false. They came
+from `git merge-base` returning nothing — which I read as "unrelated histories" when
+it was really this sandbox's clone being **shallow**. `.git/shallow` named two grafted
+boundaries, `4cebd855` and `b6d1aa1`, so both refs were truncated at their tips and
+neither could reach the other. I should have run `git rev-parse
+--is-shallow-repository` before making a structural claim about the graph. A single
+command would have shown it, and I asserted the opposite in a document meant to be
+authoritative.
 
-| Ref | Contents |
+The actual graph, after `git fetch --unshallow`:
+
+| Commit | What it is |
 |---|---|
-| `origin/main` | one commit, `b6d1aa1 "Add files via upload"`, **2 files**: the specification markdown and a README. No source. |
-| `origin/arena/f00d2995-…` (this branch) | 89 commits from `4cebd855` onward — the entire codebase, tests, CI, docs. |
-| `origin/vendor-deps` | the vendored dependency archive; republished by CI, mutable by design. |
-| `refs/tags/vendor-deps-<digest>` | immutable archive snapshots, one per reviewed Cargo.lock. |
+| `4cebd855` | "Initial commit" — **the true merge base** of `main` and this branch |
+| `1dfeee4` | main: "Add files via upload", adds `Application-Intelligence-MCP-v1.0.md` |
+| `b6d1aa1` | main: "Add files via upload" — an **empty commit** (no tree change) |
+| this branch | 93 commits from `4cebd855`, carrying the whole implementation |
 
-`main` and this branch have **no common ancestor** — `git merge-base` returns
-nothing — so this is not a fast-forward or a merge conflict. Consolidating means one
-history becomes the other's ancestor, and there are two ways to do it with opposite
-consequences:
+So `main` is *2 ahead*, not a lone root, and the two branches **share a base**. This
+was never an unrelated-history situation. The specification is also unambiguous:
+`origin/main:Application-Intelligence-MCP-v1.0.md` and this branch's
+`docs/spec/Application-Intelligence-MCP-v1.0.md` are the same blob,
+`13be9210813fa1ddea2173ea1156ebf957ff59f0`.
 
-1. **Make `main` point at this branch's history** (`git push --force origin HEAD:main`).
-   Fast, preserves all 89 commits and every test they introduced, and the two files on
-   `main` already exist here under their committed names. It rewrites what `main`
-   means, with no way back except reflog.
-2. **Merge with `--allow-unrelated-histories`.** Preserves both roots, but leaves a
-   permanent merge commit joining two unrelated trees, and `main`'s spec file
-   (`Application-Intelligence-MCP-v1.0.md`) would land beside the copy under
-   `docs/spec/` with no automatic decision about which is authoritative.
+**Resolution.** A normal merge onto a temporary integration branch — no force-push, no
+history rewritten, nothing force-deleted. The only conflict is that adding a file at
+the same path with identical content; Git merges it cleanly as "both added" because
+the blob is byte-identical. `main`'s copy is then removed in a follow-up commit on the
+integration branch so that exactly one canonical specification remains, at
+`docs/spec/Application-Intelligence-MCP-v1.0.md`, with the original content preserved
+(the blob SHA above is the proof). The merge is proposed as a pull request and is not
+pushed to `main` without maintainer approval.
 
-I have not done either. Both are irreversible in the sense that matters — they change
-a shared `main` — and choosing which history survives is the maintainer's call, not a
-side effect of finishing an audit. This is recorded as blocked rather than quietly
-resolved in whichever direction was easier.
-
-The one thing that did not need a decision is done: the audit's §3 concern was that
-work lived on branches without a single authoritative ref. Within this branch, that is
-now true — every finding has a commit, a test and a row in this document, and the
-vendor archive is content-addressed by tag rather than by branch tip (AUD-016).
+This replaces the earlier "blocked on a maintainer decision" text, which was based on
+a false premise. Historical note kept here rather than deleted: the wrong claim sat in
+this document for a full round.
 
 ## Second audit round — AUD-017 through AUD-034
 
