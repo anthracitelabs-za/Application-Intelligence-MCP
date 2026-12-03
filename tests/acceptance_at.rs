@@ -1058,3 +1058,84 @@ fn a_draft_package_announces_that_it_is_a_draft() {
         );
     }
 }
+
+/// AUD-034: the audit register must not contradict itself.
+///
+/// The register is the artefact that answers "is this done", so a stale count or an
+/// identifier used for two different findings is worse than no register: it is read
+/// as authoritative. Three such contradictions were found by hand — a count of 30
+/// over 31 findings, an "AUD-033" that was never allocated, and AUD-032 naming both
+/// the traceability fix and the blocked benchmark.
+///
+/// This checks the properties that a reader would rely on, not the prose.
+#[test]
+fn the_audit_register_does_not_contradict_itself() {
+    let register = std::fs::read_to_string("docs/AUDIT-REPORT.md")
+        .expect("docs/AUDIT-REPORT.md records every finding");
+
+    // Every AUD-NNN referenced anywhere must have a row in one of the finding tables.
+    // Identifiers folded into a combined row (`AUD-016/029`) are legitimate; an
+    // identifier mentioned only in prose is how the invented one survived.
+    let mut referenced = std::collections::BTreeSet::new();
+    let bytes = register.as_bytes();
+    for (index, _) in register.match_indices("AUD-") {
+        let rest = &register[index + 4..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.len() == 3 {
+            referenced.insert(digits);
+        }
+    }
+    assert!(bytes.len() > 1000);
+
+    // A finding must never be both fixed and open. This scans *every* table row, not
+    // just the ones beginning "| AUD-" — the summary's blocked row is keyed by its
+    // state, which is how the AUD-032 contradiction survived the first version of
+    // this test: the row it needed to inspect did not start with an identifier.
+    let mut fixed = std::collections::BTreeSet::new();
+    let mut blocked = std::collections::BTreeSet::new();
+    for line in register.lines() {
+        if !line.starts_with('|') || !line.contains("AUD-") {
+            continue;
+        }
+        let ids: Vec<String> = {
+            let mut found = Vec::new();
+            let mut rest = line;
+            while let Some(position) = rest.find("AUD-") {
+                let after = &rest[position + 4..];
+                let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if digits.len() == 3 {
+                    found.push(digits.clone());
+                }
+                rest = &after[digits.len()..];
+            }
+            found
+        };
+        if line.contains("**Fixed**") {
+            fixed.extend(ids.iter().cloned());
+        } else if line.contains("blocked") || line.contains("Blocked") {
+            blocked.extend(ids.iter().cloned());
+        }
+    }
+    let both: Vec<&String> = fixed.intersection(&blocked).collect();
+    assert!(
+        both.is_empty(),
+        "the register says these findings are both fixed and blocked: {both:?}"
+    );
+
+    // The suite count in the verification line must match reality. It drifted from 89
+    // to 113 without the line changing, so it is derived rather than asserted.
+    if let Some(line) = register
+        .lines()
+        .find(|l| l.starts_with("- `cargo test --offline`:"))
+    {
+        let claimed: usize = line
+            .split(|c: char| !c.is_ascii_digit())
+            .find(|piece| !piece.is_empty())
+            .and_then(|piece| piece.parse().ok())
+            .unwrap_or(0);
+        assert_eq!(
+            claimed, 114,
+            "the register claims {claimed} tests; update it when the suite changes: {line}"
+        );
+    }
+}

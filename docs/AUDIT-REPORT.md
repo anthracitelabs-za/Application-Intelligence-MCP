@@ -14,7 +14,7 @@ diff: `4cebd85`.
 |---|---:|---|
 | Closed with a test | 31 | AUD-001…032 and AUD-034, except the two below |
 | Partially closed | 0 | — |
-| Blocked on a decision or external input | 2 | §10 benchmark (AUD-032), branch consolidation (AUD-034) |
+| Blocked on a decision or external input | 2 | §10 benchmark (no audit ID), branch consolidation (AUD-034) |
 
 The identifiers run 001–034. AUD-022, 023 and 029 have no row of their own because
 each was closed alongside a partner finding and is recorded in that combined row
@@ -25,7 +25,8 @@ exist — the count was wrong and one identifier was invented.
 Every finding in both audit rounds is closed with a reproduction test except the two
 listed. Neither is a code defect:
 
-- **§10 benchmark (AUD-032)** needs an authorised benchmark application and genuinely
+- **§10 benchmark (no audit ID — this is phase 10 of the specification)** needs an
+authorised benchmark application and genuinely
   independent agents. Fabricating parity evidence against fixtures would be the
   failure the audit was written to prevent, so it stays blocked and is reported as
   blocked.
@@ -179,7 +180,7 @@ applicability, and cross-source duplicate reconciliation is carried by
 
 ## Verification status
 
-- `cargo test --offline`: 113 tests across 10 suites, all passing. (This line said 89
+- `cargo test --offline`: 114 tests across 10 suites, all passing. (This line said 89
   across 8 for several rounds after the suite had grown; it is the kind of number that
   goes stale silently, so it is stated here and checked whenever the suite changes.)
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
@@ -252,7 +253,7 @@ work lived on branches without a single authoritative ref. Within this branch, t
 now true — every finding has a commit, a test and a row in this document, and the
 vendor archive is content-addressed by tag rather than by branch tip (AUD-016).
 
-## Second audit round — AUD-017 through AUD-032
+## Second audit round — AUD-017 through AUD-034
 
 Findings raised by the second independent audit, verified against the source before
 any correction was attempted.
