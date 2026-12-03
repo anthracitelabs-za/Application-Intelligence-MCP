@@ -161,7 +161,7 @@ jobs:
           test -x reference/target/release/ledgerctl
       - name: Build the 1.1.0 reference for the version-change check
         working-directory: benchmark/level1
-        run: ./build-1.1.0.sh
+        run: ./build-1.1.0.sh --build-only
       - name: Verify the version-change transition
         working-directory: benchmark/level1
         run: |
@@ -187,12 +187,23 @@ jobs:
           echo "commit: $(git rev-parse HEAD)"
           git status --porcelain || true
           set +e
-          python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only
-          status=$?
+          python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only 2>&1 \
+            | tee /tmp/freeze-verify.txt
+          status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
             echo "::error::the frozen candidate did not verify on this runner (exit $status)"
+            # The job log is not always retrievable, so the diagnosis also goes to an
+            # artifact and to the run summary. A failure nobody can read is not a
+            # diagnosis, and this one has now cost two runs.
+            {
+              echo "## Frozen candidate verification failed"
+              echo '```'
+              head -40 /tmp/freeze-verify.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+          cp /tmp/freeze-verify.txt /tmp/acceptance-freeze-verify.txt 2>/dev/null || true
           exit "$status"
 
       - name: Benchmark apparatus tests
@@ -217,6 +228,7 @@ jobs:
           path: |
             /tmp/version-change.json
             /tmp/mcp-revalidation.json
+            /tmp/acceptance-freeze-verify.txt
           if-no-files-found: warn
 
   # The release job only runs on a tag, so on every other run its packaging,

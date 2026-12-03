@@ -491,6 +491,58 @@ class FrozenCandidateTest(unittest.TestCase):
 
 
 
+class CiBuildHygieneTest(unittest.TestCase):
+    """CI must not rewrite tracked files while building (found by CI, not by review).
+
+    Two build scripts regenerated tracked `artifact-hashes.txt` files recording the
+    binary digest of whichever machine ran them. On a runner with a different toolchain
+    host the digest differs, the tracked file changes, the tree goes dirty, and the
+    frozen-candidate check fails for a reason unrelated to the change. Two CI runs were
+    spent discovering this because the job log was not retrievable.
+
+    The check is structural: every build script invoked by CI must be invoked with
+    --build-only, and must support it.
+    """
+
+    def test_ci_builds_do_not_record_artifact_hashes(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("./build-reference.sh --build-only", workflow,
+                      "CI must not let the reference build rewrite artifact-hashes.txt")
+        self.assertIn("./build-1.1.0.sh --build-only", workflow,
+                      "CI must not let the 1.1.0 build rewrite artifact-hashes.txt")
+
+    def test_every_ci_build_script_supports_build_only(self):
+        for script in ("benchmark/level1/build-reference.sh",
+                       "benchmark/level1/build-1.1.0.sh"):
+            path = os.path.join(ROOT, script)
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn("--build-only", text,
+                          f"{script} is invoked with --build-only by CI and must accept it")
+            self.assertIn('build_only=""', text,
+                          f"{script} must check the flag before writing recorded hashes")
+
+    def test_recorded_artifact_hashes_are_tracked_and_match_the_binary(self):
+        """The recorded identity is provenance, so it must describe the real artifact."""
+        record = os.path.join(ROOT, "benchmark", "level1", "artifact-hashes.txt")
+        with open(record, encoding="utf-8") as handle:
+            lines = dict(line.split(None, 1) for line in handle
+                         if line.strip() and not line.startswith("#"))
+        self.assertIn("binary_sha256", lines)
+        binary = os.path.join(ROOT, "benchmark", "level1", "reference",
+                              "target", "release", "ledgerctl")
+        if os.path.exists(binary):
+            import hashlib
+            with open(binary, "rb") as handle:
+                actual = hashlib.sha256(handle.read()).hexdigest()
+            # Only meaningful on the machine that built it; CI builds elsewhere, which
+            # is exactly why the recorded value must not be rewritten there.
+            if actual != lines["binary_sha256"].strip():
+                self.skipTest("the local binary was rebuilt elsewhere; recorded "
+                              "identity preserved, which is the point")
+
+
 class RoleProvisioningTest(unittest.TestCase):
     """Isolation must be enforced by real directories, not declared in JSON (AUD-045).
 

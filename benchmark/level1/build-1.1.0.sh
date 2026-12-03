@@ -1,9 +1,18 @@
 #!/bin/sh
 # Builds ledgerctl 1.1.0 from the 1.0.0 source plus the documented patch, and
 # records its identity. Kept out of Git's build products; run on demand.
+#
+#   ./build-1.1.0.sh                build and record identity
+#   ./build-1.1.0.sh --build-only   build, leave artifact-hashes.txt alone
+#
+# --build-only exists for CI, for the same reason as build-reference.sh: the recorded
+# hash is a digest from the machine that produced it, and a runner on another toolchain
+# host would rewrite a tracked file and dirty the tree.
 set -eu
 cd "$(dirname "$0")"
 export PATH="${HOME}/.rustup-local/bin:${PATH}"
+build_only=""
+[ "${1:-}" = "--build-only" ] && build_only=1
 
 out="versions/1.1.0"
 rm -rf "$out"
@@ -17,6 +26,7 @@ open(path, "w").write(text)
 PY
 python3 versions/1.1.0.patch.py reference/src/main.rs "$out/src/main.rs"
 cargo build --release --offline --manifest-path "$out/Cargo.toml" >/dev/null
+[ -n "$build_only" ] && exit 0
 {
     echo "# ledgerctl 1.1.0 artifact hashes"
     echo "source_sha256  $(sha256sum "$out/src/main.rs" | cut -d' ' -f1)"
