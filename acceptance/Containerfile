@@ -81,19 +81,31 @@ ENV PATH=/opt/jdk/bin:${PATH}
 
 # --- Node (REA accepts ^22.23.4 || ^24.22.1 || >=26.12.1) -----------------------
 # Verified against the dist SHASUMS256.txt published beside the archive.
+# The sed that rewrote the SHASUMS line to point at /tmp substituted every occurrence
+# of "node-v", including the one inside the filename, producing a path that does not
+# exist and an exit code that reads like a checksum mismatch. The digest is extracted
+# and compared explicitly instead of being rewritten in place.
 RUN set -eux; \
     base="https://nodejs.org/dist/v${NODE_VERSION}"; \
-    curl -fsSLo /tmp/node.tar.xz "${base}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    archive="node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    curl -fsSLo "/tmp/${archive}" "${base}/${archive}"; \
     curl -fsSLo /tmp/SHASUMS256.txt "${base}/SHASUMS256.txt"; \
-    grep " node-v${NODE_VERSION}-linux-x64.tar.xz\$" /tmp/SHASUMS256.txt \
-      | sed 's|node-v|/tmp/node-v|' | sha256sum -c -; \
+    expected="$(awk -v name="$archive" '$2 == name {print $1}' /tmp/SHASUMS256.txt)"; \
+    if [ -z "$expected" ]; then \
+      echo "no published digest for $archive in SHASUMS256.txt" >&2; exit 1; \
+    fi; \
+    actual="$(sha256sum "/tmp/${archive}" | cut -d' ' -f1)"; \
+    if [ "$expected" != "$actual" ]; then \
+      echo "checksum mismatch for $archive: published $expected, got $actual" >&2; exit 1; \
+    fi; \
+    echo "node checksum verified: $actual"; \
     mkdir -p /usr/local/lib/nodejs; \
-    tar -xJf /tmp/node.tar.xz -C /usr/local/lib/nodejs; \
+    tar -xJf "/tmp/${archive}" -C /usr/local/lib/nodejs; \
     for f in node npm npx; do \
       ln -sf "/usr/local/lib/nodejs/node-v${NODE_VERSION}-linux-x64/bin/$f" \
              "/usr/local/bin/$f"; \
     done; \
-    rm /tmp/node.tar.xz /tmp/SHASUMS256.txt
+    rm "/tmp/${archive}" /tmp/SHASUMS256.txt
 
 # Corepack needs a writable COREPACK_HOME; under Docker it is root-owned but the
 # enable step still has to run with a HOME set or it fails in a bare layer.
