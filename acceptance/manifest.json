@@ -1,12 +1,12 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "33bd1748ae6faf7e1be06ee066947a504caaad48",
+    "commit": "f070c9004241644b25d755b93f7a516178cdfb91",
     "branch": "integration/main-consolidation",
-    "tree": "61e502ded823f70082f4ff94c73054aa844e906d",
+    "tree": "62f0ca43f562e6980a0e41b13e0f5f6b1dda4c09",
     "dirty": false,
-    "source_tree_sha256": "73eb7c89bb4ebbd1035ef5ca7117ecb2ccff556fecce5ebfd85ee56a3a58251a",
-    "tracked_files": 145
+    "source_tree_sha256": "3c63ebd015e416d657722dd2a4be13ec6bdcad2fcb555914de6de4f103e108c9",
+    "tracked_files": 147
   },
   "artifacts": {
     "mcp_binary": {
@@ -136,8 +136,8 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "b494fd9ced133f7c63ad02ec1e568faa3962f6413bf6fbad8d4ff2218485c87d",
-      "bytes": 30786
+      "sha256": "6dac8d6b641fad0f4ee6cd8c24c89ac2f247514fb2cd7b68fa10071f29654717",
+      "bytes": 32785
     },
     "bundle_verifier": {
       "path": "acceptance/verify-bundle.py",
@@ -166,8 +166,8 @@
     },
     "acceptance_workflow": {
       "path": ".github/workflows/acceptance-environment.yml",
-      "sha256": "2fba8b2aa797dfbd74724c945c3bef50364f826b8299a37924a2c859128e7dc1",
-      "bytes": 12196
+      "sha256": "5ba6eadfb49f827ab38921e4985a0c6e8d8f6b08199cd4a771c802d9fd48b792",
+      "bytes": 12636
     },
     "platform_workflow": {
       "path": ".github/workflows/platform-rehearsal.yml",
@@ -237,5 +237,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "a7e553f45508847347b468ef04682f3647f24a3d07ad53a0a1c5c6d11b97bb05"
+  "digest": "203f43f645499dedbbc5a92ef488c54908018cf1c64db0a0869e078500993220"
 }
