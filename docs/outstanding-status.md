@@ -1,0 +1,172 @@
+# Outstanding work: seven-state classification
+
+Every item that is not complete is classified here in exactly one of the seven
+states the pre-acceptance directive requires, with the missing prerequisite named
+and the preparation already done. This file is the answer to "what is actually
+left, and what is stopping it".
+
+The states, and what they mean in this repository:
+
+| state | meaning |
+|---|---|
+| implementation incomplete | the code does not do the thing yet |
+| implemented but untested | the code exists and nothing checks it |
+| regression tested | a test fails if the behaviour is removed |
+| operationally verified | the behaviour was observed in a real run, not only a test |
+| independently accepted | a party other than the author says it is correct |
+| partially blocked | some required part cannot be executed; the rest is done |
+| fully blocked | nothing further can be done in this environment |
+
+**No item is independently accepted.** That is not pessimism; it is the definition.
+Nothing in this repository has been reviewed by a party other than the agent that
+produced it.
+
+---
+
+## Audit register at a glance
+
+41 findings: **40 fixed, 1 partially fixed, 0 independently accepted.**
+
+Verification level, which is separate from status: 39 regression verified, 1
+operationally verified, 1 not verified. Generated from
+`docs/audit-register.json` by `scripts/ci/audit-summary.py`; the numbers here match
+`docs/audit-summary.md`, and a CI check fails if they drift.
+
+---
+
+## 1. Live Unwind execution
+
+**State: operationally verified.**
+
+CI run 47058119894, upstream job 144086759419, step "Unwind coverage parity"
+executed `scripts/upstream/verify-unwind.sh` with pnpm installed. The script ran the
+pinned scanner at revision 32f1c80 and its comparison printed "Live Unwind scan
+agrees with the committed manifest on 3 files", then its single success line. The
+script fails closed at every missing prerequisite, so that line is unreachable
+without a real scan.
+
+**What this does not establish:** the scan target is a three-file fixture source
+tree, and the scan exercises Unwind's inventory and candidate extraction only. No
+Build Package has been produced from a live scan. This is scanner-level parity, not
+a completed application investigation. AUD-025 is `fixed` on the narrow claim and
+its `remaining_limitations` field says so.
+
+## 2. Ghidra analysis of a compiled application
+
+**State: fully blocked.**
+
+**Missing prerequisite:** a Ghidra installation (which needs a JRE) and a compiled
+target application to analyse. This environment has neither: `java` is not on PATH
+and no `ghidraRun` or `analyzeHeadless` exists.
+
+**Preparation already done:** the REA provider contract test asserts Ghidra is still
+in REA's provider list, so an upstream change that dropped it fails CI rather than
+silently invalidating the assumption. Evidence identity is differentially verified
+against REA's own digest vectors. The integration path is exercised through REA in
+CI, where the runtime is available.
+
+**Why not partially blocked:** both a runtime and an artifact are absent, and
+neither can be obtained here, so no part of the analysis itself can be executed —
+only its contract can be checked, which is already done.
+
+## 3. Reconstruction Companion execution
+
+**State: fully blocked.**
+
+**Missing prerequisite:** the Companion is an agent skill intended to run alongside
+REA inside an agent host. This environment has no such host, and no REA run to pair
+with it.
+
+**Preparation already done:** the skill's shape, name and cost rule are checked by
+`tests/upstream_contract.rs`, so drift in the upstream skill is caught. The record
+model, gates and Build Package format the Companion would consume are implemented
+and tested.
+
+**What would close it:** a Companion run producing requirements and contracts for a
+real application, on a host where the skill can execute. The absence of a
+demonstrated end-to-end run is recorded in `docs/PROGRESS.md` and not papered over.
+
+## 4. Runtime investigation and multi-source reconciliation
+
+**State: partially blocked.**
+
+**Missing prerequisite:** a running application to observe (the runtime half of
+§7), and two or more genuinely independent investigations of the same application to
+reconcile.
+
+**Preparation already done:** the 20-domain model, the runtime interfaces, the
+source-kind distinction (static versus dynamic) and the readiness gates that refuse
+a discovery resting on one method all exist and are tested. Unwind now produces
+verified live output, which is one real source; reconciliation arithmetic is tested.
+
+**What is missing:** a second live source over the same application. One source
+cannot be reconciled with itself.
+
+## 5. Release-path execution
+
+**State: partially blocked.** See `docs/release-rehearsal.md`.
+
+**Executed:** host-target locked/offline release build, packaging, archive integrity
+(`gzip -t`, `tar tzf`), archive contents, SBOM generation (CycloneDX 1.5, 126
+components), and the packaged binary answering a real MCP `initialize`. The
+fail-closed signing path was observed.
+
+**Missing prerequisite for the rest:** `rustup` is absent, so musl and aarch64 Linux
+targets cannot be added; no macOS or Windows host exists; `cosign` is not installed;
+and provenance attestation needs GitHub's OIDC token, which exists only inside a
+workflow run.
+
+**Now guarded in CI:** a `release-rehearsal` job runs this on every push, so
+packaging cannot break silently between tags.
+
+## 6. Platform-specific compilation, signing and provenance
+
+**State: fully blocked for signing and provenance; partially blocked for platforms.**
+
+**Missing prerequisites, named exactly:** a code-signing key (`COSIGN_PRIVATE_KEY`
+is unset), the `cosign` binary, GitHub OIDC (unavailable outside a workflow run),
+and native macOS/Windows runners.
+
+**Preparation already done:** the release matrix now names the correct `os:` per
+target (AUD-028), signing fails closed rather than publishing unsigned, the Windows
+`.zip` artefact is no longer dropped by a `*.tar.gz`-only upload glob, and every
+claim in the release pipeline has a workflow-definition test
+(`scripts/ci/test_release_workflow.py`).
+
+**Explicitly:** workflow-definition tests are not release execution. Only the host
+rehearsal above counts as execution.
+
+## 7. Independent acceptance of AT-19 and AT-20
+
+**State: fully blocked, and blocked on purpose.**
+
+**Missing prerequisite:** maintainer authorisation to run the benchmark, plus an
+agent that did not write the reference application. The separation-of-duties rule in
+`benchmark/level1/isolation.json` forbids the author from serving as the blind
+investigator, because it knows the contracts by construction.
+
+**Preparation already done, and it is substantial:** the reference application, the
+withheld ground truth (prose and structured), an evidence-backed evaluator with exit
+semantics, a differential harness covering all ten contracts, four agent instruction
+sets, an isolation manifest, a 25-test mandatory apparatus suite now run by a
+required CI job, and a version-change transition driver.
+
+**What this preparation does not do:** it does not accept anything. AT-19 and AT-20
+remain `prepared — blocked on authorisation`. The full launch procedure and the
+authorisation manifest are in `docs/independent-acceptance.md`.
+
+---
+
+## Summary
+
+| item | state |
+|---|---|
+| live Unwind execution | operationally verified |
+| Ghidra application analysis | fully blocked |
+| Companion execution | fully blocked |
+| runtime investigation and reconciliation | partially blocked |
+| release-path execution | partially blocked |
+| platform compilation | partially blocked |
+| signing and provenance | fully blocked |
+| AT-19 / AT-20 | fully blocked, prepared |
+| every audit finding | 0 independently accepted |

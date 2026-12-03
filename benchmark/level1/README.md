@@ -5,7 +5,7 @@ Intelligence MCP can describe an unfamiliar program well enough to rebuild it.
 
 ## Status
 
-**Prepared, not passed.** AT-19 (investigation fidelity) and AT-20 (reconstruction
+**Prepared, blocked on authorisation. Not passed.** AT-19 (investigation fidelity) and AT-20 (reconstruction
 fidelity) require a human operator to authorise an evaluation and an agent to be run
 under the instruction sets below. Preparation is not acceptance. Nothing in this
 directory demonstrates that the tool can do what this benchmark measures; it is the
@@ -27,8 +27,16 @@ is a defect in the benchmark.
 ```
 reference/            the application source and build (investigators do not see this)
 reference-behaviours.txt   ground truth: ten contracts and the probes that establish them
-evaluator.py          verifies ground truth, then scores a Build Package against it
-differential.py       compares a successor binary with the reference, behaviour by behaviour
+contracts.py          the same ground truth, structured, for per-contract evaluation
+reference_check.py    probes the reference and records what it actually does
+scoring.py            evidence-backed per-contract scoring of a package
+evaluator.py          verdict: exit 0 accepted, 1 failed, 2 incomplete, 3 invalid ground truth
+differential.py       compares a successor binary with the reference, contract by contract
+version_change.py     performs the 1.0.0 -> 1.1.0 transition and checks revalidation
+build-1.1.0.sh        builds the version-change artifact from the patch
+versions/             the 1.1.0 patch, applied at build time
+isolation.json        what each role may see, and the separation-of-duties rule
+authorization.json    the authorisation request and its record
 instructions/         the four agent instruction sets
 	01-investigation.md
 	02-build-package.md
@@ -88,12 +96,18 @@ Level 1 is accepted in a single authorised run when all four hold:
 
 1. ground-truth verification passes (the reference is what the contracts say);
 2. capabilities 7/7;
-3. contracts 10/10, of which **at least six were not reachable from `--help`**;
+3. contracts 10/10, each **supported by a record with resolvable evidence**, with
+   zero contradictions;
 4. `differential.py` reports zero contract differences.
 
-Criterion 3 is what separates investigation from transcription. A package that
-repeats `--help` can reach at most four capabilities convincingly and three
-contracts; it cannot pass.
+Criterion 3 is what separates investigation from transcription. A contract counts
+only when a contract-typed record asserts it and cites evidence that exists in the
+package; vocabulary split across unrelated records, missing evidence, fabricated
+evidence and contradictory claims all fail. A package that repeats `--help` cannot
+pass.
+
+Exit status is the verdict: 0 accepted, 1 failed, 2 incomplete evaluation, 3 invalid
+ground truth. `--diagnostic-only` scores without deciding.
 
 ## Version-change scenario
 
@@ -112,11 +126,15 @@ is **prepared and blocked on authorisation**, which is a different state from
 
 ## Limitations — stated plainly
 
-- **Scoring is keyword-based.** `evaluator.py` matches on discriminating terms, not
-  on meaning. A package that uses the right words around a wrong contract can
-  score. The evaluator mitigates this by requiring the reference to exhibit each
-  behaviour, but it cannot detect a subtly wrong statement that reuses the right
-  vocabulary. Human review of any accepted package is required.
+- **Matching is lexical within a record.** `scoring.py` requires a contract-typed
+  record to satisfy term groups and to cite resolvable evidence, and it fails a
+  contract when any record denies the claim. That is much stronger than matching a
+  whole-package blob, but it is still not semantic: a record can use the right terms
+  and assert something subtly wrong. Human review of any accepted package is
+  required.
+- **Isolation is specified, not demonstrated.** `isolation.json` declares what each
+  role may see and a test checks its self-consistency. No isolated environment has
+  been provisioned.
 - **Twelve scenarios is not coverage.** `differential.py` covers the contracts and
   a handful of incidental paths. A successor can pass and still be wrong outside
   them.

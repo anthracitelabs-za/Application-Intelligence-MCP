@@ -178,6 +178,30 @@ jobs:
             /tmp/version-change.json
           if-no-files-found: warn
 
+  # The release job only runs on a tag, so on every other run its packaging,
+  # archive handling and SBOM generation are never executed. This rehearses those
+  # steps on the host target without publishing anything, so a broken packaging
+  # script is caught on the push that breaks it rather than on release day.
+  release-rehearsal:
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      - name: Rehearse the release path without publishing
+        run: ./scripts/release/rehearse.sh
+      - name: Retain the rehearsal report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-rehearsal-report
+          path: |
+            target/rehearsal/report.txt
+            dist/*.tar.gz
+            dist/*-sbom.cdx.json
+          if-no-files-found: warn
+
   security:
     runs-on: ubuntu-latest
     needs: vendor
