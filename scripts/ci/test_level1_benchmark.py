@@ -401,12 +401,29 @@ class FrozenCandidateTest(unittest.TestCase):
     """
 
     def test_the_committed_manifest_is_valid(self):
+        # Source-only, so this also runs on a clean checkout where the binaries have not
+        # been built. The digests are what matter; presence is checked separately.
         result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
-                                 "--verify", os.path.join(ROOT, "acceptance", "manifest.json")],
+                                 "--verify", os.path.join(ROOT, "acceptance", "manifest.json"),
+                                 "--source-only"],
                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0,
                          "the committed manifest does not verify; acceptance evidence "
                          "recorded against it would be meaningless\n" + result.stderr)
+
+    def test_the_verification_invoked_by_this_suite_can_run_without_build_outputs(self):
+        """The suite must pass on a clean checkout, which has no build products.
+
+        The test above previously invoked --verify without --source-only and passed
+        locally only because the binaries happened to exist here. That assumption took
+        a CI run to expose, and an earlier attempt to fix it did not apply because the
+        anchor text did not match — so this asserts on the invocation itself.
+        """
+        with open(os.path.join(ROOT, "scripts", "ci", "test_level1_benchmark.py"),
+                  encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('"--source-only"],', text,
+                      "the manifest verification in this suite must be source-only")
 
     def test_the_manifest_records_every_frozen_artifact(self):
         with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
