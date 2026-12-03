@@ -266,7 +266,7 @@ fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
             "test": test_id,
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
-            "reference_build": "1.0.0",
+            "reference_build": "1.0.0 (1)",
             "observed": "page counts equal"
         }),
     );
@@ -414,7 +414,7 @@ fn accounted_inventory_without_evidence_blocks_readiness() {
             "test": test_id,
             "outcome": "passed",
             "executed_at": "2026-12-02T10:00:00Z",
-            "reference_build": "1.0.0",
+            "reference_build": "1.0.0 (1)",
             "observed": "page counts equal"
         }),
     );

@@ -361,7 +361,9 @@ fn full_investigation_flow_produces_a_validated_package() {
                 "outcome": "passed",
                 "observed": "reference produced 4.1 MB, successor produced 4.0 MB, both 12 pages",
                 "executed_at": "2026-12-02T10:00:00Z",
-                "reference_build": "1.0.0"
+                // Must match the project's reference build: a result that does not
+                // is correctly stale under AUD-020.
+                "reference_build": "BUILD-001"
             }
         }),
     );
