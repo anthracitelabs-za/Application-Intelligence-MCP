@@ -649,7 +649,9 @@ class CandidateIntegrityTest(unittest.TestCase):
             json.dump(manifest, handle)
         result = self.verify(path)
         if not self.rust_available():
-            self.assertIn("not present here", result.stderr,
+            # Not-checked notes are informational and go to stdout; the caveat goes to
+            # both. Read the combined output rather than guessing which stream.
+            self.assertIn("not present here", result.stdout + result.stderr,
                           "a host without rustc must report the toolchain NOT CHECKED")
             return
         self.assertNotEqual(result.returncode, 0)
