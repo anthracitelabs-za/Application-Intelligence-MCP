@@ -1,12 +1,12 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "3a588091d18e4f3097941cb783b1b6cec387141e",
+    "commit": "a3c8d90988b9b4a9c3a9eb9885a4070f8d6f7759",
     "branch": "integration/main-consolidation",
-    "tree": "a70f171825e06eba92ba6015a34bcd76a34a97d1",
-    "dirty": true,
-    "source_tree_sha256": "30fe183ae70f29a824ddad2dc91883b010b135a3ec73084b478d555db0e8ce90",
-    "tracked_files": 133
+    "tree": "105711b4505283dc2cddfc4314b6675c8afd2af8",
+    "dirty": false,
+    "source_tree_sha256": "65dfe158cb59a6aa2ffa1201f8fb5ffb4c6c402bd78a5dd4a78fdecb3a867587",
+    "tracked_files": 135
   },
   "artifacts": {
     "mcp_binary": {
@@ -192,5 +192,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "cd20edb6c56954c912d7604672a1b17cf80a5427e1ea7e69d44264e88a3f2d0f"
+  "digest": "0cfc46cf6abf41a06a82835616acea0958af13e508a802b51ae63c7183681538"
 }
