@@ -132,7 +132,23 @@ jobs:
         run: python3 scripts/ci/install-security-tools.py
       - name: Dependency audit (advisories)
         # A fetch failure is a failure: an audit against stale data is not an audit.
-        run: cargo audit --deny warnings
+        # The verdict is unchanged; the output is echoed so a failure says why.
+        # Step logs are not downloadable in this environment, and "exit code 1"
+        # alone cannot distinguish a found advisory from a tool failure.
+        run: |
+          set -euo pipefail
+          status=0
+          cargo audit --deny warnings 2>&1 | tee /tmp/audit.txt || status=$?
+          if [ "$status" != 0 ]; then
+            echo "--- cargo audit output ---"
+            cat /tmp/audit.txt
+            if grep -qE "^(error|ERROR)" /tmp/audit.txt && ! grep -q "RUSTSEC-" /tmp/audit.txt; then
+              echo "::error::cargo audit failed without reporting an advisory: the tool failed, nothing was audited"
+            else
+              echo "::error::cargo audit reported an advisory or a yanked crate"
+            fi
+          fi
+          exit "$status"
       - name: Dependency and licence policy
         run: cargo deny --all-features check bans licenses sources advisories
       - name: Software composition inventory
