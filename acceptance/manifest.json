@@ -243,9 +243,11 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "c241ce4445c222471645bbf978d45263040faa5720aa2fdb7809f354128a432f",
+  "digest": "ca709d5b5a0d86a001443dcbd1522cbd94a6580f29d1169ca9b7e7da57eff6ca",
   "build_outputs_recorded": {
-    "where": "acceptance-environment run 47163551107, inside the pinned image",
-    "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
-  }
+    "where": "acceptance-environment run 47178769074, inside the pinned image",
+    "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
+    "note": "these digests describe the executables built and executed in that image. The build is not byte-reproducible across image builds \u2014 the base tag floats \u2014 so `producer` is what decides whether executable bytes are comparable; elsewhere the source digest carries the identity."
+  },
+  "build_producer": "host:Linux 6.1.158+ x86_64"
 }
