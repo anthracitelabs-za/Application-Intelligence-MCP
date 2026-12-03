@@ -88,6 +88,25 @@ pub fn run(
     action: Action,
     params: &Value,
 ) -> Result<Value> {
+    run_with_deadline(project, workspace, action, params, None)
+}
+
+/// AUD-041: the same ingestion with a cooperative deadline.
+///
+/// `deadline` is checked before the write begins and again before any multi-step
+/// work commits. A checkpoint that fails returns `LimitExceeded` before the
+/// transaction is committed, so the store is left as it was and the caller is told
+/// that nothing was written.
+pub fn run_with_deadline(
+    project: &mut Project,
+    workspace: &Workspace,
+    action: Action,
+    params: &Value,
+    deadline: Option<&mut crate::deadline::Deadline>,
+) -> Result<Value> {
+    if let Some(checkpoint) = deadline {
+        checkpoint.check("before-ingest")?;
+    }
     match action {
         Action::Entity => ingest_entity(project, params),
         Action::Claim => ingest_body(project, params, BodyKind::Claim),

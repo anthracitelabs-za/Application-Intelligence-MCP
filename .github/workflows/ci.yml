@@ -169,6 +169,18 @@ jobs:
             --report /tmp/version-change.json
       - name: Benchmark apparatus tests
         run: python3 scripts/ci/test_level1_benchmark.py
+      # AUD-042: the version-change transition must be demonstrated through the
+      # production MCP, not only modelled in Python. This drives the real server and
+      # cross-checks its state against the independent oracle.
+      - name: Reference transition through the real MCP
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --offline
+          python3 scripts/acceptance/mcp_revalidation.py \
+            --binary target/release/application-intelligence-mcp \
+            --reference-old benchmark/level1/reference/target/release/ledgerctl \
+            --reference-new benchmark/level1/versions/1.1.0/target/release/ledgerctl \
+            --report /tmp/mcp-revalidation.json
       - name: Retain apparatus reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -176,6 +188,7 @@ jobs:
           name: benchmark-apparatus-report
           path: |
             /tmp/version-change.json
+            /tmp/mcp-revalidation.json
           if-no-files-found: warn
 
   # The release job only runs on a tag, so on every other run its packaging,

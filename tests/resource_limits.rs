@@ -281,20 +281,18 @@ fn renaming_a_capability_still_dedupes() {
 }
 
 // ---------------------------------------------------------------------------
-// AUD-041: the operation deadline is enforced, not merely reported.
+// AUD-041: the operation deadline is cooperative, not post-hoc.
 //
-// The previous position was that `max_operation_seconds` was configured and
-// displayed but never checked, which the resource-limits document stated plainly.
-// An operator who configures a ceiling and gets silence is worse off than one
-// told there is none. These tests use a deadline of zero so the condition does not
-// depend on machine speed: every call overruns it, deterministically.
+// The earlier tests asserted that a call running past the budget returned
+// `limit_exceeded` after the fact. That proved detection, not enforcement: the
+// write had already committed. These tests assert what actually matters — that the
+// checkpoint aborts before commit, that nothing was written, and that the error
+// says which of those is true.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_operation_that_exceeds_the_deadline_reports_limit_exceeded() {
-    // The project is created under normal limits: a zero deadline makes every call
-    // overrun, including setup, so setup must happen before the limit is tightened.
-    let directory = common::workspace("deadline");
+fn a_deadline_checkpoint_aborts_before_the_write_commits() {
+    let directory = common::workspace("deadline-coop");
     {
         let mut setup = McpClient::start(&directory);
         setup.call(
@@ -308,24 +306,33 @@ fn an_operation_that_exceeds_the_deadline_reports_limit_exceeded() {
     let error = client.call_error(
         "ingest",
         json!({"slug": "p", "action": "entity", "params": {
-            "type": "capability", "domain": "MAP-02", "name": "a capability"
+            "type": "capability", "domain": "MAP-02", "name": "should not exist"
         }}),
     );
-    let data = &error["data"];
+    let detail = &error["data"]["detail"];
+    assert_eq!(error["data"]["code"], "limit_exceeded", "{error}");
     assert_eq!(
-        data["code"], "limit_exceeded",
-        "a call past the deadline must report limit_exceeded: {error}"
+        detail["cancelled"], true,
+        "a checkpoint abort is a cancellation, not a late completion: {error}"
     );
-    assert_eq!(data["detail"]["limit_name"], "max_operation_seconds");
-    assert_eq!(data["detail"]["session_usable"], false);
+    assert_eq!(detail["rolled_back"], true);
+    assert_eq!(detail["committed_nothing"], true);
+
+    // The decisive assertion: the record must not exist. The search response echoes
+    // the query string, so the check is on the result count rather than the payload
+    // text — an earlier version of this test passed for the wrong reason because the
+    // echoed query looked like a hit.
+    let mut fresh = McpClient::start(&directory);
+    let found = fresh.call("search", json!({"slug": "p", "query": "should not exist"}));
+    assert_eq!(
+        found["count"], 0,
+        "an aborted operation committed a record anyway: {found}"
+    );
 }
 
 #[test]
-fn a_session_that_missed_its_deadline_refuses_further_work() {
-    // The result of an overrun call was discarded, so a write it committed is
-    // unknown to the caller. Continuing would build on state nobody can account
-    // for, so the session must refuse rather than carry on quietly.
-    let directory = common::workspace("deadline-session");
+fn a_deadline_abort_reports_where_it_stopped() {
+    let directory = common::workspace("deadline-stage");
     {
         let mut setup = McpClient::start(&directory);
         setup.call(
@@ -335,31 +342,43 @@ fn a_session_that_missed_its_deadline_refuses_further_work() {
     }
     let limits = Limits::default().with_max_operation_seconds(0);
     let mut client = McpClient::start_with_limits(&directory, limits);
-    let _ = client.call_error(
+    let error = client.call_error(
         "ingest",
         json!({"slug": "p", "action": "entity", "params": {
-            "type": "capability", "domain": "MAP-02", "name": "first"
+            "type": "capability", "domain": "MAP-02", "name": "x"
         }}),
     );
-    let second = client.call_error(
-        "ingest",
-        json!({"slug": "p", "action": "entity", "params": {
-            "type": "capability", "domain": "MAP-02", "name": "second"
-        }}),
-    );
-    assert!(
-        second["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("unusable"),
-        "a poisoned session must say so rather than failing obscurely: {second}"
+    assert_eq!(
+        error["data"]["detail"]["aborted_at"], "before-ingest",
+        "the error must name the checkpoint that stopped it: {error}"
     );
 }
 
 #[test]
-fn existing_data_survives_a_deadline_overrun() {
-    // A deadline must not take the workspace with it. Whatever was committed
-    // before the overrun is still readable by a fresh session.
+fn a_generous_deadline_does_not_abort_a_normal_call() {
+    // The inverse: if the checkpoint fired unconditionally, this would fail.
+    let directory = common::workspace("deadline-ok");
+    let mut client = McpClient::start(&directory);
+    client.call(
+        "project",
+        json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
+    );
+    let result = client.call(
+        "ingest",
+        json!({"slug": "p", "action": "entity", "params": {
+            "type": "capability", "domain": "MAP-02", "name": "fine"
+        }}),
+    );
+    assert!(
+        result.get("id").is_some() || result.get("record").is_some(),
+        "a normal call under the default deadline was refused: {result}"
+    );
+}
+
+#[test]
+fn committed_data_survives_a_later_abort() {
+    // An abort must not take the workspace with it: what was committed before it
+    // is still there, and a fresh session sees it.
     let directory = common::workspace("deadline-durable");
     {
         let mut client = McpClient::start(&directory);
@@ -380,38 +399,14 @@ fn existing_data_survives_a_deadline_overrun() {
         let _ = client.call_error(
             "ingest",
             json!({"slug": "p", "action": "entity", "params": {
-                "type": "capability", "domain": "MAP-02", "name": "lost"
+                "type": "capability", "domain": "MAP-02", "name": "discarded"
             }}),
         );
     }
-    // A fresh session must still see the record written before the overrun.
     let mut fresh = McpClient::start(&directory);
-    let result = fresh.call("search", json!({"slug": "p", "query": "durable"}));
-    let text = serde_json::to_string(&result).unwrap();
+    let found = fresh.call("search", json!({"slug": "p", "query": "durable"}));
     assert!(
-        text.contains("durable capability"),
-        "a deadline overrun destroyed previously committed data: {text}"
-    );
-}
-
-#[test]
-fn the_configured_deadline_is_used_rather_than_a_hard_coded_one() {
-    // A generous deadline must not refuse a normal call: if the limit were
-    // hard-coded to something tiny, this would fail.
-    let limits = Limits::default().with_max_operation_seconds(600);
-    let mut client = server("deadline-generous", limits);
-    client.call(
-        "project",
-        json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
-    );
-    let result = client.call(
-        "ingest",
-        json!({"slug": "p", "action": "entity", "params": {
-            "type": "capability", "domain": "MAP-02", "name": "fine"
-        }}),
-    );
-    assert!(
-        result.get("id").is_some() || result.get("record").is_some(),
-        "a normal call under a generous deadline was refused: {result}"
+        found["count"].as_u64().unwrap_or(0) >= 1,
+        "committed data was lost: {found}"
     );
 }

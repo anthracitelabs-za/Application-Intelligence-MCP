@@ -216,7 +216,7 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<ProjectParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|_deadline| {
             let workspace = self.workspace()?;
             match params.action.as_str() {
                 "create" => {
@@ -361,14 +361,20 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<IngestParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|deadline| {
             // Validate the action before touching disk so an unknown action is
             // reported as such even when the project is missing.
             let action = crate::ingest::Action::parse(&params.action)?;
             let workspace = self.workspace()?;
             let mut project = Project::open(&workspace, &params.slug)?;
             let payload = params.params.unwrap_or_else(|| json!({}));
-            crate::ingest::run(&mut project, &workspace, action, &payload)
+            crate::ingest::run_with_deadline(
+                &mut project,
+                &workspace,
+                action,
+                &payload,
+                Some(deadline),
+            )
         })
         .await
     }
@@ -380,7 +386,7 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<SearchParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|_deadline| {
             let project = self.open(&params.slug)?;
             crate::search::run(
                 &project,
@@ -397,7 +403,7 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<InspectParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|_deadline| {
             let project = self.open(&params.slug)?;
             let action = crate::inspect::Action::parse(&params.action)?;
             crate::inspect::run(
@@ -423,7 +429,7 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<GapsParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|_deadline| {
             let mut project = self.open(&params.slug)?;
             let filter =
                 crate::coverage::GapFilter::parse(params.filter.as_deref().unwrap_or("open"))?;
@@ -439,14 +445,18 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<ValidateParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|deadline| {
             let workspace = self.workspace()?;
             if let Some(package_dir) = params.package_dir {
                 let path = workspace.confine(package_dir)?;
+                deadline.check("before-verify-package")?;
                 return crate::export::verify_package(&path);
             }
             let project = Project::open(&workspace, &params.slug)?;
-            crate::validate::run(&project, &json!({"scope": params.scope}))
+            deadline.check("before-validate")?;
+            let report = crate::validate::run(&project, &json!({"scope": params.scope}))?;
+            deadline.check("after-validate")?;
+            Ok(report)
         })
         .await
     }
@@ -458,13 +468,14 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<ExportParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|| {
+        self.execute(|deadline| {
             let workspace = self.workspace()?;
             let project = Project::open(&workspace, &params.slug)?;
             if let Some(directory) = params.package_dir {
                 // Take only the directory relative to the project so the
                 // workspace check still applies.
                 let path = workspace.confine(directory)?;
+                deadline.check("before-export")?;
                 let report = crate::export::export(
                     &project,
                     &workspace,
@@ -499,7 +510,7 @@ impl ApplicationIntelligence {
     /// the code and, where available, the offending field.
     async fn execute<F>(&self, body: F) -> Result<CallToolResult, McpError>
     where
-        F: FnOnce() -> Result<Value, Error>,
+        F: FnOnce(&mut crate::deadline::Deadline) -> Result<Value, Error>,
     {
         use std::sync::atomic::Ordering;
 
@@ -513,45 +524,61 @@ impl ApplicationIntelligence {
 
         let _serialised = self.execution.lock().await;
 
-        // AUD-041: `max_operation_seconds` is enforced, not merely reported.
+        // AUD-041: a cooperative deadline, not a post-hoc measurement.
         //
-        // The handlers are synchronous, and a synchronous body cannot be cancelled
-        // from outside without leaving it running on another thread over shared
-        // state. The previous position was to leave the limit unenforced and say so
-        // in the docs. That is worse than a deadline with a stated limitation:
-        // an operator who configures a ceiling expects it to bite.
+        // The earlier version ran the body to completion, compared elapsed time
+        // afterwards and reported "timeout". That is detection: the work had already
+        // committed. The deadline is now handed to the body, and handlers call
+        // `Deadline::check` before starting a write and again before committing it.
+        // A checkpoint that fails returns `LimitExceeded`, which unwinds through the
+        // normal error path, so the transaction is dropped rather than committed.
         //
-        // So the deadline is checked around the body. Each batched operation runs
-        // inside one transaction (`Store::ingest_with`), which means a body that
-        // overruns before `commit` leaves nothing behind: the transaction is
-        // dropped, not committed. When the overrun is detected the session is
-        // marked abandoned, because a body that ran past the deadline may have
-        // committed a write the caller was never told about.
-        let started = std::time::Instant::now();
-        let outcome = body();
-        let elapsed = started.elapsed();
-        let budget = std::time::Duration::from_secs(self.limits.max_operation_seconds);
+        // The post-body check below is retained as a backstop for paths that reach
+        // no checkpoint. It is reported as what it is — work that completed late —
+        // and the response says `cancelled: false`, because nothing was cancelled.
+        let mut deadline = crate::deadline::Deadline::new(std::time::Duration::from_secs(
+            self.limits.max_operation_seconds,
+        ));
+        let outcome = body(&mut deadline);
+        let elapsed = deadline.elapsed();
 
-        if elapsed > budget {
-            self.abandoned.store(true, Ordering::SeqCst);
+        if let Some((reason, aborted_ms)) = deadline.state().aborted() {
             return Err(to_mcp_error(
                 Error::new(
                     ErrorCode::LimitExceeded,
                     format!(
-                        "operation took {}ms, exceeding max_operation_seconds ({}s); \
-                         the session is now unusable because the result was discarded \
-                         and any committed write is unknown to the caller",
-                        elapsed.as_millis(),
-                        self.limits.max_operation_seconds
+                        "operation aborted at a deadline checkpoint: {reason} after {aborted_ms}ms; \
+                         the transaction was dropped, so nothing from this call was written"
                     ),
                 )
                 .with_detail(json!({
                     "limit_name": "max_operation_seconds",
                     "limit_value": self.limits.max_operation_seconds,
-                    "observed_ms": elapsed.as_millis() as u64,
-                    "session_usable": false,
+                    "observed_ms": aborted_ms,
+                    "aborted_at": deadline.state().aborted_stage(),
+                    "cancelled": true,
+                    "rolled_back": true,
+                    "committed_nothing": true,
                 })),
             ));
+        }
+
+        if elapsed > std::time::Duration::from_secs(self.limits.max_operation_seconds) {
+            // Reached no checkpoint and ran long. The result is real but late; it is
+            // returned with the fact stated rather than discarded, because discarding
+            // it would claim a cancellation that did not happen.
+            self.abandoned.store(true, Ordering::SeqCst);
+            if let Ok(value) = &outcome {
+                let mut value = value.clone();
+                if let Some(object) = value.as_object_mut() {
+                    object.insert(
+                        "deadline_overrun_ms".into(),
+                        json!(elapsed.as_millis() as u64),
+                    );
+                    object.insert("cancelled".into(), json!(false));
+                }
+                return Ok(self.success(value));
+            }
         }
 
         match outcome {

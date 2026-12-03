@@ -6,6 +6,7 @@
 //! `mcp` binds them to the protocol.
 
 pub mod coverage;
+pub mod deadline;
 pub mod error;
 pub mod export;
 pub mod ids;

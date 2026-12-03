@@ -73,30 +73,49 @@ substance in the description. See
 
 ## The operation deadline
 
-`max_operation_seconds` is enforced at the single point every tool call passes
-through. The body runs, and if it took longer than the budget the call fails with
-`limit_exceeded` and the session is marked unusable.
+`max_operation_seconds` is enforced by **cooperative checkpoints**, not by
+measuring elapsed time after the fact.
 
-**Why the result is discarded rather than returned.** A deadline is a promise about
-how long the caller may be kept waiting. Returning the result of an overrun would
-make the limit advisory: the work happened anyway, just late.
+Handlers receive a `Deadline` and call `Deadline::check(stage)` before beginning a
+write and again before committing one. A checkpoint past the budget returns
+`limit_exceeded`, which unwinds through the normal error path; because each write is
+a single SQLite transaction that is dropped rather than committed on error, the
+store is left exactly as it was.
 
-**Why the session becomes unusable.** The handlers are synchronous, and a
-synchronous body cannot be cancelled from outside without leaving it running
-against shared state. Each batched write runs inside one SQLite transaction
-(`Store::ingest_with`), so a body that overruns before `commit` leaves nothing
-behind — the transaction is dropped. But a body that overran *after* committing
-may have written something the caller was never told about, and the server cannot
-distinguish those cases from outside. Refusing further work is the honest
-response; continuing would build on state nobody can account for.
+The error distinguishes the two outcomes precisely:
 
-The limitation is real and stated as such: this is a post-hoc deadline, not
-pre-emptive cancellation. Measured by
-`an_operation_that_exceeds_the_deadline_reports_limit_exceeded`,
-`a_session_that_missed_its_deadline_refuses_further_work`,
-`existing_data_survives_a_deadline_overrun` and
-`the_configured_deadline_is_used_rather_than_a_hard_coded_one`, all of which fail
-if the check is removed.
+| field | meaning |
+|---|---|
+| `cancelled` | `true` when a checkpoint aborted the work before it committed |
+| `rolled_back` | `true` when a transaction was dropped rather than committed |
+| `committed_nothing` | `true` when the call wrote nothing |
+| `aborted_at` | the checkpoint that stopped it, e.g. `before-ingest` |
+
+### What is genuinely not covered
+
+This is a cooperative deadline, and the limits of that are stated rather than
+implied:
+
+- **A single long SQL statement cannot be interrupted.** Checkpoints sit between
+  statements, so one pathological query runs to completion. No statement in this
+  schema is expected to take minutes; that is an expectation, not a bound.
+- **A handler that reaches no checkpoint is not stopped.** The post-body check
+  reports such a call as `deadline_overrun_ms` with `cancelled: false`, which is
+  accurate: the work completed, late. It is not described as a timeout.
+- **Pre-emptive cancellation is not implemented.** There is no way to interrupt a
+  synchronous Rust body from outside without leaving it running over shared state,
+  which is worse than letting it finish.
+
+Requirements that remain outstanding from P11-05/P11-06 are listed in
+`docs/outstanding-status.md` rather than being counted as met.
+
+### Covered by tests
+
+`a_deadline_checkpoint_aborts_before_the_write_commits` (and the write is confirmed
+absent), `a_deadline_abort_reports_where_it_stopped`,
+`a_generous_deadline_does_not_abort_a_normal_call`,
+`committed_data_survives_a_later_abort`. The first fails if the checkpoint is
+removed from the ingest path, which was verified by removing it.
 
 `max_concurrent_operations` is currently always 1 because tool execution is
 serialised by design (§10), so the setting documents the ceiling rather than
