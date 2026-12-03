@@ -28,8 +28,8 @@ status, the register wins.
 | Verification | Count |
 |---|---:|
 | not_verified | 1 |
-| regression_verified | 39 |
-| operationally_verified | 1 |
+| regression_verified | 37 |
+| operationally_verified | 3 |
 
 **Independently accepted: 0 of 41.**
 Nothing in this repository is accepted until a party other than the agent that
@@ -96,7 +96,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-036** — Matching is still lexical within a record: a claim using the right terms can pass while being semantically wrong in a way the term groups do not capture. Detecting that needs semantic review, which no automated check here performs; the README states that any accepted package requires human review for this reason.
 - **AUD-037** — Exit status is a verdict on a package, not on the product; it is not acceptance.
 - **AUD-038** — Fourteen scenarios is not coverage. A successor can pass and still be wrong outside them. Only one deliberately defective successor is built during CI; the message-only variant was built by hand and is not reproduced automatically.
-- **AUD-039** — This verifies the apparatus, not AT-19 or AT-20. The job has not yet executed in CI -- it is committed but no run has exercised it, so the claim that it works on a clean runner is untested locally.
+- **AUD-039** — This verifies the apparatus, not AT-19 or AT-20. It has now executed on a clean runner, so the job itself is demonstrated; what it does not demonstrate is any property of the product under an independent agent.
 - **AUD-040** — No isolated environment has been provisioned. Connector, network, shared-conversation and prior-context isolation have not been tested against a real agent. The manifest states this in its own not_established_here field. This is the reason the finding is partially fixed rather than fixed: the requirement is specified and checked for self-consistency, not demonstrated.
 - **AUD-041** — This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.
 - **AUD-042** — The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.

@@ -27,8 +27,9 @@ produced it.
 
 41 findings: **40 fixed, 1 partially fixed, 0 independently accepted.**
 
-Verification level, which is separate from status: 39 regression verified, 1
-operationally verified, 1 not verified. Generated from
+Verification level, which is separate from status: 37 regression verified, 3
+operationally verified (live Unwind, the CI apparatus job, the version-change
+transition), 1 not verified (isolation). Generated from
 `docs/audit-register.json` by `scripts/ci/audit-summary.py`; the numbers here match
 `docs/audit-summary.md`, and a CI check fails if they drift.
 

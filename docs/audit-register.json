@@ -899,7 +899,7 @@
       ],
       "severity": "high",
       "status": "fixed",
-      "verification": "regression_verified",
+      "verification": "operationally_verified",
       "root_cause": "Every apparatus test carried a skipUnless decorator on the reference binary. A build that failed to produce the binary therefore reported green with zero verification, which is the same class of defect as a skipped live check reporting success.",
       "remediation": "The apparatus suite has no skip path. It builds and verifies the artifact, runs its unit tests, checks artifact identity, executes the ground-truth probes, the evaluator discrimination and exit-semantics tests, the differential coverage and isolation checks. Removing the binary now produces 15 failures rather than 6 skips.",
       "implementation_refs": [
@@ -910,8 +910,8 @@
         "test_artifact_identity_is_recorded_and_matches"
       ],
       "revert_check": "verified by removing the reference binary and observing 6 failures and 9 errors",
-      "ci_evidence": "scripts/ci/test_level1_benchmark.py, 25 tests, run by the required benchmark-apparatus job in .github/workflows/ci.yml, which builds the reference and the 1.1.0 reference before verifying",
-      "remaining_limitations": "This verifies the apparatus, not AT-19 or AT-20. The job has not yet executed in CI -- it is committed but no run has exercised it, so the claim that it works on a clean runner is untested locally.",
+      "ci_evidence": "CI run 47062265283, job benchmark-apparatus (144101203269): all 8 steps succeeded on a clean runner -- reference build, 1.1.0 build, version-change verification, the 25-test suite, and report retention.",
+      "remaining_limitations": "This verifies the apparatus, not AT-19 or AT-20. It has now executed on a clean runner, so the job itself is demonstrated; what it does not demonstrate is any property of the product under an independent agent.",
       "independent_acceptance": "not_independently_accepted"
     },
     {
@@ -963,7 +963,7 @@
         "the_configured_deadline_is_used_rather_than_a_hard_coded_one"
       ],
       "revert_check": "verified by disabling the comparison: three of the four tests fail",
-      "ci_evidence": "resource_limits suite, 11 tests",
+      "ci_evidence": "resource_limits suite, 11 tests, run in the quality job of CI run 47062265283",
       "remaining_limitations": "This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.",
       "independent_acceptance": "not_independently_accepted"
     },
@@ -976,7 +976,7 @@
       ],
       "severity": "medium",
       "status": "fixed",
-      "verification": "regression_verified",
+      "verification": "operationally_verified",
       "root_cause": "The ground truth described an intended 1.1.0 precision change and the README claimed it would test revalidation, but no 1.1.0 artifact existed and no transition had been evaluated. A documented intention was standing in for a test.",
       "remediation": "1.1.0 is produced from 1.0.0 by a readable patch, built with recorded identity, and its behavioural difference verified. `version_change.py` performs the transition and computes which contracts are invalidated, which intelligence survives, whether successor verification is revoked, and whether readiness is restored only by revalidating the affected contracts.",
       "implementation_refs": [
@@ -989,7 +989,7 @@
         "version_change.py --from 1.0.0 --to 1.0.0 (must fail)"
       ],
       "revert_check": "verified: comparing 1.0.0 against itself fails three checks",
-      "ci_evidence": "not yet wired into CI; run manually and recorded in docs/benchmark-results.md",
+      "ci_evidence": "CI run 47062265283, benchmark-apparatus step 'Verify the version-change transition': the 1.1.0 artifact is built from the patch and the transition checks pass on a clean runner.",
       "remaining_limitations": "The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.",
       "independent_acceptance": "not_independently_accepted"
     }
