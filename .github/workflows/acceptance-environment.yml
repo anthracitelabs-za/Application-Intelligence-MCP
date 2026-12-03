@@ -196,6 +196,12 @@ jobs:
           (cd benchmark/level1 && ./build-reference.sh)
           (cd benchmark/level1 && ./build-1.1.0.sh)
 
+      - name: Diagnose the reproducibility gap
+        # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
+        # differs" from "the build is not reproducible at all". It runs before the
+        # bundle step so its output is available on the same run that fails.
+        run: python3 acceptance/profile-rebuild.py 2>&1 | tee /tmp/profile.log || true
+
       - name: Record the toolchain and artifact identities
         # A bundle built here is only comparable with the frozen candidate if the
         # binaries are byte-identical to the ones the manifest records. Whether they are
@@ -281,6 +287,8 @@ jobs:
           name: independent-acceptance-verification
           path: |
             /tmp/distribute.log
+            /tmp/toolchain.log
+            /tmp/profile.log
             /tmp/verify-*.txt
             /tmp/evaluator-ground-truth.log
             /tmp/evaluator-rehearsal.log
