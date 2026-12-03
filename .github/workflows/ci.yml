@@ -172,7 +172,26 @@ jobs:
         # digest. If any of them moved without a new manifest, this fails here rather
         # than silently invalidating evidence later. Build outputs are not required in
         # this job, so the check is scoped to git-tracked artifacts.
-        run: python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only
+        #
+        # The environment is printed before the check so a failure states its own cause
+        # rather than requiring the log to be guessed at. Rebuilds are reproducible in
+        # the development sandbox; a GitHub runner is not the same machine, and if the
+        # reference binary hashes differently there, that is a fact about reproducibility
+        # worth surfacing here rather than discovering later.
+        run: |
+          set -uo pipefail
+          echo "runner: $(uname -srm)"
+          echo "rustc:  $(rustc --version)"
+          echo "commit: $(git rev-parse HEAD)"
+          git status --porcelain || true
+          set +e
+          python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the frozen candidate did not verify on this runner (exit $status)"
+          fi
+          exit "$status"
 
       - name: Benchmark apparatus tests
         run: python3 scripts/ci/test_level1_benchmark.py
