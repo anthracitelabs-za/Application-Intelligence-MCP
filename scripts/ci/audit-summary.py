@@ -88,6 +88,21 @@ def render(register: dict) -> str:
         fixed = [f for f in subset if f["status"] == "fixed"]
         lines.append(f"| {severity} | {len(subset)} | {len(fixed)} |")
 
+    # Verification level is separate from status: status says the defect was
+    # addressed, verification says whether anyone checked that it stayed addressed.
+    # Conflating the two is how "fixed" came to imply "fine".
+    if "verification_scale" in register:
+        lines += ["", "| Verification | Count |", "|---|---:|"]
+        by_verification = {}
+        for finding in findings:
+            by_verification.setdefault(finding.get("verification", "not_verified"), []).append(finding)
+        for level in register["verification_scale"]:
+            lines.append(f"| {level} | {len(by_verification.get(level, []))} |")
+        unlisted = set(by_verification) - set(register["verification_scale"])
+        if unlisted:
+            lines.append(f"| UNLISTED {sorted(unlisted)} | "
+                         f"{sum(len(by_verification[u]) for u in unlisted)} |")
+
     accepted = [f for f in findings if f["independent_acceptance"] == "accepted"]
     lines += [
         "",

@@ -127,6 +127,57 @@ jobs:
           path: target/reports/
           if-no-files-found: error
 
+  # AUD-039: the Level 1 benchmark apparatus is verified as a required check.
+  #
+  # These tests were previously not run in CI at all, and the ones that existed
+  # skipped when the reference binary was absent -- so a broken benchmark reported
+  # green. The job builds the reference first, because a missing binary must fail
+  # this check rather than skip past it.
+  #
+  # This verifies the APPARATUS: that the reference behaves as its ground truth
+  # says, that the evaluator distinguishes good packages from bad ones, and that
+  # the differential harness catches real defects. It does not accept AT-19 or
+  # AT-20, which need an authorised run by a party that did not build the package.
+  benchmark-apparatus:
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the reference application
+        working-directory: benchmark/level1
+        run: |
+          set -euo pipefail
+          # Pinned toolchain: the artifact identity is recorded, so the build must
+          # be reproducible rather than merely successful.
+          rustc --version
+          ./build-reference.sh
+          # Fail here, loudly, if the build produced nothing. The suite would also
+          # fail, but a build failure and a verification failure are different
+          # diagnoses and the job log should say which happened.
+          test -x reference/target/release/ledgerctl
+      - name: Build the 1.1.0 reference for the version-change check
+        working-directory: benchmark/level1
+        run: ./build-1.1.0.sh
+      - name: Verify the version-change transition
+        working-directory: benchmark/level1
+        run: |
+          python3 version_change.py \
+            --from reference/target/release/ledgerctl \
+            --to versions/1.1.0/target/release/ledgerctl \
+            --report /tmp/version-change.json
+      - name: Benchmark apparatus tests
+        run: python3 scripts/ci/test_level1_benchmark.py
+      - name: Retain apparatus reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-apparatus-report
+          path: |
+            /tmp/version-change.json
+          if-no-files-found: warn
+
   security:
     runs-on: ubuntu-latest
     needs: vendor

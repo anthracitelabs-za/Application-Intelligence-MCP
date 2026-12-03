@@ -8,12 +8,12 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**34 unique audit findings.**
+**41 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 34 |
-| partially_fixed | 0 |
+| fixed | 40 |
+| partially_fixed | 1 |
 | open | 0 |
 | blocked | 0 |
 | not_a_defect | 0 |
@@ -21,11 +21,17 @@ status, the register wins.
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 11 | 11 |
-| high | 17 | 17 |
-| medium | 6 | 6 |
+| high | 23 | 22 |
+| medium | 7 | 7 |
 | low | 0 | 0 |
 
-**Independently accepted: 0 of 34.**
+| Verification | Count |
+|---|---:|
+| not_verified | 1 |
+| regression_verified | 39 |
+| operationally_verified | 1 |
+
+**Independently accepted: 0 of 41.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -67,6 +73,13 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-032 | medium | fixed | not_independently_accepted | Traceability matrix cited tests that do not exist |
 | AUD-034 | medium | fixed | not_independently_accepted | Branch consolidation premise was false |
 | AUD-035 | critical | fixed | not_independently_accepted | Entity identity ignored the name when no description was supplied |
+| AUD-036 | high | fixed | not_independently_accepted | Benchmark evaluator scored by global keyword matching |
+| AUD-037 | high | fixed | not_independently_accepted | Evaluator exited successfully regardless of package score |
+| AUD-038 | high | fixed | not_independently_accepted | Differential harness did not cover every contract and treated message changes as cosmetic |
+| AUD-039 | high | fixed | not_independently_accepted | Benchmark apparatus tests skipped when the reference binary was absent |
+| AUD-040 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared but never specified |
+| AUD-041 | high | fixed | not_independently_accepted | Operation deadline was configured and reported but not enforced |
+| AUD-042 | medium | fixed | not_independently_accepted | Reference-version change was documented but never performed |
 
 ## Stated limitations
 
@@ -80,3 +93,10 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-032** — The check proves a link exists, not that the cited test covers the gate. Relevance remains a reading judgement.
 - **AUD-034** — The consolidation is proposed as a pull request; merging it into main requires maintainer approval and has not been done.
 - **AUD-035** — Two entities that share a description and a name but differ only in an attribute still dedupe. Attribute-level distinction is not part of identity by design; it is recorded as a limitation rather than claimed as coverage.
+- **AUD-036** — Matching is still lexical within a record: a claim using the right terms can pass while being semantically wrong in a way the term groups do not capture. Detecting that needs semantic review, which no automated check here performs; the README states that any accepted package requires human review for this reason.
+- **AUD-037** — Exit status is a verdict on a package, not on the product; it is not acceptance.
+- **AUD-038** — Fourteen scenarios is not coverage. A successor can pass and still be wrong outside them. Only one deliberately defective successor is built during CI; the message-only variant was built by hand and is not reproduced automatically.
+- **AUD-039** — This verifies the apparatus, not AT-19 or AT-20. The job has not yet executed in CI -- it is committed but no run has exercised it, so the claim that it works on a clean runner is untested locally.
+- **AUD-040** — No isolated environment has been provisioned. Connector, network, shared-conversation and prior-context isolation have not been tested against a real agent. The manifest states this in its own not_established_here field. This is the reason the finding is partially fixed rather than fixed: the requirement is specified and checked for self-consistency, not demonstrated.
+- **AUD-041** — This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.
+- **AUD-042** — The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.

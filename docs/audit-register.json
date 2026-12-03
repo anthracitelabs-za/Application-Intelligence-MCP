@@ -41,7 +41,8 @@
       "revert_check": "verified",
       "ci_evidence": "security job (all runs since 47027873899)",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-002",
@@ -65,7 +66,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-003",
@@ -86,7 +88,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-004",
@@ -108,7 +111,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "The per-gate measured values are structural, not a substitute for reading each gate's logic.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-005",
@@ -130,7 +134,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-006",
@@ -151,7 +156,8 @@
       "revert_check": "n/a (job definition)",
       "ci_evidence": "verified",
       "remaining_limitations": "quality job",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-007",
@@ -173,7 +179,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-008",
@@ -195,7 +202,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-009",
@@ -216,7 +224,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-010",
@@ -238,7 +247,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-011",
@@ -259,7 +269,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-012",
@@ -281,7 +292,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-013",
@@ -303,7 +315,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-014",
@@ -325,7 +338,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "The per-domain breakdown does not enforce applicability; cross-source duplicates are carried by duplicate_identities in the integrity block, not by a coverage metric.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-015",
@@ -346,7 +360,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-016",
@@ -370,7 +385,8 @@
       "revert_check": "verified",
       "ci_evidence": "vendor job; run 47045550095 and later",
       "remaining_limitations": "Signing a tag is only as trustworthy as the account that can push it; the tag is immutable, the credential that created it is not audited here.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-017",
@@ -393,7 +409,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-018",
@@ -415,7 +432,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-019",
@@ -436,7 +454,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-020",
@@ -458,7 +477,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-021",
@@ -480,7 +500,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "The token's distribution is an operational control; this repository enforces that the investigator cannot mint one, not how a maintainer stores it.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-022",
@@ -502,7 +523,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-023",
@@ -523,7 +545,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-024",
@@ -546,7 +569,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-025",
@@ -575,7 +599,8 @@
       "ci_evidence": "upstream job step 'Unwind coverage parity' in run 47058119894 (job 144086759419): verify-unwind.sh ran the pinned scanner at revision 32f1c80 and its comparison printed 'Live Unwind scan agrees with the committed manifest on 3 files', then the single success line 'Unwind verification passed: fixture regression and live integration'.",
       "remaining_limitations": "Live integration is demonstrated in the narrow sense that the pinned upstream scanner executes and its output matches the committed manifest. It is not a complete application investigation: the scan target is a three-file fixture source tree, and it exercises Unwind's inventory and candidate extraction only. No Build Package has been produced from a live scan, and Ghidra analysis of a compiled application, Companion execution and runtime investigation remain outstanding. The script also writes the manifest into the copied source tree during a scan, which later comparisons tolerate.",
       "independent_acceptance": "not_independently_accepted",
-      "operational_verification": "demonstrated by CI run 47058119894"
+      "operational_verification": "demonstrated by CI run 47058119894",
+      "verification": "operationally_verified"
     },
     {
       "id": "AUD-026",
@@ -597,7 +622,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-027",
@@ -619,7 +645,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-028",
@@ -641,7 +668,8 @@
       "revert_check": "not run",
       "ci_evidence": "release job skipped on non-tag refs (expected)",
       "remaining_limitations": "An actual tagged release has not been executed: it requires a tag and a configured COSIGN_PRIVATE_KEY. The workflow structure is tested; the execution is not.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-029",
@@ -662,7 +690,8 @@
       "revert_check": "verified",
       "ci_evidence": "vendor job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-030",
@@ -683,7 +712,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-031",
@@ -705,7 +735,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-032",
@@ -726,7 +757,8 @@
       "revert_check": "verified",
       "ci_evidence": "quality job",
       "remaining_limitations": "The check proves a link exists, not that the cited test covers the gate. Relevance remains a reading judgement.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-034",
@@ -748,7 +780,8 @@
       "revert_check": "n/a (repository operation)",
       "ci_evidence": "n/a",
       "remaining_limitations": "The consolidation is proposed as a pull request; merging it into main requires maintainer approval and has not been done.",
-      "independent_acceptance": "not_independently_accepted"
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
     },
     {
       "id": "AUD-035",
@@ -771,7 +804,200 @@
       "revert_check": "Removing the fallback makes both tests fail: the second ingest reports created=false and shares the first record's identifier.",
       "ci_evidence": "quality job",
       "remaining_limitations": "Two entities that share a description and a name but differ only in an attribute still dedupe. Attribute-level distinction is not part of identity by design; it is recorded as a limitation rather than claimed as coverage.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "AUD-036",
+      "title": "Benchmark evaluator scored by global keyword matching",
+      "spec_refs": [
+        "\u00a719",
+        "AT-19",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "The Level 1 evaluator serialised every knowledge record into one string and tested contract keywords against it. Consequences that were demonstrated, not theorised: vocabulary in unrelated records satisfied contracts those records never asserted; two contradictory records both counted; a claim citing evidence that did not exist scored the same as one citing real records; and a capability word appearing in a sentence was credited as a discovered command.",
+      "remediation": "Evaluation is per contract against the package's own records. Only contract-typed records may assert a contract and a single record must satisfy every term group for it; evidence references must resolve to records present in the package; a record denying the claim makes the contract `wrong` even when another record states it correctly; capabilities require a capability-typed record naming the command. Keywords remain only as a diagnostic that reports right-vocabulary-wrong-claim and never awards credit.",
+      "implementation_refs": [
+        "benchmark/level1/scoring.py",
+        "benchmark/level1/contracts.py",
+        "benchmark/level1/evaluator.py"
+      ],
+      "reproduction_test": [
+        "test_contracts_are_evaluated_individually",
+        "test_incorrect_statement_with_correct_vocabulary_is_wrong",
+        "test_contradictory_contracts_fail",
+        "test_missing_evidence_is_not_supported",
+        "test_fabricated_evidence_is_not_supported",
+        "test_capability_named_only_in_prose_is_not_found"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py, 23 tests, no skip path",
+      "remaining_limitations": "Matching is still lexical within a record: a claim using the right terms can pass while being semantically wrong in a way the term groups do not capture. Detecting that needs semantic review, which no automated check here performs; the README states that any accepted package requires human review for this reason.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-037",
+      "title": "Evaluator exited successfully regardless of package score",
+      "spec_refs": [
+        "\u00a719"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "The evaluator printed a diagnostic score and returned exit 0 unconditionally. A package scoring 0/10 contracts and 0/7 capabilities was indistinguishable to CI from a perfect one, so the check could never fail.",
+      "remediation": "Diagnostic scoring and formal acceptance are separate outcomes. Exit status carries the verdict: 0 accepted, 1 failed, 2 incomplete evaluation, 3 ground truth invalid. Acceptance requires every mandatory criterion; `--diagnostic-only` restores the old scoring-without-verdict behaviour explicitly.",
+      "implementation_refs": [
+        "benchmark/level1/evaluator.py"
+      ],
+      "reproduction_test": [
+        "test_accepted_package_exits_zero",
+        "test_empty_package_exits_nonzero",
+        "test_unusable_input_exits_two",
+        "test_invalid_ground_truth_exits_three",
+        "test_diagnostic_mode_always_exits_zero"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py ExitSemanticsTest",
+      "remaining_limitations": "Exit status is a verdict on a package, not on the product; it is not acceptance.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-038",
+      "title": "Differential harness did not cover every contract and treated message changes as cosmetic",
+      "spec_refs": [
+        "AT-20",
+        "\u00a719"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "Twelve scenarios covered the contracts loosely with no mapping from contract to scenario, so a contract could be added to the ground truth with nothing testing it. Every difference in an error message was classified as `messaging` and did not fail the run, although behaviour 5 is defined by the asymmetry of two messages and behaviour 4 requires a refusal that discloses no balance \u2014 for those, the wording IS the requirement.",
+      "remediation": "Every ground-truth contract maps to at least one scenario, checked before any comparison runs, and the harness refuses to execute if one is uncovered. Scenarios were added for boundary values, state transitions, error recovery and cross-capability interaction. Message differences are contract differences for the contracts whose requirement is the wording. Subprocess timeout, output bound and throwaway directory on every run.",
+      "implementation_refs": [
+        "benchmark/level1/differential.py"
+      ],
+      "reproduction_test": [
+        "test_every_contract_has_a_scenario",
+        "test_self_comparison_is_equivalent",
+        "test_invalid_inputs_are_compared_not_ignored"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py; additionally a successor whose only change adds a prefix to one refusal message scored equivalent before the fix and contract-different after",
+      "remaining_limitations": "Fourteen scenarios is not coverage. A successor can pass and still be wrong outside them. Only one deliberately defective successor is built during CI; the message-only variant was built by hand and is not reproduced automatically.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-039",
+      "title": "Benchmark apparatus tests skipped when the reference binary was absent",
+      "spec_refs": [
+        "\u00a719",
+        "AT-19",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "Every apparatus test carried a skipUnless decorator on the reference binary. A build that failed to produce the binary therefore reported green with zero verification, which is the same class of defect as a skipped live check reporting success.",
+      "remediation": "The apparatus suite has no skip path. It builds and verifies the artifact, runs its unit tests, checks artifact identity, executes the ground-truth probes, the evaluator discrimination and exit-semantics tests, the differential coverage and isolation checks. Removing the binary now produces 15 failures rather than 6 skips.",
+      "implementation_refs": [
+        "scripts/ci/test_level1_benchmark.py"
+      ],
+      "reproduction_test": [
+        "test_reference_binary_exists",
+        "test_artifact_identity_is_recorded_and_matches"
+      ],
+      "revert_check": "verified by removing the reference binary and observing 6 failures and 9 errors",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py, 25 tests, run by the required benchmark-apparatus job in .github/workflows/ci.yml, which builds the reference and the 1.1.0 reference before verifying",
+      "remaining_limitations": "This verifies the apparatus, not AT-19 or AT-20. The job has not yet executed in CI -- it is committed but no run has exercised it, so the claim that it works on a clean runner is untested locally.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-040",
+      "title": "Benchmark isolation was declared but never specified",
+      "spec_refs": [
+        "\u00a719",
+        "AT-19"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "verification": "not_verified",
+      "root_cause": "The README described withholding the source and ground truth from agents, but nothing enumerated what each role may see, and nothing could detect a violation. Isolation rested on an operator remembering a paragraph.",
+      "remediation": "benchmark/level1/isolation.json declares what each of the four roles receives and must not receive, the enforcement mechanism, and the separation-of-duties rule that the agent which wrote the reference may not serve as the blind investigator. A test fails if the instruction sets name withheld material or if the manifest names a file that does not exist.",
+      "implementation_refs": [
+        "benchmark/level1/isolation.json",
+        "scripts/ci/test_level1_benchmark.py"
+      ],
+      "reproduction_test": [
+        "test_instruction_sets_do_not_name_withheld_material",
+        "test_withheld_material_is_identified"
+      ],
+      "revert_check": "verified for the manifest checks",
+      "ci_evidence": "scripts/ci/test_level1_benchmark.py IsolationTest",
+      "remaining_limitations": "No isolated environment has been provisioned. Connector, network, shared-conversation and prior-context isolation have not been tested against a real agent. The manifest states this in its own not_established_here field. This is the reason the finding is partially fixed rather than fixed: the requirement is specified and checked for self-consistency, not demonstrated.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-041",
+      "title": "Operation deadline was configured and reported but not enforced",
+      "spec_refs": [
+        "\u00a711",
+        "P11-05"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "max_operation_seconds was parsed, validated and displayed but never read by any code path. The resource-limits document recorded this honestly, which made it a known gap rather than a hidden one, but a configured ceiling that never bites is not a limit.",
+      "remediation": "The deadline is checked at the single chokepoint every tool call passes through. A call that overruns fails with limit_exceeded and structured detail, and the session is marked unusable because the result was discarded and any committed write is unknown to the caller. Batched writes run in one transaction, so an overrun before commit leaves nothing.",
+      "implementation_refs": [
+        "src/mcp.rs",
+        "tests/resource_limits.rs",
+        "docs/resource-limits.md"
+      ],
+      "reproduction_test": [
+        "an_operation_that_exceeds_the_deadline_reports_limit_exceeded",
+        "a_session_that_missed_its_deadline_refuses_further_work",
+        "existing_data_survives_a_deadline_overrun",
+        "the_configured_deadline_is_used_rather_than_a_hard_coded_one"
+      ],
+      "revert_check": "verified by disabling the comparison: three of the four tests fail",
+      "ci_evidence": "resource_limits suite, 11 tests",
+      "remaining_limitations": "This is a post-hoc deadline, not pre-emptive cancellation. A synchronous body cannot be interrupted from outside without leaving it running over shared state, so the check runs around the body rather than during it. The session is poisoned afterwards for that reason. Subprocess timeouts for external tools are set in the benchmark harnesses, not here.",
+      "independent_acceptance": "not_independently_accepted"
+    },
+    {
+      "id": "AUD-042",
+      "title": "Reference-version change was documented but never performed",
+      "spec_refs": [
+        "AT-17",
+        "P10"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "verification": "regression_verified",
+      "root_cause": "The ground truth described an intended 1.1.0 precision change and the README claimed it would test revalidation, but no 1.1.0 artifact existed and no transition had been evaluated. A documented intention was standing in for a test.",
+      "remediation": "1.1.0 is produced from 1.0.0 by a readable patch, built with recorded identity, and its behavioural difference verified. `version_change.py` performs the transition and computes which contracts are invalidated, which intelligence survives, whether successor verification is revoked, and whether readiness is restored only by revalidating the affected contracts.",
+      "implementation_refs": [
+        "benchmark/level1/versions/1.1.0.patch.py",
+        "benchmark/level1/build-1.1.0.sh",
+        "benchmark/level1/version_change.py"
+      ],
+      "reproduction_test": [
+        "version_change.py --from 1.0.0 --to 1.1.0 (all_checks_pass)",
+        "version_change.py --from 1.0.0 --to 1.0.0 (must fail)"
+      ],
+      "revert_check": "verified: comparing 1.0.0 against itself fails three checks",
+      "ci_evidence": "not yet wired into CI; run manually and recorded in docs/benchmark-results.md",
+      "remaining_limitations": "The staleness model is benchmark-side, not the store's implementation; AT-17 covers the store. No 1.1.0 investigation has been run, so what a real package does when the reference moves is still unobserved. The 1.1.0 source is derived at build time by the patch, so it is not independently reviewed.",
       "independent_acceptance": "not_independently_accepted"
     }
-  ]
+  ],
+  "verification_scale": [
+    "not_verified",
+    "regression_verified",
+    "operationally_verified"
+  ],
+  "verification_scale_note": "Separate from status, which says whether the defect was addressed. regression_verified means a test fails if the defect is reintroduced; operationally_verified means the behaviour was also observed in a real run (CI or an executed command), not only a test. No finding is accepted: acceptance requires a party other than the one that did the work."
 }

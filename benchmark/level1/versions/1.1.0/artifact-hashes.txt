@@ -1,0 +1,4 @@
+# ledgerctl 1.1.0 artifact hashes
+source_sha256  4cdd1d441b48e8f3acd7b35959e18768e03661d845168b97021efd064f5cb050
+binary_sha256  5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c
+differs_from_1.0.0 yes

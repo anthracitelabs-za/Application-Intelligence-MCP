@@ -279,6 +279,38 @@ class IsolationTest(unittest.TestCase):
                             f"isolation.json withholds {entry}, which does not exist")
 
 
+class ContinuousIntegrationTest(unittest.TestCase):
+    """The apparatus must be a required CI check, not a script nobody runs.
+
+    AUD-039 was not only that the tests skipped: they were never invoked by any
+    workflow. A suite that exists and is never run provides no protection, so this
+    test fails if the job disappears.
+    """
+
+    def test_workflow_runs_the_apparatus_suite(self):
+        workflow = os.path.join(ROOT, ".github", "workflows", "ci.yml")
+        self.assertTrue(os.path.isfile(workflow), "ci.yml is missing")
+        with open(workflow, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("benchmark-apparatus:", text,
+                      "the mandatory benchmark-apparatus job was removed from CI")
+        self.assertIn("test_level1_benchmark.py", text,
+                      "CI no longer runs the benchmark apparatus suite")
+        self.assertIn("build-reference.sh", text,
+                      "CI no longer builds the reference application")
+
+    def test_reference_build_precedes_verification_in_ci(self):
+        """Building must happen before verification, or the job tests nothing."""
+        workflow = os.path.join(ROOT, ".github", "workflows", "ci.yml")
+        with open(workflow, encoding="utf-8") as handle:
+            text = handle.read()
+        build = text.index("build-reference.sh")
+        verify = text.index("test_level1_benchmark.py")
+        self.assertLess(build, verify,
+                        "CI verifies the apparatus before building the reference")
+
+
+
 def _correct_package() -> list:
     """A package that should be accepted: ten evidenced contracts, seven commands."""
     observations = [

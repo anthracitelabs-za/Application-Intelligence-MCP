@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds ledgerctl 1.1.0 from the 1.0.0 source plus the documented patch, and
+# records its identity. Kept out of Git's build products; run on demand.
+set -eu
+cd "$(dirname "$0")"
+export PATH="${HOME}/.rustup-local/bin:${PATH}"
+
+out="versions/1.1.0"
+rm -rf "$out"
+mkdir -p "$out/src"
+cp reference/Cargo.toml "$out/Cargo.toml"
+python3 - "$out" <<'PY'
+import re, sys
+path = sys.argv[1] + "/Cargo.toml"
+text = open(path).read().replace('version = "1.0.0"', 'version = "1.1.0"', 1)
+open(path, "w").write(text)
+PY
+python3 versions/1.1.0.patch.py reference/src/main.rs "$out/src/main.rs"
+cargo build --release --offline --manifest-path "$out/Cargo.toml" >/dev/null
+{
+    echo "# ledgerctl 1.1.0 artifact hashes"
+    echo "source_sha256  $(sha256sum "$out/src/main.rs" | cut -d' ' -f1)"
+    echo "binary_sha256  $(sha256sum "$out/target/release/ledgerctl" | cut -d' ' -f1)"
+    echo "differs_from_1.0.0 $(sha256sum "$out/src/main.rs" | cut -d' ' -f1 | grep -qv "$(sha256sum reference/src/main.rs | cut -d' ' -f1)" && echo yes || echo NO)"
+} > "$out/artifact-hashes.txt"
+cat "$out/artifact-hashes.txt"

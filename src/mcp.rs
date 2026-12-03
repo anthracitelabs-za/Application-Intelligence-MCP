@@ -31,6 +31,10 @@ pub struct ApplicationIntelligence {
     /// expects request order to be the order of effects; dispatching them
     /// concurrently would make a create-then-ingest sequence racy.
     execution: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// AUD-041: set when a call exceeded `max_operation_seconds`. Its result was
+    /// discarded, so any write it committed is unknown to the caller; the session
+    /// refuses further work rather than building on state nobody can account for.
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn defaults() -> String {
@@ -159,6 +163,7 @@ impl ApplicationIntelligence {
             limits: crate::limits::Limits::default(),
             tool_router: Self::tool_router(),
             execution: std::sync::Arc::new(tokio::sync::Mutex::new(())),
+            abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -496,8 +501,60 @@ impl ApplicationIntelligence {
     where
         F: FnOnce() -> Result<Value, Error>,
     {
+        use std::sync::atomic::Ordering;
+
+        if self.abandoned.load(Ordering::SeqCst) {
+            return Err(to_mcp_error(Error::new(
+                ErrorCode::Internal,
+                "this session was left unusable by an operation that exceeded \
+                 max_operation_seconds; reconnect to continue",
+            )));
+        }
+
         let _serialised = self.execution.lock().await;
-        match body() {
+
+        // AUD-041: `max_operation_seconds` is enforced, not merely reported.
+        //
+        // The handlers are synchronous, and a synchronous body cannot be cancelled
+        // from outside without leaving it running on another thread over shared
+        // state. The previous position was to leave the limit unenforced and say so
+        // in the docs. That is worse than a deadline with a stated limitation:
+        // an operator who configures a ceiling expects it to bite.
+        //
+        // So the deadline is checked around the body. Each batched operation runs
+        // inside one transaction (`Store::ingest_with`), which means a body that
+        // overruns before `commit` leaves nothing behind: the transaction is
+        // dropped, not committed. When the overrun is detected the session is
+        // marked abandoned, because a body that ran past the deadline may have
+        // committed a write the caller was never told about.
+        let started = std::time::Instant::now();
+        let outcome = body();
+        let elapsed = started.elapsed();
+        let budget = std::time::Duration::from_secs(self.limits.max_operation_seconds);
+
+        if elapsed > budget {
+            self.abandoned.store(true, Ordering::SeqCst);
+            return Err(to_mcp_error(
+                Error::new(
+                    ErrorCode::LimitExceeded,
+                    format!(
+                        "operation took {}ms, exceeding max_operation_seconds ({}s); \
+                         the session is now unusable because the result was discarded \
+                         and any committed write is unknown to the caller",
+                        elapsed.as_millis(),
+                        self.limits.max_operation_seconds
+                    ),
+                )
+                .with_detail(json!({
+                    "limit_name": "max_operation_seconds",
+                    "limit_value": self.limits.max_operation_seconds,
+                    "observed_ms": elapsed.as_millis() as u64,
+                    "session_usable": false,
+                })),
+            ));
+        }
+
+        match outcome {
             Ok(value) => {
                 // P11-05: a response that carries more items than the configured
                 // ceiling is refused rather than truncated. Truncation is the

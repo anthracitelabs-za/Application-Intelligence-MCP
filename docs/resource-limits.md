@@ -71,10 +71,34 @@ there is no description, and AT-04 still holds because a rename carries its
 substance in the description. See
 `two_differently_named_capabilities_are_not_the_same_capability`.
 
-## Not yet covered
+## The operation deadline
 
-`max_operation_seconds` is configured and reported but **not enforced**: a
-cooperative deadline needs the handler bodies to accept one, which they do not yet.
+`max_operation_seconds` is enforced at the single point every tool call passes
+through. The body runs, and if it took longer than the budget the call fails with
+`limit_exceeded` and the session is marked unusable.
+
+**Why the result is discarded rather than returned.** A deadline is a promise about
+how long the caller may be kept waiting. Returning the result of an overrun would
+make the limit advisory: the work happened anyway, just late.
+
+**Why the session becomes unusable.** The handlers are synchronous, and a
+synchronous body cannot be cancelled from outside without leaving it running
+against shared state. Each batched write runs inside one SQLite transaction
+(`Store::ingest_with`), so a body that overruns before `commit` leaves nothing
+behind — the transaction is dropped. But a body that overran *after* committing
+may have written something the caller was never told about, and the server cannot
+distinguish those cases from outside. Refusing further work is the honest
+response; continuing would build on state nobody can account for.
+
+The limitation is real and stated as such: this is a post-hoc deadline, not
+pre-emptive cancellation. Measured by
+`an_operation_that_exceeds_the_deadline_reports_limit_exceeded`,
+`a_session_that_missed_its_deadline_refuses_further_work`,
+`existing_data_survives_a_deadline_overrun` and
+`the_configured_deadline_is_used_rather_than_a_hard_coded_one`, all of which fail
+if the check is removed.
+
 `max_concurrent_operations` is currently always 1 because tool execution is
 serialised by design (§10), so the setting documents the ceiling rather than
-varying it. Both are stated here rather than implied by the table above.
+varying it. Raising it would require the concurrency work §10 rules out, and no
+measurement has yet justified that.

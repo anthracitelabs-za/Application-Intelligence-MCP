@@ -279,3 +279,139 @@ fn renaming_a_capability_still_dedupes() {
     assert_eq!(again["created"], false, "same substance, new name: {again}");
     assert_eq!(first["record"]["id"], again["record"]["id"]);
 }
+
+// ---------------------------------------------------------------------------
+// AUD-041: the operation deadline is enforced, not merely reported.
+//
+// The previous position was that `max_operation_seconds` was configured and
+// displayed but never checked, which the resource-limits document stated plainly.
+// An operator who configures a ceiling and gets silence is worse off than one
+// told there is none. These tests use a deadline of zero so the condition does not
+// depend on machine speed: every call overruns it, deterministically.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_operation_that_exceeds_the_deadline_reports_limit_exceeded() {
+    // The project is created under normal limits: a zero deadline makes every call
+    // overrun, including setup, so setup must happen before the limit is tightened.
+    let directory = common::workspace("deadline");
+    {
+        let mut setup = McpClient::start(&directory);
+        setup.call(
+            "project",
+            json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
+        );
+    }
+    let limits = Limits::default().with_max_operation_seconds(0);
+    let mut client = McpClient::start_with_limits(&directory, limits);
+
+    let error = client.call_error(
+        "ingest",
+        json!({"slug": "p", "action": "entity", "params": {
+            "type": "capability", "domain": "MAP-02", "name": "a capability"
+        }}),
+    );
+    let data = &error["data"];
+    assert_eq!(
+        data["code"], "limit_exceeded",
+        "a call past the deadline must report limit_exceeded: {error}"
+    );
+    assert_eq!(data["detail"]["limit_name"], "max_operation_seconds");
+    assert_eq!(data["detail"]["session_usable"], false);
+}
+
+#[test]
+fn a_session_that_missed_its_deadline_refuses_further_work() {
+    // The result of an overrun call was discarded, so a write it committed is
+    // unknown to the caller. Continuing would build on state nobody can account
+    // for, so the session must refuse rather than carry on quietly.
+    let directory = common::workspace("deadline-session");
+    {
+        let mut setup = McpClient::start(&directory);
+        setup.call(
+            "project",
+            json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
+        );
+    }
+    let limits = Limits::default().with_max_operation_seconds(0);
+    let mut client = McpClient::start_with_limits(&directory, limits);
+    let _ = client.call_error(
+        "ingest",
+        json!({"slug": "p", "action": "entity", "params": {
+            "type": "capability", "domain": "MAP-02", "name": "first"
+        }}),
+    );
+    let second = client.call_error(
+        "ingest",
+        json!({"slug": "p", "action": "entity", "params": {
+            "type": "capability", "domain": "MAP-02", "name": "second"
+        }}),
+    );
+    assert!(
+        second["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("unusable"),
+        "a poisoned session must say so rather than failing obscurely: {second}"
+    );
+}
+
+#[test]
+fn existing_data_survives_a_deadline_overrun() {
+    // A deadline must not take the workspace with it. Whatever was committed
+    // before the overrun is still readable by a fresh session.
+    let directory = common::workspace("deadline-durable");
+    {
+        let mut client = McpClient::start(&directory);
+        client.call(
+            "project",
+            json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
+        );
+        client.call(
+            "ingest",
+            json!({"slug": "p", "action": "entity", "params": {
+                "type": "capability", "domain": "MAP-02", "name": "durable capability"
+            }}),
+        );
+    }
+    {
+        let limits = Limits::default().with_max_operation_seconds(0);
+        let mut client = McpClient::start_with_limits(&directory, limits);
+        let _ = client.call_error(
+            "ingest",
+            json!({"slug": "p", "action": "entity", "params": {
+                "type": "capability", "domain": "MAP-02", "name": "lost"
+            }}),
+        );
+    }
+    // A fresh session must still see the record written before the overrun.
+    let mut fresh = McpClient::start(&directory);
+    let result = fresh.call("search", json!({"slug": "p", "query": "durable"}));
+    let text = serde_json::to_string(&result).unwrap();
+    assert!(
+        text.contains("durable capability"),
+        "a deadline overrun destroyed previously committed data: {text}"
+    );
+}
+
+#[test]
+fn the_configured_deadline_is_used_rather_than_a_hard_coded_one() {
+    // A generous deadline must not refuse a normal call: if the limit were
+    // hard-coded to something tiny, this would fail.
+    let limits = Limits::default().with_max_operation_seconds(600);
+    let mut client = server("deadline-generous", limits);
+    client.call(
+        "project",
+        json!({"action": "create", "slug": "p", "reference_application": "benchmark app"}),
+    );
+    let result = client.call(
+        "ingest",
+        json!({"slug": "p", "action": "entity", "params": {
+            "type": "capability", "domain": "MAP-02", "name": "fine"
+        }}),
+    );
+    assert!(
+        result.get("id").is_some() || result.get("record").is_some(),
+        "a normal call under a generous deadline was refused: {result}"
+    );
+}
