@@ -50,6 +50,18 @@ def run(*args: str) -> subprocess.CompletedProcess:
 
 
 # No skip decorator anywhere in this file. A missing binary is a failure.
+def reference_source_digest() -> str:
+    """sha256 of the reference source that a recorded identity should describe.
+
+    The binary line of artifact-hashes.txt is written by whichever machine ran
+    build-reference.sh and is not reproducible across hosts. The source line is, and it is
+    what says the record belongs to this source rather than some other one.
+    """
+    import hashlib as _hashlib
+    with open(os.path.join(LEVEL1, "reference", "src", "main.rs"), "rb") as handle:
+        return _hashlib.sha256(handle.read()).hexdigest()
+
+
 def _recording_host() -> bool:
     """Whether this environment produced the binaries the manifest records.
 
@@ -992,14 +1004,6 @@ class CiBuildHygieneTest(unittest.TestCase):
                           f"{script} is invoked with --build-only by CI and must accept it")
             self.assertIn('build_only=""', text,
                           f"{script} must check the flag before writing recorded hashes")
-
-    @staticmethod
-    def reference_source_digest() -> str:
-        """sha256 of the reference source the recorded identity should describe."""
-        import hashlib as _hashlib
-        path = os.path.join(LEVEL1, "reference", "src", "main.rs")
-        with open(path, "rb") as handle:
-            return _hashlib.sha256(handle.read()).hexdigest()
 
     @staticmethod
     def built_by_the_recording_host() -> bool:

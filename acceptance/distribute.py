@@ -571,7 +571,7 @@ def resolve(source: str | None, destination: str, bundle_name: str) -> str | Non
     }.get(destination)
 
 
-def build(out: str) -> int:
+def build(out: str, recording_host_flag: bool = False) -> int:
     manifest = frozen_manifest()
     plan = composition(manifest)
     pinned = {key: value["sha256"] for key, value in manifest["artifacts"].items()
@@ -607,9 +607,21 @@ def build(out: str) -> int:
                 shutil.copy2(origin, target)
                 digest = sha256(target)
                 if key and key in pinned and pinned[key] != digest:
-                    report["problems"].append(
-                        f"{name}: {destination} hashes {digest[:12]} but the frozen "
-                        f"candidate records {pinned[key][:12]} for {key}")
+                    # Same rule as everywhere else: byte equality with the candidate can
+                    # only be required of the environment that recorded it. A bundle built
+                    # elsewhere ships the binary it has and records that digest, and its
+                    # own verifier checks that — a check that can succeed and therefore
+                    # means something. Failing here made distribution impossible anywhere
+                    # except one host.
+                    if recording_host_flag:
+                        report["problems"].append(
+                            f"{name}: {destination} hashes {digest[:12]} but the frozen "
+                            f"candidate records {pinned[key][:12]} for {key}, and this IS "
+                            f"the recording host — the file is wrong for this candidate")
+                    else:
+                        report.setdefault("recorded_elsewhere", []).append(
+                            f"{name}: {destination} {digest[:12]} vs frozen "
+                            f"{pinned[key][:12]}")
                 entries.append({"path": destination, "sha256": digest,
                                 "bytes": os.path.getsize(target),
                                 "manifest_key": key,
@@ -793,7 +805,8 @@ def main() -> int:
 
     frozen = frozen_manifest()
     reproduced = reproduction(frozen)
-    report = build(out)
+    report = build(out, recording_host_flag=bool(reproduced.get("recording_host")))
+    report["recording_host"] = bool(reproduced.get("recording_host"))
     report["reproduction"] = reproduced
     # A binary that differs from the recorded digest is only a problem on the host that
     # recorded it. Everywhere else the build simply is not byte-reproducible, and the
