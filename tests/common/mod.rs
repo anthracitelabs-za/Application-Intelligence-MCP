@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
+use application_intelligence_mcp::limits::Limits;
 use serde_json::{Value, json};
 
 pub struct McpClient {
@@ -22,11 +23,26 @@ pub struct McpClient {
 
 impl McpClient {
     pub fn start(workspace: &PathBuf) -> Self {
+        Self::start_with_optional_limits(workspace, None)
+    }
+
+    /// P11-05: start a server with an explicit resource budget, so a test can prove
+    /// a limit is enforced at the boundary it claims rather than at some default.
+    pub fn start_with_limits(workspace: &PathBuf, limits: Limits) -> Self {
+        Self::start_with_optional_limits(workspace, Some(limits))
+    }
+
+    fn start_with_optional_limits(workspace: &PathBuf, limits: Option<Limits>) -> Self {
         let binary = env!("CARGO_BIN_EXE_application-intelligence-mcp");
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .arg("--workspace")
             .arg(workspace)
-            .env("RUST_LOG", "warn")
+            .env("RUST_LOG", "warn");
+        if let Some(limits) = limits {
+            command.env("AI_MCP_LIMITS", limits.to_json().to_string());
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -13,6 +13,10 @@ pub enum ErrorCode {
     Unauthorized,
     WorkspaceViolation,
     Integrity,
+    /// P11-05: a configured resource budget was exceeded. Distinct from
+    /// `InvalidInput` because the caller did nothing wrong — the work grew past a
+    /// declared bound, and the remedy is a configured limit rather than a correction.
+    LimitExceeded,
     Internal,
 }
 
@@ -25,6 +29,7 @@ impl ErrorCode {
             Self::Unauthorized => "unauthorized",
             Self::WorkspaceViolation => "workspace_violation",
             Self::Integrity => "integrity",
+            Self::LimitExceeded => "limit_exceeded",
             Self::Internal => "internal",
         }
     }

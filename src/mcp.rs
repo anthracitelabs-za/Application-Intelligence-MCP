@@ -24,6 +24,8 @@ use crate::project::{Project, Workspace};
 #[derive(Clone)]
 pub struct ApplicationIntelligence {
     workspace_root: PathBuf,
+    /// P11-05: the resource budget this process enforces.
+    limits: crate::limits::Limits,
     tool_router: ToolRouter<Self>,
     /// Serialises tool execution. SQLite serialises writes anyway, and an agent
     /// expects request order to be the order of effects; dispatching them
@@ -154,9 +156,43 @@ impl ApplicationIntelligence {
     pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
         Self {
             workspace_root: workspace_root.into(),
+            limits: crate::limits::Limits::default(),
             tool_router: Self::tool_router(),
             execution: std::sync::Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    /// Build a server with an explicit budget. `AI_MCP_LIMITS` is ignored.
+    pub fn with_limits(workspace_root: impl Into<PathBuf>, limits: crate::limits::Limits) -> Self {
+        let mut server = Self::new(workspace_root);
+        server.limits = limits;
+        server
+    }
+
+    /// Build a server whose budget comes from `AI_MCP_LIMITS`, falling back to the
+    /// documented defaults. A malformed value is an error rather than a silent
+    /// revert to defaults: a budget that failed to parse is no budget at all.
+    pub fn from_environment(workspace_root: impl Into<PathBuf>) -> Result<Self, Error> {
+        let limits = crate::limits::Limits::from_env()?;
+        Ok(Self::with_limits(workspace_root, limits))
+    }
+
+    pub fn limits(&self) -> &crate::limits::Limits {
+        &self.limits
+    }
+
+    /// P11-05: refuse an oversized call before any tool body runs.
+    ///
+    /// The check lives here rather than in each tool because a limit that only some
+    /// tools honour is not a limit. Nothing has been written when it fires.
+    fn enforce_payload_budget(
+        &self,
+        request: &rmcp::model::CallToolRequestParams,
+    ) -> Result<(), Error> {
+        let size = serde_json::to_string(&request.arguments)
+            .map(|text| text.len())
+            .unwrap_or(0);
+        self.limits.check_payload(size)
     }
 
     fn workspace(&self) -> Result<Workspace, Error> {
@@ -462,12 +498,62 @@ impl ApplicationIntelligence {
     {
         let _serialised = self.execution.lock().await;
         match body() {
-            Ok(value) => Ok(CallToolResult::success(vec![ContentBlock::text(
-                serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into()),
-            )])
-            .with_structured(value)),
+            Ok(value) => {
+                // P11-05: a response that carries more items than the configured
+                // ceiling is refused rather than truncated. Truncation is the
+                // failure mode that looks like success: an agent receiving 100 of
+                // 10,000 gaps believes it has seen the investigation. Paged tools
+                // (search, inspect list/catalogue, gaps) stay well under this
+                // because they return a declared page, not the whole graph.
+                if let Err(error) = self.check_response_size(&value) {
+                    return Err(to_mcp_error(error));
+                }
+                Ok(self.success(value))
+            }
             Err(error) => Err(to_mcp_error(error)),
         }
+    }
+
+    fn success(&self, value: Value) -> CallToolResult {
+        CallToolResult::success(vec![ContentBlock::text(
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into()),
+        )])
+        .with_structured(value)
+    }
+
+    /// P11-05: the largest number of list entries any one response carries.
+    ///
+    /// Only the collections that are *not* paged are counted: `gaps`, `validate`
+    /// failures, coverage rows. Paged tools declare their own limit and are bounded
+    /// by `search::MAX_LIMIT`, so counting them here would refuse a legitimate page.
+    fn check_response_size(&self, value: &Value) -> Result<(), Error> {
+        let mut largest = ("", 0usize);
+        for key in [
+            "gaps",
+            "failures",
+            "coverage_metrics",
+            "upstream_runs",
+            "records",
+            "results",
+        ] {
+            if let Some(items) = value.get(key).and_then(Value::as_array)
+                && items.len() > largest.1
+            {
+                largest = (key, items.len());
+            }
+        }
+        // `validate` nests its per-gate failures one level down.
+        if let Some(gates) = value.get("gates").and_then(Value::as_array) {
+            let nested: usize = gates
+                .iter()
+                .filter_map(|gate| gate.get("failures").and_then(Value::as_array))
+                .map(Vec::len)
+                .sum();
+            if nested > largest.1 {
+                largest = ("gate failures", nested);
+            }
+        }
+        self.limits.check_query_results(largest.1)
     }
 }
 
@@ -496,6 +582,9 @@ pub fn to_mcp_error(error: Error) -> McpError {
         ErrorCode::Unauthorized | ErrorCode::WorkspaceViolation => {
             rmcp::model::ErrorCode::INVALID_REQUEST
         }
+        // A budget being exceeded is a request the caller can retry differently, so
+        // it is reported as invalid params rather than as an internal fault.
+        ErrorCode::LimitExceeded => rmcp::model::ErrorCode::INVALID_PARAMS,
         ErrorCode::Integrity | ErrorCode::Internal => rmcp::model::ErrorCode::INTERNAL_ERROR,
     };
     McpError::new(
@@ -513,6 +602,22 @@ impl ServerHandler for ApplicationIntelligence {
                  project → ingest → search/inspect → gaps → validate → export. \
                  Coverage and readiness are computed from the database; they cannot be asserted.",
         )
+    }
+
+    /// P11-05: refuse an oversized call before any tool body runs, then delegate.
+    ///
+    /// `#[tool_handler]` generates this method; writing it explicitly replaces the
+    /// generated body, so the router call below is the delegation that would
+    /// otherwise have happened.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::service::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, McpError> {
+        self.enforce_payload_budget(&request)
+            .map_err(to_mcp_error)?;
+        let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        self.tool_router.call(call).await
     }
 }
 

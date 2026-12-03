@@ -12,6 +12,7 @@ pub mod ids;
 pub mod ingest;
 pub mod inspect;
 pub mod integrations;
+pub mod limits;
 pub mod mcp;
 pub mod model;
 pub mod project;

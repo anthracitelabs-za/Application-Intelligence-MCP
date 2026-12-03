@@ -83,7 +83,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&workspace)?;
     tracing::info!(workspace = %workspace.display(), "starting Application Intelligence MCP");
 
-    let service = ApplicationIntelligence::new(workspace)
+    // P11-05: the resource budget comes from AI_MCP_LIMITS. A malformed value is a
+    // startup error, not a silent fall back to defaults — a budget that failed to
+    // parse is no budget at all.
+    let server = ApplicationIntelligence::from_environment(workspace)?;
+    tracing::info!(
+        max_payload_bytes = server.limits().max_payload_bytes,
+        max_query_results = server.limits().max_query_results,
+        "resource limits"
+    );
+    let service = server
         .serve(stdio())
         .await
         .inspect_err(|e| tracing::error!("serving error: {e:?}"))?;

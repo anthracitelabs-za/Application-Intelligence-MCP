@@ -1877,11 +1877,20 @@ fn record_identity(body: &Body, name: &str, extra: &[&str]) -> String {
                 // The description is the substantive content: two capabilities
                 // in the same domain are not the same capability just because
                 // they share a type and a scope.
+                //
+                // When no description is supplied the name has to stand in for it.
+                // Without this fallback an entity contributed nothing
+                // distinguishing, so `Compress PDF` and `Split PDF` collided into
+                // one record — silent loss of investigation scope, and every
+                // measurement over the graph wrong. The fallback does not affect
+                // AT-04: a rename carries its substance in the description, so it
+                // still dedupes against the former self.
                 entity
                     .description
                     .as_deref()
                     .map(str::trim)
-                    .unwrap_or_default()
+                    .filter(|description| !description.is_empty())
+                    .unwrap_or_else(|| name.trim())
             ))
         }
         Body::Evidence(evidence) => evidence.evidence_id.clone(),
