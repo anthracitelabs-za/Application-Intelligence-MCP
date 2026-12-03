@@ -497,6 +497,11 @@ def main() -> int:
         if carried:
             print(f"  carried {len(carried)} build output(s) recorded elsewhere: "
                   f"{', '.join(carried)}")
+            # They are recorded, not absent. `missing` means the manifest cannot name the
+            # artifact at all; a digest carried from the run that built it is a name.
+            carried_paths = {manifest["artifacts"][name]["path"] for name in carried}
+            manifest["missing"] = [path for path in manifest["missing"]
+                                   if path not in carried_paths]
         if previous.get("build_outputs_recorded"):
             manifest["build_outputs_recorded"] = previous["build_outputs_recorded"]
     if args.image_digest:
