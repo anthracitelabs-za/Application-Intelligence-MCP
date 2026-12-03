@@ -19,10 +19,19 @@ runs:
         # command not found` and made the whole action look like a missing vendor
         # archive. python3 is present on every GitHub runner and is already used below.
         expected="$(python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" Cargo.lock)"
-        if ! git fetch -q origin "refs/tags/vendor-deps-$expected:refs/tags/vendor-deps-$expected" 2>/dev/null; then
-          echo "::error::no vendor archive is published for Cargo.lock $expected (expected tag vendor-deps-$expected). Run the vendor-publish job for this lockfile."
+        # The fetch error was discarded, so every failure -- a missing tag, a permission
+        # problem, a runner that cannot write refs -- produced the same message telling
+        # the maintainer to republish an artifact that was already there.
+        fetch_log="$(mktemp)"
+        if ! git fetch origin "refs/tags/vendor-deps-$expected:refs/tags/vendor-deps-$expected" \
+                >"$fetch_log" 2>&1; then
+          echo "::error::could not fetch vendor-deps-$expected for Cargo.lock $expected"
+          echo "--- fetch output ---"
+          cat "$fetch_log"
+          rm -f "$fetch_log"
           exit 1
         fi
+        rm -f "$fetch_log"
         tmp="$(mktemp -d)"
         published="$(git show "refs/tags/vendor-deps-$expected:cargo-lock.digest" 2>/dev/null || true)"
         if [ "$published" != "$expected" ]; then
