@@ -442,6 +442,30 @@ class CandidateIntegrityTest(unittest.TestCase):
             json.dump(manifest, handle)
         return path
 
+    def rescaled_manifest(self, mutate):
+        """A manifest with one field changed and its digest recomputed.
+
+        `copied_manifest` deliberately leaves the digest stale so the self-digest check
+        can be tested. These tests are about a *different* check, so they need a manifest
+        whose digest is consistent; otherwise every mutation trips the digest check first
+        and the toolchain check never runs.
+        """
+        import importlib.util
+        directory = tempfile.mkdtemp(prefix="candidate-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        mutate(manifest)
+        spec = importlib.util.spec_from_file_location(
+            "freeze_for_test", os.path.join(ROOT, "acceptance", "freeze.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        manifest["digest"] = module.manifest_digest(manifest)
+        path = os.path.join(directory, "manifest.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        return path
+
     def verify(self, path, source_only=True):
         args = [sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
                 "--verify", path]
