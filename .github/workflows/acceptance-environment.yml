@@ -292,6 +292,7 @@ jobs:
             exit 0
           fi
           python3 scripts/ci/distribution-verdict.py "$report"
+          python3 scripts/ci/bundle-hashes.py "$report"
 
       - name: Extract each bundle outside the repository and verify it
         run: |
