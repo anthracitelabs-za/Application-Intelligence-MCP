@@ -290,6 +290,46 @@ Windows runner, a heredoc-written `config.toml` can carry CRLF that cargo reject
 `Cargo.lock` was being checked out with CRLF so its content-addressed vendor tag never
 matched. The last one is pinned with `.gitattributes`.
 
+
+## Distribution and handoff
+
+`acceptance/distribute.py` builds the five role bundles in three passes: compose with both
+the permitted and the withheld contents declared; seal every file with a digest checked
+against the frozen manifest; prove by extracting into an empty directory and running the
+commands each bundle's own README gives. Pass 3 does not know the repository exists.
+
+Run `47172563817` built and proved all five, and the evaluator ran from its extracted copy:
+
+| bundle | bytes | sha256 |
+|---|---|---|
+| `maintainer-control.zip` | 22,214 | `fb992f828a6e9ca3...` |
+| `investigation-agent.zip` | 3,244,912 | `c0ef3a3baa14ee00...` |
+| `package-consumer.zip` | 9,903 | `c7e4a5eadf1991bc...` |
+| `reconstruction-agent.zip` | 10,607 | `f97f95824a73698e...` |
+| `independent-evaluator.zip` | 450,956 | `973d25a3d8b3e276...` |
+
+Two blockers were cleared to get there, and both were defects in the verifier rather than
+the product:
+
+**A digest that could not travel.** The manifest pinned binaries built on a host that
+reproduced neither the executed artifacts nor each other: the pinned image builds
+`9cb73a05`/`4e47c8af`, the verified chain executed those, and the manifest recorded
+`c433b305`/`fc7b6ff5` from somewhere else. Build-output digests are now recorded by the
+host that produced the executable that actually runs. Rebuilding on a second machine is not
+the standard; the executable that ran is.
+
+**A differential that was right and was read as wrong.** 1.1.0 changes contract B1 by
+design. The harness reported the pair as differing, which is the correct result, and the
+step treated exit 1 as a defect. The step now asserts the difference, and fails if the pair
+is reported equivalent.
+
+`docs/independent-execution-guide.md` is the maintainer's launch instruction: artifact
+locations, which environment to start, what each role receives, what must stay
+inaccessible, and the exact host controls. It is in the frozen set.
+
+Independent execution itself remains blocked on an agent host, and nothing here is AT-19
+or AT-20 acceptance.
+
 ## What is still blocked
 
 Network, connector and conversation-context isolation. The filesystem allowlist is real

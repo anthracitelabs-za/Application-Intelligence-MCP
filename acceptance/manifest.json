@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "9fff7f134dcf2fff2ae441f377188b095292103b",
+    "commit": "d4ea5b511717c1fdba61b4cc63d6ea855390fce9",
     "branch": "integration/main-consolidation",
-    "tree": "add3ed51fcaada4374ef9f9fcbf84bd5afc25484",
-    "dirty": false,
-    "source_tree_sha256": "18e8bdbb95d66a463a8daf495a2ecfbc229f4d99856e485d6376faa8277780de",
+    "tree": "ecf542afc511447f834704b107c3472254dabc43",
+    "dirty": true,
+    "source_tree_sha256": "e152f1ef1fbaa1635a7f0360278a785eab22f508f29bc2e7ab85bd007ff3482f",
     "tracked_files": 155
   },
   "artifacts": {
@@ -184,20 +184,20 @@
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
     },
-    "mcp_binary": {
-      "path": "target/release/application-intelligence-mcp",
-      "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
-      "bytes": 6754032
+    "reference_1_0_0": {
+      "path": "benchmark/level1/reference/target/release/ledgerctl",
+      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
+      "bytes": 496096
     },
     "reference_1_1_0": {
       "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
       "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
       "bytes": 496536
     },
-    "reference_1_0_0": {
-      "path": "benchmark/level1/reference/target/release/ledgerctl",
-      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
-      "bytes": 496096
+    "mcp_binary": {
+      "path": "target/release/application-intelligence-mcp",
+      "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
+      "bytes": 6754032
     }
   },
   "toolchain": {
@@ -242,7 +242,7 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "e4f1908ca555c2af84f7a888af08f5fa7b23c65653d1270cc4895c1c41752d22",
+  "digest": "929b31fa4316875b11654ca363e97c7de8f3b67c088bb3a8dd7b01289ebf3427",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47163551107, inside the pinned image",
     "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
