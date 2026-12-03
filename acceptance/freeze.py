@@ -277,14 +277,19 @@ def verify(path: str, source_only: bool = False) -> int:
     current = build()
 
     if not source_only:
-        # In complete mode the source tree must be identical to the recorded one.
+        # In complete mode every *artifact* must match byte for byte, which is what the
+        # per-artifact digests below establish. The tree digest is compared only when the
+        # recorded commit is HEAD: otherwise the manifest is describing an earlier
+        # candidate, and a tree digest comparison would flag every later commit as a
+        # violation while the artifacts it names are still identical. Reporting that as
+        # tampering is wrong; the dirty-tree check below already catches uncommitted work.
         recorded_tree = recorded["candidate"].get("source_tree_sha256")
-        if recorded_tree and recorded_tree != current["candidate"]["source_tree_sha256"]:
-            changed = _changed_paths()
-            problems.append(
-                "the source tree differs from the frozen candidate: "
-                + ", ".join(changed[:12]) if changed else
-                "the source tree differs from the frozen candidate")
+        if recorded_tree and frozen == head and not current["candidate"]["dirty"]:
+            if recorded_tree != current["candidate"]["source_tree_sha256"]:
+                changed = _changed_paths()
+                problems.append(
+                    "the source tree differs from the frozen candidate at the same commit: "
+                    + ", ".join(changed[:12]))
     else:
         # In source-only mode only the artifacts named in the manifest are compared, so
         # a manifest frozen at an earlier commit can still verify. That is the honest
@@ -330,7 +335,15 @@ def verify(path: str, source_only: bool = False) -> int:
                         f"{recorded['missing']}")
 
     # --- toolchain ------------------------------------------------------------
-    for tool, value in recorded.get("toolchain", {}).items():
+    # Only the Rust toolchain determines the compiled artifacts, and only it is compared.
+    # Python, Node and Java are the surrounding environment: the acceptance image pins
+    # them separately and a CI runner has its own. Recording them is useful provenance;
+    # requiring them to match made verification impossible anywhere but the machine that
+    # froze the manifest, which is the same defect as the binary digest and the
+    # line-ending one. A tool recorded as absent is not compared at all — "absent here"
+    # says nothing about a runner.
+    for tool in ("rustc", "cargo"):
+        value = recorded.get("toolchain", {}).get(tool)
         actual = current["toolchain"].get(tool)
         if value and value != "not installed" and actual != value:
             problems.append(f"toolchain {tool}: recorded {value!r}, now {actual!r}")

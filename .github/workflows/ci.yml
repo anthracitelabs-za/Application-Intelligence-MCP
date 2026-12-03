@@ -193,12 +193,16 @@ jobs:
           echo "commit: $(git rev-parse HEAD)"
           git status --porcelain || true
           set +e
+          # 2>&1 before tee: the previous version piped stderr into the file and left the
+          # terminal with nothing, so the annotation said only "did not verify". The
+          # reason has to reach the terminal as well as the artifact.
           python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only 2>&1 \
             | tee /tmp/freeze-verify.txt
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
-            echo "::error::the frozen candidate did not verify on this runner (exit $status)"
+            reason="$(grep -vE '^(  note:|SOURCE-ONLY|frozen candidate)' /tmp/freeze-verify.txt | grep -v '^$' | head -6 | tr '\n' ' ')"
+            echo "::error title=frozen candidate::$(echo "$reason" | head -c 1800)"
             # The job log is not always retrievable, so the diagnosis also goes to an
             # artifact and to the run summary. A failure nobody can read is not a
             # diagnosis, and this one has now cost two runs.

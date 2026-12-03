@@ -486,6 +486,58 @@ class CandidateIntegrityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("containerfile", result.stderr)
 
+    def test_a_different_surrounding_environment_still_verifies(self):
+        """Only the Rust toolchain determines the artifacts.
+
+        The first version compared python, node and java too, and recorded `java: not
+        installed` from the machine that froze the manifest. A CI runner has a different
+        python, a different node, and a java at all — so verification could never pass
+        anywhere except here. That is the same defect as the binary digest and the line
+        endings: a digest that could not travel.
+        """
+        directory = tempfile.mkdtemp(prefix="env-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        manifest["toolchain"]["python"] = "Python 3.9.0"
+        manifest["toolchain"]["node"] = "v1.0.0"
+        manifest["toolchain"]["java"] = "openjdk 17"
+        # Recompute the digest so the only candidate change is the environment record.
+        sys.path.insert(0, os.path.join(ROOT, "acceptance"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "freeze_mod", os.path.join(ROOT, "acceptance", "freeze.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        manifest["digest"] = module.manifest_digest(manifest)
+        path = os.path.join(directory, "manifest.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        result = self.verify(path)
+        self.assertEqual(result.returncode, 0,
+                         "a different python/node/java must not invalidate the candidate: "
+                         + result.stderr)
+
+    def test_a_different_rust_toolchain_does_invalidate_the_candidate(self):
+        directory = tempfile.mkdtemp(prefix="rustc-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        manifest["toolchain"]["rustc"] = "rustc 2.0.0 (other)"
+        sys.path.insert(0, os.path.join(ROOT, "acceptance"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "freeze_mod2", os.path.join(ROOT, "acceptance", "freeze.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        manifest["digest"] = module.manifest_digest(manifest)
+        path = os.path.join(directory, "manifest.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        result = self.verify(path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("toolchain rustc", result.stderr)
+
     def test_rejects_an_incorrect_toolchain_record(self):
         def mutate(manifest):
             manifest["toolchain"]["rustc"] = "rustc 0.0.0 (lie)"
