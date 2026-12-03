@@ -623,7 +623,71 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         "mandatory_requirements_with_contracts".into(),
         requirements_with_contracts,
     );
-    let g05_passed = mandatory_reqs > 0 && requirements_with_contracts == mandatory_reqs;
+    // AUD-024: a requirement that names its contract categories needs one of each.
+    // Asking only "has a contract" let a requirement specifying behaviour, an
+    // interface and a state transition through on a single behavioural document.
+    let mut g05_failures = Vec::new();
+    let mut declarations: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    {
+        let mut statement = store.conn.prepare(
+            "SELECT r.id,
+                    json_extract(r.body, '$.contract_categories'),
+                    (SELECT group_concat(DISTINCT json_extract(c.body, '$.contract_type'))
+                     FROM relationships rel
+                     JOIN records c ON c.id = rel.target AND c.kind = 'contract'
+                     WHERE rel.source = r.id AND rel.type IN ('restricted_by','derived_from')
+                       AND c.status = 'approved')
+             FROM records r
+             WHERE r.project = ?1 AND r.kind = 'requirement'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND json_array_length(
+                     COALESCE(json_extract(r.body, '$.contract_categories'), json('[]'))
+                   ) > 0
+             ORDER BY r.id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![store.project], |row| {
+            let id: String = row.get(0)?;
+            let declared_json: Option<String> = row.get(1)?;
+            let have: Option<String> = row.get(2)?;
+            Ok((id, declared_json, have))
+        })?;
+        for row in rows {
+            let (id, declared_json, have) = row?;
+            let declared: Vec<String> = declared_json
+                .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+                .unwrap_or_default();
+            let have: Vec<String> = have
+                .unwrap_or_default()
+                .split(',')
+                .filter(|part| !part.trim().is_empty())
+                .map(|part| part.trim().to_string())
+                .collect();
+            declarations.push((id, declared, have));
+        }
+    }
+    for (id, declared, have) in &declarations {
+        let missing: Vec<&str> = declared
+            .iter()
+            .filter(|category| !have.iter().any(|present| present == *category))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            g05_failures.push(format!(
+                "requirement {id} requires {} contract categories but has no approved contract for {}",
+                declared.len(),
+                missing.join(", ")
+            ));
+        }
+    }
+    if requirements_with_contracts < mandatory_reqs {
+        g05_failures.push(format!(
+            "{} mandatory requirements have no approved contract (a draft or empty contract does not satisfy G05)",
+            mandatory_reqs - requirements_with_contracts
+        ));
+    }
+    let g05_passed = mandatory_reqs > 0
+        && requirements_with_contracts == mandatory_reqs
+        && g05_failures.is_empty();
 
     // G06 — Verification readiness: every mandatory requirement has measurable
     // acceptance criteria and at least one test.
@@ -838,14 +902,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         title: "Contracts",
         passed: g05_passed,
         measured: g05_measured,
-        failures: if g05_passed {
-            vec![]
-        } else {
-            vec![format!(
-                "{} mandatory requirements have no approved contract (a draft or empty contract does not satisfy G05)",
-                mandatory_reqs - requirements_with_contracts
-            )]
-        },
+        failures: g05_failures,
     });
     gates.push(GateResult {
         id: "G06",

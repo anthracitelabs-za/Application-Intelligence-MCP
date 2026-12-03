@@ -942,6 +942,13 @@ impl GapBody {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RequirementBody {
+    /// Contract categories the successor needs for this requirement (AUD-024).
+    ///
+    /// Optional. When present, G05 requires a contract of *each* named category:
+    /// a requirement whose behaviour has an interface and a state transition is not
+    /// satisfied by whichever one the investigator found easiest to write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contract_categories: Vec<String>,
     /// What the successor must do, stated so it can be implemented without the
     /// reference application at hand (§13, FR-14).
     pub statement: String,
@@ -972,6 +979,27 @@ impl RequirementBody {
                 "a mandatory requirement needs at least one observable acceptance criterion (gate G06)",
             ));
         }
+        // A declared category that is not one of the contract types would silently
+        // never be satisfied, which is the failure mode this field exists to prevent.
+        for category in &self.contract_categories {
+            let known = [
+                "behavioural",
+                "interface",
+                "data",
+                "state_transition",
+                "persistence",
+                "error_handling",
+                "performance",
+                "security",
+            ];
+            if !known.contains(&category.as_str()) {
+                return Err(Error::invalid(format!(
+                    "requirement.contract_categories '{category}' is not a contract category; \
+                     expected one of {}",
+                    known.join(", ")
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -982,7 +1010,12 @@ pub enum ContractType {
     Behavioural,
     Interface,
     Data,
-    State,
+    /// What moves from one state to another, and under what conditions (§13).
+    StateTransition,
+    /// What survives a restart, and what happens when it does not (§13).
+    Persistence,
+    /// What the application does when the input is wrong (§13).
+    ErrorHandling,
     Performance,
     Security,
 }
@@ -993,7 +1026,9 @@ impl ContractType {
             Self::Behavioural => "behavioural",
             Self::Interface => "interface",
             Self::Data => "data",
-            Self::State => "state",
+            Self::StateTransition => "state_transition",
+            Self::Persistence => "persistence",
+            Self::ErrorHandling => "error_handling",
             Self::Performance => "performance",
             Self::Security => "security",
         }
@@ -1513,6 +1548,7 @@ mod tests {
             domain: None,
             behaviour_to_preserve: None,
             successor_freedom: None,
+            contract_categories: Vec::new(),
         };
         assert!(body.validate().is_err());
     }

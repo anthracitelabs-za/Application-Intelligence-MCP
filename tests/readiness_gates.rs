@@ -2098,3 +2098,82 @@ fn an_invalidated_record_can_be_revalidated() {
         "re-observation against the current build clears revalidation: {after}"
     );
 }
+
+#[test]
+fn a_requirement_needs_every_contract_category_its_behaviour_requires() {
+    // AUD-024 / RT-14: G05 asked whether a mandatory requirement had *a* contract of
+    // *any* category. A requirement that specifies behaviour, an interface and a
+    // state transition was satisfied by one behavioural contract, and the successor
+    // received one third of what it needed.
+    let dir = workspace("rt14");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let requirement = record_id(&ingest(
+        &mut client,
+        "full",
+        "requirement",
+        json!({
+            "name": "Export with progress and cancellation",
+            "statement": "Exporting a document reports progress and can be cancelled.",
+            "mandatory": true,
+            "acceptance_criteria": ["progress reaches 100% or the export is cancelled"],
+            "contract_categories": ["behavioural", "interface", "state_transition"]
+        }),
+    ));
+    let evidence = record_id(&ingest(
+        &mut client,
+        "full",
+        "evidence",
+        json!({
+            "name": "Progress callback",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x5120",
+            "artifact_hash": FIXTURE_ARTIFACT_HASH,
+            "collection_method": "static analysis",
+            "observation": "A progress callback is invoked during export",
+            "confidence": "observed"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": requirement, "type": "supported_by", "target": evidence
+        }),
+    );
+
+    let behavioural = record_id(&ingest(
+        &mut client,
+        "full",
+        "contract",
+        json!({
+            "name": "Export progress behaviour",
+            "contract_type": "behavioural",
+            "format": "gherkin",
+            "content": "Feature: Export progress\n  Scenario: Progress reaches completion\n    Given an open document\n    When the user exports it\n    Then progress reaches 100%",
+            "status": "approved"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "relate",
+        json!({
+            "source": requirement, "type": "restricted_by", "target": behavioural
+        }),
+    );
+
+    let partial = validate(&mut client, "full");
+    let g05 = gate(&partial, "G05");
+    assert_eq!(
+        g05["passed"],
+        json!(false),
+        "one of three required categories cannot satisfy G05: {g05}"
+    );
+    let failures = serde_json::to_string(&g05["failures"]).unwrap();
+    assert!(
+        failures.contains("interface") && failures.contains("state_transition"),
+        "the missing categories are named: {failures}"
+    );
+}
