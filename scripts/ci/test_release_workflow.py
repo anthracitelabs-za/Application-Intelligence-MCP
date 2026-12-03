@@ -160,3 +160,47 @@ class VendorArchiveAddressing(unittest.TestCase):
         """Content addressing and the digest check are independent; keep both."""
         self.assertIn("cargo-lock.digest", self.action)
         self.assertIn("expected", self.action)
+
+
+class VendorPublisherTagging(unittest.TestCase):
+    """A published digest tag must be created once and never rewritten.
+
+    The first version of this check asked `/git/ref/refs/tags/vendor-deps-…`, which
+    returns 404 for a tag that exists — so it concluded the tag was missing and tried
+    to create it again, and the vendor job failed. The REST path takes the short form.
+    """
+
+    def setUp(self) -> None:
+        path = os.path.join(ROOT, "scripts", "ci", "publish-vendor.py")
+        with open(path, encoding="utf-8") as handle:
+            self.publisher = handle.read()
+
+    def test_the_ref_lookup_uses_the_short_form(self) -> None:
+        self.assertNotIn(
+            'api("GET", f"/git/ref/{ref}"',
+            self.publisher,
+            "a fully-qualified ref in the path 404s for a tag that exists",
+        )
+        self.assertRegex(
+            self.publisher,
+            r'api\("GET",\s*f"/git/ref/tags/vendor-deps-',
+            "the existence check must use /git/ref/tags/<name>",
+        )
+
+    def test_the_tag_is_never_rewritten(self) -> None:
+        self.assertIn("must never be rewritten", self.publisher)
+        self.assertIn("SystemExit", self.publisher)
+
+    def test_the_tag_is_created_on_publish(self) -> None:
+        self.assertRegex(
+            self.publisher,
+            r"publish_tag\(commit,\s*lock_digest\)",
+            "publishing must create the digest tag, or builds cannot fetch it",
+        )
+
+    def test_a_missing_archive_fails_rather_than_falling_back(self) -> None:
+        path = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
+        with open(path, encoding="utf-8") as handle:
+            action = handle.read()
+        self.assertIn("no vendor archive is published for Cargo.lock", action)
+        self.assertNotIn("git fetch -q origin vendor-deps\n", action)

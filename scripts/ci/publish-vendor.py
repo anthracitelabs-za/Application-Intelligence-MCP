@@ -100,7 +100,10 @@ def publish_tag(commit, lock_digest):
     published leaves the existing tag alone rather than rewriting it.
     """
     ref = f"refs/tags/vendor-deps-{lock_digest}"
-    existing = api("GET", f"/git/ref/{ref}", allow_missing=True)
+    # The REST path is /git/ref/<short>, not /git/ref/<fully-qualified>: passing
+    # `refs/tags/...` here returns 404 for a tag that exists, which would make this
+    # think the tag was missing and then fail creating it.
+    existing = api("GET", f"/git/ref/tags/vendor-deps-{lock_digest}", allow_missing=True)
     if existing:
         if existing["object"]["sha"] != commit:
             raise SystemExit(
