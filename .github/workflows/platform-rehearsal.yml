@@ -16,6 +16,12 @@ on:
       - Cargo.lock
       - src/**
 
+# The macOS runners are billed separately and this repository has none available: both
+# macOS jobs queue and are cancelled at the 24h mark, three dispatches running. They are
+# kept in the matrix because the build is defined for them and will run wherever minutes
+# exist; they are not removed, because removing them would turn "not available here" into
+# "not attempted" and lose the distinction.
+
 permissions:
   contents: read
 
