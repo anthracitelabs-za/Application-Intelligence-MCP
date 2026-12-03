@@ -20,6 +20,13 @@ import sys
 def main() -> int:
     mcp, bundle, workspace = sys.argv[1], sys.argv[2], sys.argv[3]
     os.makedirs(workspace, exist_ok=True)
+    # The server refuses to read outside its workspace root, which is correct and was
+    # reported as workspace_violation on the first attempt. The bundle is staged inside
+    # the workspace rather than widening the server's boundary.
+    staged = os.path.join(workspace, "rea-bundle.json")
+    with open(bundle) as source, open(staged, "w") as target:
+        target.write(source.read())
+    bundle = staged
     env = {**os.environ, "AI_MCP_WORKSPACE": workspace}
     proc = subprocess.Popen([mcp], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, env=env)

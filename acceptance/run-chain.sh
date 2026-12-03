@@ -61,7 +61,8 @@ if python3 "$repo/acceptance/rea-evidence.py" "$binary" "$work/rea-bundle.json" 
         > "$work/rea-run.log" 2>&1; then
     ok "REA produced $(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(len(d["records"]),"record(s),",len(d.get("artifacts",[])),"artifact(s)")' "$work/rea-bundle.json")"
 else
-    no "REA produced no usable evidence"; tail -25 "$work/rea-run.log"
+    no "REA produced no usable evidence"
+    echo "--- rea run log ---"; cat "$work/rea-run.log" | head -60
 fi
 
 say "5. build the Application Intelligence MCP"
