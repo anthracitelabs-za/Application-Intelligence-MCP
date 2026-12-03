@@ -1,12 +1,12 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "7782cc7fab7c4b6dd9d687caa486cef37fdcebcc",
+    "commit": "a4d6f7048a67700aaa814feadfaf4dbd54acea72",
     "branch": "integration/main-consolidation",
-    "tree": "4db47a68394b6358ced98ce6df3ab874c4301392",
+    "tree": "e0a6202712bee20db092531faaf336c50e66a9bf",
     "dirty": false,
-    "source_tree_sha256": "bf93cf993a9c29d153b02aab6a4c31f3f1c539704322203fffd169cc071858b9",
-    "tracked_files": 135
+    "source_tree_sha256": "fe285a1d2c5787c87fe47b5b1a1da1e7983439d2d4a17fec630446c6474e1ac1",
+    "tracked_files": 137
   },
   "artifacts": {
     "mcp_binary": {
@@ -129,6 +129,36 @@
       "sha256": "b7596a8d721ca2c8fc66dafaad4121b2463c04522b37eee92de71c375df153f4",
       "bytes": 6404
     },
+    "handoff": {
+      "path": "acceptance/handoff.py",
+      "sha256": "f8d116ee6aa0b2ac717956e583bc5d6954da97db78f2470ec3c4a0e37c1a35d6",
+      "bytes": 9957
+    },
+    "isolation_allowlist": {
+      "path": "acceptance/isolation-allowlist.json",
+      "sha256": "51cc4e9faab421c8efcfc0c285f3639492026b3a02963b416ac0a30b2f05e489",
+      "bytes": 2615
+    },
+    "rea_driver": {
+      "path": "acceptance/rea-evidence.py",
+      "sha256": "43a84a3acba578bf16d28d4884fffac7a7ed35efc7eb5a8a082cc75cbd98a5e0",
+      "bytes": 9510
+    },
+    "mcp_ingest": {
+      "path": "acceptance/mcp-ingest.py",
+      "sha256": "ccfb594d2fbd5d009b02e095863193f7a57ade21600c64c14c95b7bd1b6a87f6",
+      "bytes": 4730
+    },
+    "acceptance_workflow": {
+      "path": ".github/workflows/acceptance-environment.yml",
+      "sha256": "339d4ee344dcbca33151d7d5b109da25c893b284e58233242d60163e6d19d6b5",
+      "bytes": 6779
+    },
+    "platform_workflow": {
+      "path": ".github/workflows/platform-rehearsal.yml",
+      "sha256": "1b68872b4d01acfaf5b73f466a1fd3acc4a68ac227ac73cba9165f70b19eab51",
+      "bytes": 4736
+    },
     "instruction_investigation": {
       "path": "benchmark/level1/instructions/01-investigation.md",
       "sha256": "78c1a59aa7a79a7ae7647f219b037d959b4691280acc8f7f3a078c927fb3996f",
@@ -192,5 +222,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "bfd0c3b0d99afab15e0d1c2e5f60ccb5bf7e46a3a4a86b0aeed0d1cb42fb426a"
+  "digest": "29e311f6d3f1dd1eae05ce1f9b1d89ec40055e57462503043bb60d7f587837c9"
 }
