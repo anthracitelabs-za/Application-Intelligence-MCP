@@ -5,3 +5,7 @@ projects/
 vendor-log.txt
 upstream/
 vendor-log.txt
+
+# Python bytecode from CI helper scripts
+__pycache__/
+*.pyc
