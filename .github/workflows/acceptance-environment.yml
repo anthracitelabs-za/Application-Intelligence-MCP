@@ -168,3 +168,150 @@ jobs:
         if: failure()
         run: |
           [ -f /tmp/chain.log ] && echo "::error title=chain::$(tail -30 /tmp/chain.log | tr '\n' ' ' | head -c 3500)"
+
+  distribution:
+    # The bundles are the deliverable, so they are built and exercised on a runner
+    # rather than described. Every step below that can fail, fails the job:
+    #
+    #   * the bundles are generated with the proof pass enabled, which extracts each
+    #     one into an empty directory and runs the commands its own README gives;
+    #   * they are then extracted a second time into directories that are not the
+    #     repository, and verified by their own shipped verifier;
+    #   * the evaluator is executed from the extracted bundle, not from the checkout,
+    #     against rehearsal inputs that are labelled as rehearsal.
+    #
+    # Nothing here is independent acceptance. The evaluator's own report says so, and so
+    # does every log line these steps print.
+    name: Build and prove the role bundles
+    needs: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the MCP and both references
+        run: |
+          set -euo pipefail
+          cargo build --release --locked
+          (cd benchmark/level1 && ./build-reference.sh)
+          (cd benchmark/level1 && ./build-1.1.0.sh)
+
+      - name: Generate the bundles, proving each one runs
+        run: |
+          set -euo pipefail
+          python3 acceptance/distribute.py --out "$RUNNER_TEMP/dist" 2>&1 | tee /tmp/distribute.log
+
+      - name: Extract each bundle outside the repository and verify it
+        run: |
+          set -euo pipefail
+          # $RUNNER_TEMP/recipient is not a git checkout and has no repository in it.
+          # Anything the bundles need, they must carry.
+          printf '%-24s %s\n' "bundle" "self-verification"
+          for name in maintainer-control investigation-agent package-consumer \
+                      reconstruction-agent independent-evaluator; do
+            into="$RUNNER_TEMP/recipient/$name"
+            mkdir -p "$into"
+            python3 - "$RUNNER_TEMP/dist/$name.zip" "$into" <<'PY'
+          import os, sys, zipfile
+          archive, target = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(archive) as bundle:
+              bundle.extractall(target)
+              for info in bundle.infolist():
+                  mode = info.external_attr >> 16
+                  if mode:
+                      os.chmod(os.path.join(target, info.filename), mode & 0o777)
+          PY
+            ( cd "$into" && python3 verify.py >/tmp/verify-$name.txt 2>&1 ) \
+              || { echo "::error title=$name::failed self-verification"; cat /tmp/verify-$name.txt; exit 1; }
+            printf '%-24s %s\n' "$name" "verified"
+          done
+
+      - name: Run the evaluator from its delivered bundle
+        run: |
+          set -euo pipefail
+          # Deliberately NOT the checkout. If the bundle is missing a dependency or a
+          # path resolves into the repository, this step fails and the bundle is wrong.
+          evaluator="$RUNNER_TEMP/recipient/independent-evaluator"
+          cd "$evaluator"
+
+          python3 evaluator.py --reference ./reference/ledgerctl --verify-ground-truth \
+            2>&1 | tee /tmp/evaluator-ground-truth.log
+
+          # Rehearsal inputs, labelled. An empty package scores zero; it exists to prove
+          # the instrument runs end to end and writes a report, not to produce a verdict.
+          mkdir -p ./package
+          printf '# rehearsal package: intentionally empty\n' > ./package/README.md
+          python3 evaluator.py --reference ./reference/ledgerctl --package ./package \
+            --diagnostic-only --report ./reports/evaluation.json \
+            2>&1 | tee /tmp/evaluator-rehearsal.log
+
+          python3 - <<'PY'
+          import json, pathlib
+          report = json.loads(pathlib.Path("./reports/evaluation.json").read_text())
+          print("rehearsal evaluation written:", report.get("status"))
+          print("REHEARSAL: this is not independent acceptance and its score means nothing "
+                "about any package.")
+          PY
+
+      - name: Run the differential from the delivered bundle
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/recipient/independent-evaluator"
+          # The 1.1.0 binary ships with the bundle, so the harness is exercised on a real
+          # pair rather than an empty directory. The pair is the reference against
+          # itself's successor, which is a rehearsal of the mechanism.
+          python3 differential.py --reference ./reference/ledgerctl \
+            --candidate ./reference/ledgerctl-1.1.0 2>&1 | tee /tmp/differential.log
+
+      - name: Record what was delivered
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "candidate commit: $GITHUB_SHA"
+            echo "workflow run:     $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            python3 - "$RUNNER_TEMP/dist/distribution.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          print("complete:", report["complete"])
+          for name, info in report["bundles"].items():
+              print(f"  {name:24} {info['sha256']}  {info['bytes']:,} bytes")
+          if report["problems"]:
+              print("problems:", *report["problems"], sep="\n  ")
+          PY
+          } | tee /tmp/delivered.txt
+
+      - name: Upload the role bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-acceptance-bundles
+          path: |
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/distribution.json
+          if-no-files-found: warn
+
+      - name: Upload the verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-acceptance-verification
+          path: |
+            /tmp/distribute.log
+            /tmp/verify-*.txt
+            /tmp/evaluator-ground-truth.log
+            /tmp/evaluator-rehearsal.log
+            /tmp/differential.log
+            /tmp/delivered.txt
+            ${{ runner.temp }}/recipient/independent-evaluator/reports/evaluation.json
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        if: failure()
+        run: |
+          for f in /tmp/distribute.log /tmp/evaluator-ground-truth.log \
+                   /tmp/evaluator-rehearsal.log /tmp/differential.log; do
+            [ -f "$f" ] || continue
+            echo "::error title=$(basename "$f")::$(tail -20 "$f" | tr '\n' ' ' | head -c 3000)"
+          done
