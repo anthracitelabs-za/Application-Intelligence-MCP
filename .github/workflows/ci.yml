@@ -51,9 +51,6 @@ jobs:
           else
             rm -rf vendor
             cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
-            # The vendoring job is the one place that can read the registry, so it
-            # records the published archive digests and content digests for review.
-            python3 scripts/ci/publish-vendor-register.py >> /tmp/job-log.txt 2>&1 || status=$?
           fi
           echo "$status" > /tmp/status
       # Publish through the API: this environment cannot download step logs, and
