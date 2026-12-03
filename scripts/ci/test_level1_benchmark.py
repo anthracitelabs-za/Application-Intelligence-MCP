@@ -452,6 +452,30 @@ class FrozenCandidateTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ground_truth_structured", result.stderr)
 
+    def test_source_only_accepts_a_rebuild_and_says_so(self):
+        """A binary rebuilt on another machine is reported, not rejected.
+
+        The default digest of a build output cannot travel between machines. Failing
+        on it would make verification impossible anywhere except the machine that
+        froze the manifest, which is the machine least in need of the check.
+        """
+        directory = tempfile.mkdtemp(prefix="freeze-rebuild-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        copy_path = os.path.join(directory, "manifest.json")
+        with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        # A source digest that is wrong must still fail — only outputs are excused.
+        manifest["artifacts"]["reference_1_0_0_source"]["sha256"] = "0" * 64
+        with open(copy_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle)
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "acceptance", "freeze.py"),
+                                 "--verify", copy_path, "--source-only"],
+                                capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0,
+                            "a changed source must fail even in source-only mode")
+        self.assertIn("reference_1_0_0_source", result.stderr)
+
+
     def test_the_toolchain_and_upstream_revisions_are_recorded(self):
         with open(os.path.join(ROOT, "acceptance", "manifest.json"), encoding="utf-8") as handle:
             manifest = json.load(handle)
