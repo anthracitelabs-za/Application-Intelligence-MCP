@@ -239,6 +239,17 @@ impl ApplicationIntelligence {
                             "coverage_pct": validation.coverage_pct,
                         },
                         "imports": crate::ingest::last_import(&project)?,
+                        // AUD-025: what actually ran, and how. A path says a file
+                        // was read; this says whether a tool observed the
+                        // application, or whether the bundle was a fixture.
+                        "upstream_runs": project.store.upstream_runs()?.iter().map(|run| json!({
+                            "tool": run.tool,
+                            "kind": run.kind.as_str(),
+                            "observes_reference": run.kind.observes_reference(),
+                            "tool_version": run.tool_version,
+                            "executed_at": run.executed_at,
+                            "outcome": run.outcome,
+                        })).collect::<Vec<_>>(),
                         "schema_version": project.store.schema_version()?,
                         "next": "call gaps to see what is missing, then continue investigating",
                     }))

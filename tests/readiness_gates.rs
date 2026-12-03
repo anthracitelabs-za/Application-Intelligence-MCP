@@ -123,30 +123,9 @@ fn discovery_needs_both_legs_or_a_recorded_blocker() {
          requires each to be accounted for: {both}"
     );
 
-    // Recording each remaining method — completed, or explained — satisfies it.
-    for method in [
-        "documentation",
-        "package",
-        "static_analysis",
-        "source_analysis",
-        "runtime_exploration",
-        "controlled_testing",
-        "technical_research",
-        "evidence_reconciliation",
-        "dependency_analysis",
-    ] {
-        ingest(
-            &mut client,
-            "legs",
-            "obligation",
-            json!({
-                "name": format!("Discovery method {method}"),
-                "method": method,
-                "rationale": "performed against the authorized reference build",
-                "status": "completed"
-            }),
-        );
-    }
+    // Recording each remaining method — completed, with a run behind it where the
+    // method needs one — satisfies it.
+    record_discovery_methods(&mut client, "legs");
     let accounted = validate(&mut client, "legs");
     assert_eq!(
         gate(&accounted, "G01")["passed"],
@@ -629,6 +608,11 @@ fn complete_investigation(client: &mut McpClient) -> String {
 /// G01 treats the methods as separate obligations (AUD-004/022), so a fixture that
 /// means "this investigation is complete" has to say so method by method.
 fn record_all_discovery_methods(client: &mut McpClient) {
+    record_discovery_methods(client, "full");
+}
+
+/// The same, for an arbitrary slug.
+fn record_discovery_methods(client: &mut McpClient, slug: &str) {
     for method in [
         "documentation",
         "package",
@@ -642,7 +626,7 @@ fn record_all_discovery_methods(client: &mut McpClient) {
     ] {
         ingest(
             client,
-            "full",
+            slug,
             "obligation",
             json!({
                 "name": format!("Discovery method {method}"),
@@ -651,6 +635,45 @@ fn record_all_discovery_methods(client: &mut McpClient) {
                 "status": "completed"
             }),
         );
+        // AUD-025: a method that depends on a tool is completed by that tool having
+        // observed the application, not by the obligation saying so.
+        if let Some(tool) = tool_for_method(method) {
+            ingest(
+                client,
+                slug,
+                "upstream_run",
+                json!({
+                    "tool": tool,
+                    "kind": "live",
+                    "tool_version": fixture_tool_version(tool),
+                    "runner_id": "ci/upstream-fixture",
+                    "executed_at": "2026-12-02T09:00:00Z",
+                    "input": "reference build 1.0.0 (1)",
+                    "outcome": "succeeded",
+                    "detail": format!("{tool} examined the reference build")
+                }),
+            );
+        }
+    }
+}
+
+/// The tool each fixture method depends on, mirroring `DiscoveryMethod::requires_tool`.
+fn tool_for_method(method: &str) -> Option<&'static str> {
+    match method {
+        "static_analysis" => Some("ghidra"),
+        "source_analysis" => Some("unwind"),
+        "runtime_exploration" => Some("companion"),
+        "controlled_testing" => Some("maestro"),
+        _ => None,
+    }
+}
+
+fn fixture_tool_version(tool: &str) -> &'static str {
+    match tool {
+        "ghidra" => "11.4.2",
+        "unwind" => "0.4.1",
+        "companion" => "1.9.0",
+        _ => "1.0.0",
     }
 }
 
@@ -2175,5 +2198,101 @@ fn a_requirement_needs_every_contract_category_its_behaviour_requires() {
     assert!(
         failures.contains("interface") && failures.contains("state_transition"),
         "the missing categories are named: {failures}"
+    );
+}
+
+#[test]
+fn an_imported_bundle_without_a_recorded_run_is_not_evidence_the_tool_ran() {
+    // AUD-025 / RT-16: importing a REA bundle proves a file exists. It does not
+    // prove Ghidra ran, which version ran, or whether the run was live rather than a
+    // fixture checked into the repository. The integration recorded only
+    // `upstream.rea.last_import = <path>`, and nothing asked how the bundle came to
+    // exist — so an obligation could claim static analysis on the strength of an
+    // imported file.
+    let dir = workspace("rt16");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    // A bundle of the shape REA produces, placed in the workspace.
+    let bundle = dir.join("rea-bundle.json");
+    std::fs::write(
+        &bundle,
+        serde_json::to_string_pretty(&json!({
+            "evidence_format": 2,
+            "records": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let imported = ingest(
+        &mut client,
+        "full",
+        "import_rea_bundle",
+        json!({ "path": "rea-bundle.json" }),
+    );
+    assert!(
+        imported.get("report").is_some(),
+        "the import reports what it did: {imported}"
+    );
+
+    // The obligation is claimed, on the strength of having imported something.
+    ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis",
+            "method": "static_analysis",
+            "rationale": "Ghidra output was imported",
+            "status": "completed"
+        }),
+    );
+
+    // A contract test proves the adapter parses bundles. It is not the tool
+    // examining the application, and the platform must say so.
+    ingest(
+        &mut client,
+        "full",
+        "upstream_run",
+        json!({
+            "tool": "ghidra",
+            "kind": "contract_test",
+            "tool_version": "11.4.2",
+            "executed_at": "2026-12-02T09:00:00Z",
+            "input": "sample-bundle.json",
+            "outcome": "succeeded",
+            "detail": "adapter parsed a known bundle"
+        }),
+    );
+
+    let report = validate(&mut client, "full");
+    let g01 = gate(&report, "G01");
+    let failures = serde_json::to_string(&g01["failures"]).unwrap();
+    assert!(
+        failures.contains("static_analysis") && failures.contains("ghidra"),
+        "a contract test is not an observation of the application: {failures}"
+    );
+
+    // A live run does satisfy it.
+    ingest(
+        &mut client,
+        "full",
+        "upstream_run",
+        json!({
+            "tool": "ghidra",
+            "kind": "live",
+            "tool_version": "11.4.2",
+            "runner_id": "ci/headless-ghidra",
+            "executed_at": "2026-12-02T11:00:00Z",
+            "input": "reference build 1.0.0 (1)",
+            "outcome": "succeeded",
+            "detail": "Ghidra analysed libdoc.so"
+        }),
+    );
+    let after = validate(&mut client, "full");
+    let g01_after = serde_json::to_string(&gate(&after, "G01")["failures"]).unwrap();
+    assert!(
+        !g01_after.contains("no ghidra run reports having observed"),
+        "the live run satisfies the method: {g01_after}"
     );
 }

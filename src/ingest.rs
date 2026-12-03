@@ -24,6 +24,7 @@ pub enum Action {
     Result,
     Obligation,
     Revalidate,
+    UpstreamRun,
     Relate,
     Status,
     Artifact,
@@ -64,6 +65,7 @@ impl Action {
             "record_documentation" => Self::RecordDocumentation,
             "scope_approval" => Self::ScopeApproval,
             "revalidate" => Self::Revalidate,
+            "upstream_run" => Self::UpstreamRun,
             "rename" => Self::Rename,
             "disclosure" => Self::Disclosure,
             other => {
@@ -109,6 +111,7 @@ pub fn run(
         Action::RecordDocumentation => record_documentation(project, workspace, params),
         Action::ScopeApproval => scope_approval(project, params),
         Action::Revalidate => revalidate(project, params),
+        Action::UpstreamRun => upstream_run(project, params),
         Action::Disclosure => disclosure(project, params),
         Action::Rename => rename(project, params),
     }
@@ -523,6 +526,62 @@ pub fn test_result_params(test_id: &str) -> Value {
         "observed": "executed",
         "executed_at": "2026-12-02T00:00:00Z",
     })
+}
+
+/// Records that an upstream tool ran, and how (AUD-025).
+///
+/// The point is the `kind`. Discovering that a `import_rea_bundle` action exists and
+/// that it parses a file is not the same as Ghidra running against the reference
+/// application, and the platform must be able to tell them apart afterwards.
+fn upstream_run(project: &mut Project, params: &Value) -> Result<Value> {
+    let tool = require_str(params, "tool")?;
+    let kind_raw = require_str(params, "kind")?;
+    let kind = crate::model::RunKind::parse(kind_raw.trim()).ok_or_else(|| {
+        Error::invalid(format!(
+            "upstream_run.kind '{kind_raw}' is not a run kind; expected one of {}",
+            crate::model::RunKind::ALL
+                .map(crate::model::RunKind::as_str)
+                .join(", ")
+        ))
+    })?;
+    let outcome = require_str(params, "outcome")?;
+    let allowed = ["succeeded", "failed", "blocked"];
+    if !allowed.contains(&outcome.as_str()) {
+        return Err(Error::invalid(format!(
+            "upstream_run.outcome '{outcome}' must be one of {}",
+            allowed.join(", ")
+        )));
+    }
+    let run = crate::model::UpstreamRun {
+        tool: tool.trim().to_string(),
+        kind,
+        tool_version: optional_str(params, "tool_version"),
+        runner_id: optional_str(params, "runner_id"),
+        executed_at: optional_str(params, "executed_at").unwrap_or_else(crate::store::now_public),
+        input: optional_str(params, "input").unwrap_or_default(),
+        outcome,
+        detail: optional_str(params, "detail").unwrap_or_default(),
+    };
+    // A live run without a version or a runner is not attributable, and AUD-018
+    // already established that an unattributed execution is an assertion.
+    if kind.observes_reference() && run.tool_version.is_none() {
+        return Err(Error::invalid(
+            "a live or end-to-end run must record tool_version: an unattributed execution \
+             cannot be distinguished from a different build of the same tool (AUD-025)",
+        ));
+    }
+    project.store.record_upstream_run(&run)?;
+    Ok(json!({
+        "tool": run.tool,
+        "kind": run.kind.as_str(),
+        "outcome": run.outcome,
+        "observes_reference": run.kind.observes_reference(),
+        "note": if run.kind.observes_reference() {
+            "recorded as a run that observed the reference application"
+        } else {
+            "recorded, but this did not observe the reference application; it does not satisfy a discovery obligation that requires the tool to run against it"
+        }
+    }))
 }
 
 /// Confirms a record still holds against the current reference build (AUD-026).

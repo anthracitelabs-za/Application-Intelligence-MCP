@@ -461,6 +461,24 @@ impl DiscoveryMethod {
         Self::ALL.into_iter().find(|m| m.as_str() == raw)
     }
 
+    /// The upstream tool that must actually run for this method to be completed,
+    /// when the method depends on one (AUD-025).
+    ///
+    /// Documentation research and evidence reconciliation need no tool. Static
+    /// analysis needs Ghidra, REA or JADX; source analysis needs Unwind; runtime
+    /// exploration and controlled testing need the automation stack. Marking any of
+    /// those completed without a run that reached the application is the claim this
+    /// returns the tool name for.
+    pub fn requires_tool(self) -> Option<&'static str> {
+        match self {
+            Self::StaticAnalysis => Some("ghidra"),
+            Self::SourceAnalysis => Some("unwind"),
+            Self::RuntimeExploration => Some("companion"),
+            Self::ControlledTesting => Some("maestro"),
+            _ => None,
+        }
+    }
+
     /// The spec section that establishes the obligation, so a failure can point at
     /// the requirement rather than at a rule someone invented.
     pub fn spec_reference(self) -> &'static str {
@@ -515,6 +533,76 @@ impl ObligationState {
     pub fn parse(raw: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.as_str() == raw)
     }
+}
+
+/// How an upstream tool's output came to exist (AUD-025).
+///
+/// These are not degrees of the same thing. A contract test proves the adapter
+/// parses a bundle; a live run proves the tool observed the reference application.
+/// Reporting them under one heading is how "the Ghidra integration works" comes to
+/// mean "the Ghidra parser works".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunKind {
+    /// The tool ran against the reference application, now.
+    Live,
+    /// A previously recorded run, replayed from its output.
+    Recorded,
+    /// The adapter was exercised against a known bundle; nothing was observed.
+    ContractTest,
+    /// A bundle checked into the repository, of unknown provenance.
+    Fixture,
+    /// Two implementations compared against each other.
+    Differential,
+    /// An end-to-end exercise through the whole path.
+    E2e,
+}
+
+impl RunKind {
+    pub const ALL: [Self; 6] = [
+        Self::Live,
+        Self::Recorded,
+        Self::ContractTest,
+        Self::Fixture,
+        Self::Differential,
+        Self::E2e,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Recorded => "recorded",
+            Self::ContractTest => "contract_test",
+            Self::Fixture => "fixture",
+            Self::Differential => "differential",
+            Self::E2e => "e2e",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == raw)
+    }
+
+    /// Whether this kind observed the reference application.
+    ///
+    /// Only a live run and an end-to-end run against the application do. A fixture
+    /// or a contract test says the software works, not that the application was
+    /// examined — the distinction AUD-025 exists to preserve.
+    pub fn observes_reference(self) -> bool {
+        matches!(self, Self::Live | Self::E2e)
+    }
+}
+
+/// One recorded upstream execution.
+#[derive(Debug, Clone)]
+pub struct UpstreamRun {
+    pub tool: String,
+    pub kind: RunKind,
+    pub tool_version: Option<String>,
+    pub runner_id: Option<String>,
+    pub executed_at: String,
+    pub input: String,
+    pub outcome: String,
+    pub detail: String,
 }
 
 /// What the database holds for one discovery obligation.

@@ -274,7 +274,31 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                 method.spec_reference()
             )),
             Some((state, rationale)) => match state {
-                "completed" => {}
+                "completed" => {
+                    // AUD-025: a method that needs a tool to observe the reference
+                    // application is not completed by an adapter test or a fixture.
+                    // Discovering the import action, or parsing a bundle someone
+                    // else produced, says nothing about this application.
+                    if let Some(tool) = crate::model::DiscoveryMethod::requires_tool(method) {
+                        let observing = store.observing_runs(tool)?;
+                        if observing.is_empty() {
+                            let recorded = store
+                                .upstream_runs()?
+                                .into_iter()
+                                .filter(|run| run.tool == tool)
+                                .count();
+                            g01_failures.push(format!(
+                                "discovery method '{}' is marked completed, but no {tool} run reports having observed the reference application{}; a fixture, a contract test or an import is not the tool examining the application",
+                                method.as_str(),
+                                if recorded == 0 {
+                                    " (no run recorded at all)".to_string()
+                                } else {
+                                    format!(" ({recorded} recorded as fixture, contract test or imported output)")
+                                }
+                            ));
+                        }
+                    }
+                }
                 "not_applicable" | "authorised_exclusion" => {
                     if rationale.trim().is_empty() {
                         g01_failures.push(format!(

@@ -280,6 +280,31 @@ fn full_investigation_flow_produces_a_validated_package() {
             }),
         );
     }
+    // AUD-025: a method that depends on a tool is completed by that tool having
+    // observed the application, not by the obligation asserting it.
+    for (tool, version) in [
+        ("ghidra", "11.4.2"),
+        ("unwind", "0.4.1"),
+        ("companion", "1.9.0"),
+        ("maestro", "1.42.0"),
+    ] {
+        client.call(
+            "ingest",
+            json!({
+                "slug": "demo-app",
+                "action": "upstream_run",
+                "params": {
+                    "tool": tool,
+                    "kind": "live",
+                    "tool_version": version,
+                    "runner_id": "ci/upstream-fixture",
+                    "executed_at": "2026-12-02T09:00:00Z",
+                    "input": "BUILD-001",
+                    "outcome": "succeeded"
+                }
+            }),
+        );
+    }
     // A real investigation enumerates more than one capability; the gates require
     // that discovery actually happened, so record the rest of this product's
     // capability set and give each a requirement.

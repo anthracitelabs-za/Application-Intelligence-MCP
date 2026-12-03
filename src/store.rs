@@ -189,6 +189,36 @@ const MIGRATIONS: &[(&str, &str)] = &[
         ALTER TABLE verdicts ADD COLUMN test_revision TEXT;
         "#,
     ),
+    (
+        // AUD-025: an imported bundle proves a file exists. It does not prove the
+        // tool ran, which version ran, or whether the run succeeded. Recording
+        // integrations as executions — with how the evidence was produced, not just
+        // where it was read from — is what lets an investigation tell a live Ghidra
+        // run from a fixture committed to the repository.
+        "0010_upstream_runs",
+        r#"
+        CREATE TABLE upstream_runs (
+            project      TEXT NOT NULL,
+            tool         TEXT NOT NULL,
+            -- How the evidence was produced: a live run against the reference
+            -- application, a recorded run replayed later, a contract test of the
+            -- adapter, a checked-in fixture, or a differential/E2E comparison.
+            kind         TEXT NOT NULL CHECK (kind IN
+                           ('live','recorded','contract_test','fixture','differential','e2e')),
+            tool_version TEXT,
+            runner_id    TEXT,
+            -- Whether the tool actually reached the reference application. A
+            -- contract test exercises the adapter; it does not observe anything.
+            executed_at  TEXT NOT NULL,
+            input        TEXT NOT NULL,
+            outcome      TEXT NOT NULL CHECK (outcome IN ('succeeded','failed','blocked')),
+            detail       TEXT NOT NULL DEFAULT '',
+            recorded_at  TEXT NOT NULL,
+            PRIMARY KEY (project, tool, executed_at, input)
+        );
+        CREATE INDEX upstream_runs_tool ON upstream_runs(project, tool);
+        "#,
+    ),
 ];
 
 /// Reads a `COUNT(*)` result as `usize`.
@@ -758,6 +788,76 @@ impl Store {
         std::fs::write(&key, &secret)?;
         restrict_to_owner(&key)?;
         Ok(secret)
+    }
+
+    /// Records that an upstream tool ran, and how (AUD-025).
+    ///
+    /// Idempotent on `(tool, executed_at, input)`, so re-reporting the same run
+    /// updates it rather than inflating the count of integrations that work.
+    pub fn record_upstream_run(&mut self, run: &crate::model::UpstreamRun) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO upstream_runs
+               (project, tool, kind, tool_version, runner_id, executed_at, input,
+                outcome, detail, recorded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                self.project,
+                run.tool,
+                run.kind.as_str(),
+                run.tool_version,
+                run.runner_id,
+                run.executed_at,
+                run.input,
+                run.outcome,
+                run.detail,
+                now()
+            ],
+        )?;
+        self.set_meta(
+            &format!("upstream.{}.last_run", run.tool),
+            &format!(
+                "{} {} at {}",
+                run.kind.as_str(),
+                run.outcome,
+                run.executed_at
+            ),
+        )?;
+        Ok(())
+    }
+
+    /// Every recorded upstream run, newest first.
+    pub fn upstream_runs(&self) -> Result<Vec<crate::model::UpstreamRun>> {
+        let mut statement = self.conn.prepare(
+            "SELECT tool, kind, tool_version, runner_id, executed_at, input, outcome, detail
+             FROM upstream_runs WHERE project = ?1
+             ORDER BY executed_at DESC, tool",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            let kind: String = row.get(1)?;
+            Ok(crate::model::UpstreamRun {
+                tool: row.get(0)?,
+                kind: crate::model::RunKind::parse(&kind).unwrap_or(crate::model::RunKind::Fixture),
+                tool_version: row.get(2)?,
+                runner_id: row.get(3)?,
+                executed_at: row.get(4)?,
+                input: row.get(5)?,
+                outcome: row.get(6)?,
+                detail: row.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Runs that actually observed the reference application, by tool.
+    ///
+    /// The question `validate` asks is not "is there output from Ghidra" but "did
+    /// Ghidra examine this application". Only a live or end-to-end run answers it.
+    pub fn observing_runs(&self, tool: &str) -> Result<Vec<crate::model::UpstreamRun>> {
+        Ok(self
+            .upstream_runs()?
+            .into_iter()
+            .filter(|run| run.tool == tool && run.kind.observes_reference())
+            .collect())
     }
 
     /// The recorded discovery obligation for each method, keyed by method.
