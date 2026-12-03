@@ -35,12 +35,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 eprintln!(
-                    "application-intelligence-mcp {}\n\nUSAGE:\n    application-intelligence-mcp [--workspace <path>]\n\n\
+                    "application-intelligence-mcp {}\n\nUSAGE:\n    application-intelligence-mcp [--workspace <path>]\n    application-intelligence-mcp [--workspace <path>] approval-token\n\n\
                      Speaks the Model Context Protocol over stdio. Investigation data is stored under\n\
                      <workspace>/projects/<slug>/. The workspace defaults to $AI_MCP_WORKSPACE or the\n\
                      current directory.",
                     env!("CARGO_PKG_VERSION")
                 );
+                return Ok(());
+            }
+            // AUD-021: the owner issues approvals from a terminal. The agent under
+            // investigation speaks MCP and cannot run this, which is what makes the
+            // separation real rather than nominal.
+            "approval-token" => {
+                let workspace = workspace
+                    .clone()
+                    .or_else(|| std::env::var_os("AI_MCP_WORKSPACE").map(PathBuf::from))
+                    .unwrap_or_else(|| {
+                        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+                    });
+                let key = workspace.join(".approval-key");
+                let secret = match std::fs::read_to_string(&key) {
+                    Ok(existing) if !existing.trim().is_empty() => existing.trim().to_string(),
+                    _ => {
+                        eprintln!(
+                            "no approval key at {}. Create the project first, or write 64 hex \
+                             characters there yourself; that key is what separates your \
+                             approvals from the investigating agent's",
+                            key.display()
+                        );
+                        std::process::exit(1);
+                    }
+                };
+                let token = application_intelligence_mcp::store::approval_token_for_secret(&secret);
+                println!("{token}");
                 return Ok(());
             }
             other => {

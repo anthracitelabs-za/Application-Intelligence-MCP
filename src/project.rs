@@ -208,6 +208,10 @@ impl Project {
         info.updated_at = timestamp;
         write_project_json(&dir, &info)?;
         let store = Store::open(&info.slug, ProjectPaths::new(dir))?;
+        // AUD-021: create the workspace approval key with the first project, so the
+        // owner can issue approvals immediately and no approval path has to invent
+        // one on the agent's behalf.
+        let _ = store.approval_secret();
         Ok(Self { info, store })
     }
 

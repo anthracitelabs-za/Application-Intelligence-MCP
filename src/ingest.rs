@@ -515,6 +515,22 @@ pub fn test_result_params(test_id: &str) -> Value {
     })
 }
 
+/// Compares two byte strings without leaking where they first differ.
+///
+/// The token is a secret; a comparison that returns early on the first mismatched
+/// byte turns "is this the right token" into an oracle. This is the standard
+/// constant-time compare, and it is the whole of the primitive needed here.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (left, right) in a.iter().zip(b) {
+        difference |= left ^ right;
+    }
+    difference == 0
+}
+
 /// Records an approved scope decision for an inventory item.
 ///
 /// The specification requires that exclusions are approved rather than asserted
@@ -528,6 +544,31 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
         return Err(Error::invalid(
             "a scope approval must name the approver and give a substantive rationale (at least 12 characters)",
         ));
+    }
+    // AUD-021: an approval the investigating agent can write is not an approval.
+    //
+    // The token is derived from the workspace's `.approval-key`, which lives
+    // outside every project directory, is never returned by any tool, and is
+    // created by `app-intel-mcp approval-token` — a terminal command the agent
+    // cannot invoke, because an MCP tool call only reaches the tools it is given.
+    // Naming itself as approver no longer suffices, and neither does guessing.
+    let expected = crate::store::approval_token_for(&project.store)?;
+    let supplied = params.get("approval_token").and_then(Value::as_str);
+    match supplied {
+        Some(token) if constant_time_eq(token.trim().as_bytes(), expected.as_bytes()) => {}
+        Some(_) => {
+            return Err(Error::unauthorized(
+                "the approval_token does not authorise this workspace; an exclusion must be \
+                 approved by the workspace owner, not by the agent requesting it (AUD-021)",
+            ));
+        }
+        None => {
+            return Err(Error::unauthorized(
+                "approving an exclusion requires the workspace owner's approval_token from \
+                 `app-intel-mcp approval-token`; the investigating agent cannot obtain one, \
+                 which is the point (AUD-021)",
+            ));
+        }
     }
     project
         .store

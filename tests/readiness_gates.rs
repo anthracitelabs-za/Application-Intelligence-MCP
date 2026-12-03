@@ -1278,3 +1278,100 @@ fn a_recorded_verdict_exposes_its_execution_provenance() {
         "the verdict carries the procedure revision: {recorded}"
     );
 }
+
+#[test]
+fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
+    // AUD-021 / RT-07: an exclusion must be approved by someone other than the
+    // agent that wants it. The approver was a free-text string the agent wrote,
+    // so an agent could name itself and reduce the scope unilaterally. A scope
+    // decision the investigator can authorise is not a control (§12.2).
+    let dir = workspace("rt07");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    // An inventory item the investigator would rather not cover.
+    let item = record_id(&ingest(
+        &mut client,
+        "full",
+        "inventory",
+        json!({
+            "name": "Layered export",
+            "source": "binary",
+            "identity": "binary:layered-export",
+            "status": "excluded"
+        }),
+    ));
+
+    // The investigator writes its own approval.
+    let self_approved = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "scope_approval",
+            "params": {
+                "record": item,
+                "approved_by": "investigation-agent",
+                "rationale": "not needed for the parts we care about"
+            }
+        }),
+    );
+    assert_eq!(
+        self_approved["data"]["code"],
+        json!("unauthorized"),
+        "an approval written by the investigating agent is refused: {self_approved}"
+    );
+
+    // Naming itself as approver and supplying a made-up token does not help: the
+    // token has to be the workspace's, and no tool hands it out.
+    let guessed = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "scope_approval",
+            "params": {
+                "record": item,
+                "approved_by": "investigation-agent",
+                "rationale": "not needed for the parts we care about",
+                "approval_token": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+        }),
+    );
+    assert_eq!(
+        guessed["data"]["code"],
+        json!("unauthorized"),
+        "a token the agent invented is refused: {guessed}"
+    );
+
+    // The owner can approve. The key lives outside every project directory and is
+    // never returned by a tool, so an agent working through MCP cannot read it.
+    let key = dir.join(".approval-key");
+    let secret = std::fs::read_to_string(&key)
+        .expect("the rejected attempts still create the owner's key")
+        .trim()
+        .to_string();
+    let secret_hash = {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(format!("ai-mcp/approval-token/v1\n{secret}").as_bytes());
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let approved = ingest(
+        &mut client,
+        "full",
+        "scope_approval",
+        json!({
+            "record": item,
+            "approved_by": "release-manager",
+            "rationale": "layered export is out of scope for this release",
+            "approval_token": secret_hash
+        }),
+    );
+    assert_eq!(
+        approved["approved_by"],
+        json!("release-manager"),
+        "the owner's approval is recorded: {approved}"
+    );
+}

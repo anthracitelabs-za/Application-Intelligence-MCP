@@ -122,3 +122,57 @@ fn a_failed_export_leaves_the_previous_package_intact() {
         std::fs::read(after.join("manifest.json")).unwrap().len()
     );
 }
+
+#[test]
+fn the_workspace_approval_key_never_reaches_a_package() {
+    // AUD-021: the approval key is the only thing separating the owner's
+    // approvals from the investigating agent's. A package must not carry it, or
+    // the agent that receives the package can approve its own exclusions.
+    let dir = workspace("rt07b");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "demo");
+    let key = dir.join(".approval-key");
+    assert!(key.exists(), "creating a project creates the owner's key");
+
+    let out = dir.join("export");
+    let result = client.call(
+        "export",
+        json!({
+            "slug": "demo",
+            "package_dir": out.to_string_lossy(),
+            "allow_incomplete": true
+        }),
+    );
+    assert!(
+        out.join("manifest.json").exists(),
+        "the draft package was written: {result}"
+    );
+
+    let secret = std::fs::read_to_string(&key).unwrap_or_default();
+    let secret = secret.trim().to_string();
+    let mut offenders = Vec::new();
+    let mut pending = vec![out.clone()];
+    while let Some(path) = pending.pop() {
+        let entries = std::fs::read_dir(&path).unwrap();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.file_name().unwrap_or_default() == ".approval-key" {
+                offenders.push(path.display().to_string());
+                continue;
+            }
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                if !secret.is_empty() && content.contains(&secret) {
+                    offenders.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "the approval key must not be exported: {offenders:?}"
+    );
+}

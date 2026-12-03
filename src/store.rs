@@ -720,6 +720,42 @@ impl Store {
         Ok(builds)
     }
 
+    /// A secret only the workspace owner can read, for approving privileged
+    /// decisions (AUD-021).
+    ///
+    /// Separation of duties cannot be enforced by asking the investigating agent
+    /// who approved something: the agent writes its own answer. It needs a value
+    /// the investigation cannot see. This is generated once per workspace, lives
+    /// outside every project directory (`<workspace>/.approval-key`, 0600), and is
+    /// never returned by a tool, so an agent working through the tools cannot
+    /// produce an approval that verifies. The owner — the human with filesystem
+    /// access — can.
+    ///
+    /// This is deliberately the smallest thing that works: no service, no PKI, no
+    /// accounts. It proves the approver had access the agent under investigation
+    /// does not, which is the property §12.2 asks for.
+    pub fn approval_secret(&self) -> Result<String> {
+        let project_dir = self.paths.root.clone();
+        let key = project_dir
+            .parent()
+            .and_then(|projects| projects.parent())
+            .map(|workspace| workspace.join(".approval-key"))
+            .ok_or_else(|| Error::integrity("project is not inside a workspace"))?;
+        if let Some(existing) = std::fs::read_to_string(&key)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+        {
+            return Ok(existing.trim().to_string());
+        }
+        let secret = crate::store::new_secret()?;
+        if let Some(parent) = key.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&key, &secret)?;
+        restrict_to_owner(&key)?;
+        Ok(secret)
+    }
+
     /// Mandatory requirements that carry no supporting evidence, by identifier.
     ///
     /// A gate that fails without naming what failed forces the investigating agent
@@ -1534,6 +1570,50 @@ impl Artifact {
 // ---------------------------------------------------------------------------
 
 /// RFC 3339 UTC timestamp, second precision.
+/// The approval token for a workspace, derived from its `.approval-key`.
+///
+/// Derived rather than stored so that possession of the file is the only thing
+/// needed, and so a copied database does not carry an approval capability with it.
+/// The derivation is SHA-256 over a domain separator and the secret; this is not
+/// a password, it is a capability, and the secret is 256 bits of OS entropy.
+pub fn approval_token_for(store: &Store) -> Result<String> {
+    Ok(approval_token_for_secret(&store.approval_secret()?))
+}
+
+/// The same derivation, from a secret already in hand.
+///
+/// The owner-facing `approval-token` command reads the key file directly rather
+/// than opening a project, so it needs the derivation without a store.
+pub fn approval_token_for_secret(secret: &str) -> String {
+    crate::ids::sha256_hex(format!("ai-mcp/approval-token/v1\n{secret}").as_bytes())
+}
+
+/// A random 32-byte hex secret, from the OS entropy source.
+///
+/// `rand` is not a dependency of this crate and adding one for a single token
+/// would not pay for itself; `/dev/urandom` is the platform's own answer.
+pub fn new_secret() -> Result<String> {
+    use std::io::Read;
+    let mut bytes = [0u8; 32];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .map_err(|e| Error::integrity(format!("cannot read OS entropy: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Makes a file readable only by its owner.
+#[cfg(unix)]
+fn restrict_to_owner(path: &std::path::Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn restrict_to_owner(_path: &std::path::Path) -> Result<()> {
+    Ok(())
+}
+
 pub fn now_public() -> String {
     now()
 }
