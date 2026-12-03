@@ -234,7 +234,11 @@ mod tests {
                 {
                     "path": "src/compress.ts",
                     "sizeLines": 40,
-                    "rebuildLayer": "service",
+                    // The real scanner emits api / infrastructure / unassigned.
+                    // An earlier version of this fixture said "service", which the
+                    // upstream never produces, so the test was asserting against a
+                    // shape that could not occur.
+                    "rebuildLayer": "api",
                     "symbols": {
                         "definitions": [{"name": "jobs", "kind": "table", "startLine": 3, "endLine": 9}],
                         "endpoints": [{"method": "POST", "path": "/compress", "startLine": 20, "endLine": 30}],

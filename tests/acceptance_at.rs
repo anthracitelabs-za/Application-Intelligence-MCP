@@ -977,6 +977,15 @@ fn the_traceability_document_names_real_tests_for_every_gate() {
         if !piece.starts_with(|c: char| c.is_ascii_lowercase()) || !piece.contains('_') {
             continue;
         }
+        // A trailing underscore marks a prefix or convention rather than a
+        // function: prose legitimately writes REA's `ev_` digest this way, and no
+        // test in this repository ends with an underscore. Excluding that shape is
+        // the same kind of rule as the path/dot/space exclusions above — it removes
+        // a false positive without letting a fabricated test name through, since a
+        // fabricated name would still have to be a real snake_case identifier.
+        if piece.ends_with('_') {
+            continue;
+        }
         cited.push(piece.to_string());
         if !sources.contains(&format!("fn {piece}(")) {
             missing.push(piece.to_string());

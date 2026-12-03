@@ -35,8 +35,8 @@ cannot proceed in this environment.
 | 07 Master investigation skill | implemented | `skills/application-investigation/`; not executed by an agent here |
 | 08 Reconstruction Companion integration | implemented | Model and gates exist; a real Companion run producing requirements has not been demonstrated |
 | 09 Build Package generation | tested | `src/export.rs`; AT-13, AT-18, disclosure tests |
-| 10 Independent reconstruction and parity | **blocked** | Needs the authorised benchmark of P10-01; fixtures are not parity |
-| 11 Production hardening | partly tested | Integrity, confinement, pinned dependencies, denies; resource limits and large-investigation benchmarks are **not** done |
+| 10 Independent reconstruction and parity | **prepared — blocked on authorisation** | `benchmark/level1/` provides the application, ground truth, evaluator, differential harness and four instruction sets; an authorised run is still required |
+| 11 Production hardening | partly tested | Integrity, confinement, pinned dependencies, denies; resource budgets implemented and tested, benchmark executed and one bottleneck fixed; release-path execution outstanding |
 
 ## Verification status (2026-12-02)
 
@@ -132,11 +132,19 @@ this repository without an independent agent and the authorised benchmark.
 
 ## Open questions / blockers
 
-* **AT-19, AT-20 and Phase 10 are blocked**, not done. They need an independent
-  agent session and the authorised benchmark application. Fixture-based protocol
-  tests are not parity evidence, and no agent may certify its own package.
-* **P11-05, P11-10, P11-11 are not implemented**: resource limits,
-  large-investigation benchmarking and the optimisation that would follow from it.
+* **AT-19, AT-20 and Phase 10 are prepared, not passed.** The benchmark
+  application, withheld ground truth, evaluator, differential harness and four
+  instruction sets now exist at `benchmark/level1/` and are tested. What remains
+  is an authorised run with a real agent. Fixture-based protocol tests are not
+  parity evidence, and no agent may certify its own package.
+* **P11-05, P11-10 and P11-11 are done.** Resource budgets are implemented,
+  configurable and tested; the benchmark harness ran at 2000 and 5000 records and
+  found a superlinear incoming-traversal cost caused by a missing covering index;
+  the fix is measured at roughly 11× on that path. Ingest and export remain
+  superlinear and are documented rather than hidden.
+* **Release-path execution is outstanding.** The release workflow was skipped, so
+  packaging, SBOM generation, signing prerequisites and upload have been tested as
+  workflow definitions but not executed.
 * **Companion has not been demonstrated end to end** on a real application; the
   record model and gates exist and are tested, the producing run is not.
 * REA requires Node ^22.23.4; this sandbox has 22.22.3, so REA runs in CI rather
@@ -151,12 +159,18 @@ AT-01..AT-20 traceability matrix.
 
 Remaining, in order of what unblocks the most:
 
-1. **Authorise a benchmark application** (P10-01). Everything in Phase 10 and
-   AT-20 is blocked on it, and it is the only way to turn the differential tests
-   from protocol checks into parity evidence.
+1. **Authorise a Level 1 run** (P10-01 / AT-19 / AT-20). The benchmark
+   application, ground truth, evaluator and differential harness now exist at
+   `benchmark/level1/`. What is missing is authorisation to hand the binary to an
+   agent with the source withheld, and a recorded result.
 2. **Run the package against an independent agent** (AT-19), with the original
    source withheld, and record what the agent actually built.
 3. **Demonstrate a real Companion run** producing requirements and contracts for
    that application (P08).
-4. **Resource limits and a large-investigation benchmark** (P11-05, P11-10), then
-   optimise only what the benchmark shows is slow (P11-11).
+4. **Execute the release path** without publishing an unauthorised release:
+   compile for each target platform, build archives, verify contents and hashes,
+   generate the SBOM, confirm signing prerequisites, and exercise the failure
+   paths. Workflow-definition tests are not release execution.
+5. **Prepare the remaining upstream integrations** (REA/Ghidra, Companion) to the
+   same standard as Unwind: harnesses and interface tests even where live access
+   is absent.

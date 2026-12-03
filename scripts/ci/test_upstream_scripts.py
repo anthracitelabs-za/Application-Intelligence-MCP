@@ -77,5 +77,35 @@ class UnwindVerification(unittest.TestCase):
         self.assertRegex(workflow, r"pnpm/action-setup@v4[\s\S]*?version: 9\.")
 
 
+class FixtureVocabularyTest(unittest.TestCase):
+    """The Rust inline fixture must use the same vocabulary as the real scanner.
+
+    `src/integrations/unwind.rs` carries a hand-written manifest for its unit
+    tests. It once said `rebuildLayer: "service"`, a value the pinned scanner never
+    emits, so the test was checking a shape that could not occur in practice. This
+    guard compares the two directly.
+    """
+
+    ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    def test_rebuild_layers_match_the_real_scan(self):
+        manifest_path = os.path.join(self.ROOT, "fixtures", "unwind", "scan-manifest.json")
+        source_path = os.path.join(self.ROOT, "src", "integrations", "unwind.rs")
+        if not (os.path.exists(manifest_path) and os.path.exists(source_path)):
+            self.skipTest("fixture or source absent")
+
+        with open(manifest_path, encoding="utf-8") as handle:
+            real = set(re.findall(r'"rebuildLayer"\s*:\s*"([^"]+)"', handle.read()))
+        with open(source_path, encoding="utf-8") as handle:
+            inline = set(re.findall(r'"rebuildLayer"\s*:\s*"([^"]+)"', handle.read()))
+
+        self.assertTrue(real, "no rebuildLayer values in the real scan manifest")
+        unknown = inline - real
+        self.assertEqual(
+            unknown, set(),
+            f"inline fixture uses rebuildLayer values the real scanner never emits: {unknown}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

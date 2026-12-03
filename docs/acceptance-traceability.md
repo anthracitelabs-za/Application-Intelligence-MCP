@@ -54,12 +54,17 @@ Every AT keeps its original identifier and definition. None has been repurposed.
 | AT-16 | Attempt to mark unexecuted test as passed | `at_16_an_unexecuted_test_cannot_be_marked_passed` | tested | Test status cannot be set at all: verification comes from a validated result record. |
 | AT-17 | Change reference application version | `at_17_a_reference_version_change_marks_findings_for_revalidation` | tested | Verdicts recorded against the previous build become stale. |
 | AT-18 | Export unchanged canonical revision | `at_18_exporting_an_unchanged_revision_is_deterministic` | tested | Authoritative content is byte-identical across exports. |
-| AT-19 | Independent agent consumes package | `a_draft_package_announces_that_it_is_a_draft` (partial) | **blocked** | A draft package now states its own incompleteness at the point a receiving agent reads, which is a precondition for correct scope establishment. Full AT-19 needs an independent agent session against a real package and cannot be established from inside this repository; no agent may certify its own package. |
-| AT-20 | Reconstruct benchmark application | none | **blocked** | Requires the authorised benchmark application of Phase 10 (P10-01), which is not available here. Fixture-based protocol tests are not parity evidence. |
+| AT-19 | Independent agent consumes package | `a_draft_package_announces_that_it_is_a_draft` (partial); `evaluator.py` scores a submitted package | **prepared — blocked on authorisation** | The apparatus now exists: `benchmark/level1/evaluator.py` scores a Build Package against a withheld ground truth of ten contracts, separates contracts reachable from `--help` from those requiring investigation, and is itself tested for discrimination (`tests` in `scripts/ci/test_level1_benchmark.py` prove a correct package scores 10/10 and an empty one 0/10). What is missing is a run: an agent under `instructions/01-investigation.md`, in a workspace without the source or ground truth, and a maintainer's authorisation to conduct it. No agent may certify its own package, so this cannot be closed from inside this repository. |
+| AT-20 | Reconstruct benchmark application | `differential.py` compares a successor binary with the reference | **prepared — blocked on authorisation** | The reference application exists (`benchmark/level1/`, `ledgerctl` 1.0.0, hashed in `artifact-hashes.txt`) and `differential.py` compares a successor binary against it across twelve scripts, separating contract, messaging and incidental differences. Self-comparison is equivalent and a deliberately patched successor diverges on the intended contract, so the harness discriminates. What is missing is a successor built by an agent under `instructions/03-successor.md`, which requires an AT-19 run first and the same authorisation. Fixture-based protocol tests are still not parity evidence. |
 
-AT-19 and AT-20 are deliberately unverified. Marking them otherwise would be the
-exact failure mode the audit identified: a green tick for a phase whose
-supporting code merely exists.
+AT-19 and AT-20 are deliberately unverified, and their state has been corrected
+from **blocked** to **prepared — blocked on authorisation**. That is a real change
+but not a pass: the benchmark application, the ground truth, the evaluator, the
+differential harness and the four instruction sets now exist and are tested, so
+the missing prerequisite is no longer "no benchmark" but "no authorised run". The
+distinction matters in both directions. Calling them blocked would understate the
+work; calling them passed would be the exact failure mode the audit identified — a
+green tick for a phase whose supporting code merely exists.
 
 ---
 
@@ -74,8 +79,8 @@ would fail if it stopped working.
 | FR-02 | Rust-based core | `Cargo.toml`, `src/` | build in CI | implemented |
 | FR-03 | MCP-first agent interaction | `src/mcp.rs` | `tests/mcp_protocol.rs` | tested |
 | FR-04 | No agent-facing CLI dependency | `src/mcp.rs` | seven-tool surface only | implemented |
-| FR-05 | Reuse REA, Companion, Unwind | `src/integrations/` | `tests/upstream_contract.rs` | differentially verified |
-| FR-06 | Mandatory Ghidra integration | `src/integrations/rea.rs` | `tests/upstream_contract.rs` (REA drives Ghidra) | differentially verified |
+| FR-05 | Reuse REA, Companion, Unwind | `src/integrations/` | `tests/upstream_contract.rs` | partly verified | Only REA is differentially verified: its `ev_` digest is recomputed and checked against vectors from the pinned upstream. Unwind's candidate rules are checked against the pinned source but were reimplemented, not executed in this environment (AUD-025, partially closed). Companion is checked for the *shape* of its skill file and its cost rule — it has never been run, so nothing about its behaviour is verified. Calling the three together "differentially verified" was an overclaim. |
+| FR-06 | Mandatory Ghidra integration | `src/integrations/rea.rs` | `tests/upstream_contract.rs` | tested (source contract) | The test asserts that REA's provider list still contains Ghidra, which catches an upstream change breaking the assumption without silently passing. It does not run Ghidra, so this is a contract check on REA's declared providers, not differential verification of analysed output. |
 | FR-07 | Documentation research | `src/ingest.rs` `record_documentation` | `tests/readiness_gates.rs::discovery_needs_both_legs_or_a_recorded_blocker` | tested |
 | FR-08 | Static and dynamic investigation | `src/model.rs` (source kinds) | `tests/readiness_gates.rs` | tested |
 | FR-09 | Recursive application mapping | `src/validate.rs` G02 | `tests/acceptance_at.rs` (AT-09) | tested |
@@ -132,18 +137,18 @@ scale it is made on.
 
 | Phase | Scope | Level | Evidence / blocker |
 |---|---|---|---|
-| 00 — Upstream assessment | Pin REA, Companion, Unwind; Ghidra | differentially verified | `tests/upstream_contract.rs` runs against the pinned upstreams; REA drives Ghidra in CI. |
+| 00 — Upstream assessment | Pin REA, Companion, Unwind; Ghidra | partly verified | `tests/upstream_contract.rs` runs against the pinned upstreams and catches contract drift. Only REA reaches differential verification; Unwind was reimplemented and checked against source, and Companion has been inspected but never run. |
 | 01 — Rust MCP foundation | Seven tools over MCP | tested | `tests/mcp_protocol.rs`. |
 | 02 — Persistence | Schema, identity, migrations | tested | unit tests; restart test. |
-| 03 — REA/Ghidra integration | Evidence import, artifact graph | differentially verified | REA's own digest reproduced; bundle identities authenticated. |
+| 03 — REA/Ghidra integration | Evidence import, artifact graph | differentially verified | REA's own `ev_` digest is reproduced from vectors produced by `rea-agents` 7.0.0 and bundle identities are authenticated. This is genuine differential verification of evidence identity, and it does not extend to the Ghidra analysis output itself. |
 | 04 — Documentation research | Inventory and accounting | tested | G01 regressions. |
 | 05 — Runtime mapping | Inventory and coverage | tested | `tests/unwind_parity.rs`. |
 | 06 — Unwind integration | Coverage parity and multi-source reconciliation | tested | `tests/unwind_parity.rs` (3 tests). |
 | 07 — Master Investigation Skill | Skill packaging | implemented | `skills/` present; not agent-executed here. |
 | 08 — Companion integration | Requirements and contracts | implemented | Skill output formats checked; no real Companion run in this environment. |
 | 09 — Build Package | Complete export, deterministic | tested | AT-18, `export::tests`. |
-| 10 — Reconstruction and parity | Real benchmark investigation and reconstruction | **blocked** | P10-01 requires an authorised benchmark application that is not available here. Fixtures are not parity. |
-| 11 — Production hardening | Security, limits, recovery | partly tested | AT-13/14/15, vendor verification, deny policy; resource limits and large-investigation benchmarks are **not** done (P11-05, P11-10, P11-11). |
+| 10 — Reconstruction and parity | Real benchmark investigation and reconstruction | **prepared — blocked on authorisation** | The benchmark application (P10-01) now exists at `benchmark/level1/` with a withheld ground truth, evaluator, differential harness and four instruction sets. What remains is an authorised run, not the apparatus. Fixtures are still not parity. |
+| 11 — Production hardening | Security, limits, recovery | partly tested | AT-13/14/15, vendor verification, deny policy. Resource budgets (P11-05) are implemented and tested; the benchmark harness (P11-10) ran and found a real traversal bottleneck, which P11-11 fixed with measured before/after. Release-path execution and the remaining operational verification are outstanding. |
 
 ---
 
@@ -153,8 +158,9 @@ These are known and unresolved. They are listed rather than quietly omitted.
 
 | Item | Status |
 |---|---|
-| AT-19, AT-20 | blocked on an independent agent and the authorised benchmark; package-side precondition for AT-19 now covered |
-| P10-01 … P10-09 | blocked on the benchmark application |
-| P11-05 resource limits, P11-10 large-investigation benchmark, P11-11 optimisation | not implemented |
+| AT-19, AT-20 | prepared — blocked on an authorised run; reference application, ground truth, evaluator, differential harness and four instruction sets are complete and tested |
+| P10-02 … P10-09 | apparatus complete; verification requires an authorised AT-19/AT-20 run |
+| P11-05 resource limits | implemented and tested (`src/limits.rs`, `tests/resource_limits.rs`, `docs/resource-limits.md`) |
+| P11-10 benchmark, P11-11 optimisation | executed; bottleneck found and fixed with before/after measurements (`docs/benchmark-results.md`) |
 | Companion producing implementation-ready requirements end-to-end | not demonstrated against a real application |
 | Multi-source reconciliation with genuine Unwind output | parity arithmetic verified; a real investigation is not |
