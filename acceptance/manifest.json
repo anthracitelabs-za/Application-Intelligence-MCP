@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "feac8e67ade09041a7020b69b79bc9030dd7ecee",
+    "commit": "828d4663f1a62fd731c99465b0cea51f164a15c5",
     "branch": "integration/main-consolidation",
-    "tree": "5a736da0e7434fc7956dd874a67dbbff3dc67c72",
+    "tree": "a5fe3bcd2df36592b507b99a4f55e52cb6d3ddb2",
     "dirty": false,
-    "source_tree_sha256": "fa4f3116f3f404315e0b8008075919ab3fda2a8a8f3b51f453f5721ce93c9779",
+    "source_tree_sha256": "361ac199284b24a2d1726745b6e7397a737f574e62f590f71198d037acf5bedc",
     "tracked_files": 156
   },
   "artifacts": {
@@ -121,8 +121,8 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "1e070f3b2daf414dfca97dbb8f4406b1ba61b9fee89fc475cbf7bf3b898c1607",
-      "bytes": 38077
+      "sha256": "ccb8abe7cf109b8cf24f273057d1f62a53ba6496d6ae01bd9c5c378ba7c88b51",
+      "bytes": 38849
     },
     "execution_guide": {
       "path": "docs/independent-execution-guide.md",
@@ -131,8 +131,8 @@
     },
     "bundle_verifier": {
       "path": "acceptance/verify-bundle.py",
-      "sha256": "08b0bf9aa820ecfbb73e21d5f7756a854d31d2690ebe6a1c09717bdc397accc2",
-      "bytes": 7829
+      "sha256": "0e01058e3aa758e01a5b692de6fb4cfa1080b99d7dd73d9407cad8315d259cb1",
+      "bytes": 9179
     },
     "master_skill": {
       "path": "skills/application-investigation/SKILL.md",
@@ -244,7 +244,7 @@
   },
   "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "55d2add7d6760b1db77bc6f75f55bb2c479a13d244348fca7e64940690e7e075",
+  "digest": "87fb22c2e6167b1193173377dbb46acb63fc0b18530cdb36fa04a139370c888d",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
