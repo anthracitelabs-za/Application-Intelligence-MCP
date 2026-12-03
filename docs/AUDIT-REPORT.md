@@ -152,3 +152,26 @@ Phases 00–09 are *implemented*. Per the audit, they are not *accepted*: the li
 Ghidra binary investigation, the Companion-driven specification run, runtime
 mapping and the Level 1 benchmark are all outstanding, and are not closable from
 inside this repository alone.
+
+## Dependency remediation, final state
+
+The `supply/` directory is gone. It existed only because this sandbox could not
+reach crates.io, and it put 26 MB of vendored source — including two copies of the
+amalgamated SQLite C file — into a change set, while exempting six crates from
+checksum verification. The registry index turned out to be reachable over git, so
+`Cargo.lock` now records authentic checksums for all 125 registry crates and
+nothing is patched onto a local path.
+
+Three real defects were found by getting CI green rather than by suppressing it:
+
+* `pin-project-lite 0.2.18` was yanked, and so were 0.2.14–0.2.17. Moved to
+  0.2.19. `cargo audit --deny warnings` was reporting this correctly; the reason
+  it read as a tool failure was that a yanked crate is reported as a warning, not
+  an advisory, so nothing in the output matched `RUSTSEC-`.
+* `deny.toml` used `[bans] wildcard`, but the schema key is `wildcards`. cargo-deny
+  0.18 tolerated it and 0.22 rejects the file outright, so the wildcard ban had
+  never actually been in effect.
+* The security tooling was pinned to stale releases: cargo-audit 0.22.1 against
+  0.23.0, cargo-deny 0.18.3 against 0.22.2.
+
+CI run 47027873899: vendor, security, quality and upstream all pass.
