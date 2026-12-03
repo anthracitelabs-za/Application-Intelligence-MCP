@@ -187,7 +187,13 @@ any correction was attempted.
 | AUD-017 | **Fixed** | one governing verdict; later failure revokes a pass; cross-build evidence rejected |
 | AUD-020, 023 | **Fixed** | staleness measured against project metadata; G03 numerator counts only mandatory evidence |
 | AUD-018, 021 | **Fixed** | passes require execution provenance; approvals require a token the investigator cannot obtain |
-| AUD-004/022, 024, 026, 027, 030, 031 | Verified, open | |
+| AUD-030 | **Fixed** | every "is this test passing" answer uses the governing verdict |
+| AUD-004/022 | **Fixed** | nine discovery methods, one obligation each |
+| AUD-004/030 | **Fixed** | blocked counts as insufficient; decomposition needs substance |
+| AUD-031 | **Fixed** | duplicate ingestion records its relationships |
+| AUD-027 | **Fixed** | evidence existence separated from validity; source-appropriate locators |
+| AUD-026 | **Fixed** | revalidation can complete; explicit `revalidate` action |
+| AUD-024 | **Fixed** | requirements declare contract categories; G05 requires each |
 | AUD-025, 016/029, 028 | Verified, open | |
 | AUD-032 | In progress | this document |
 
@@ -268,6 +274,58 @@ so a wrong token does not leak how wrong it was.
 Regressions: `the_investigating_agent_cannot_approve_its_own_scope_exclusion`
 (RT-07, covering self-approval, a guessed token and the owner's approval) and
 `the_workspace_approval_key_never_reaches_a_package`.
+
+### P1 findings — FIXED
+
+Each was reproduced before being fixed, and each regression fails when its fix is
+reverted.
+
+**AUD-030 — one coverage predicate.** `tests_passed` in the six §12.2 metrics still
+asked "was this ever passed", so `gaps` reported one passing test while G08 reported
+zero. Three further sites used the same predicate: `mandatory_tests_without_verdict`
+(whose doc comment already said "no current passing verdict"), the `gaps`
+requirement listing, and the successor block. All now read
+`mandatory_test_verdicts`. The G05 gate was found discarding its own collected
+failures in favour of a count — the same shape of defect in a different gate.
+
+**AUD-004/022 — discovery obligations.** G01 checked two lumped legs, so an
+investigation with one binary item and one documentation item passed while six of
+the nine §7 methods were never attempted. Obligations are now their own record
+family with six states (pending, in_progress, completed, blocked,
+authorised_exclusion, not_applicable), each carrying a rationale; an exclusion
+without one is refused. G01 asks per method, and a blocker on Ghidra no longer
+silences the eight methods it says nothing about.
+
+**AUD-004/030 — recursive sufficiency.** `blocked` was excluded from the
+insufficiency count, so a mandatory element the investigation could not establish
+counted as done. Separately, decomposition was satisfied by any `contains` or
+`derived_from` edge, so a capability could be "decomposed" into an inferred claim
+nothing supported. Both corrected; failures name the element.
+
+**AUD-031 — idempotent enrichment.** The relationship block was guarded by
+`if created`, so a duplicate ingestion discarded the relationships it was given and
+reported the record already existed, as though nothing had been lost.
+
+**AUD-027 — evidence validity.** Binary evidence at an offset was accepted with no
+artifact behind it: a digest proves the bytes were not altered, not that they came
+from the reference application. Binary and package evidence must now name the
+artifact; documentation evidence needs a locator that can be followed back;
+inferred evidence must state at least one limitation, so uncertainty is preserved
+rather than promoted to fact.
+
+**AUD-026 — revalidation lifecycle.** `invalidate_records` set the flag and nothing
+ever cleared it, so one reference upgrade made a clean project unreachable. Worse,
+re-ingesting the evidence created a *second* record (identity includes the
+observation, which genuinely differs), leaving the original invalid forever.
+Revalidation is now explicit — `ingest action=revalidate` — and deliberately not a
+side effect of re-ingestion, because re-observing is not the same as confirming.
+
+**AUD-024 — per-category contracts.** G05 asked whether a requirement had a
+contract of any category, so a requirement specifying behaviour, an interface and a
+state transition passed on one behavioural file. Requirements declare
+`contract_categories`; G05 requires each. State transitions, persistence and error
+handling were missing from the enum and are now present. Existing standards are
+reused (Gherkin, OpenAPI, AsyncAPI, JSON Schema) rather than replaced.
 
 ### AUD-019 — destructive export — FIXED
 
