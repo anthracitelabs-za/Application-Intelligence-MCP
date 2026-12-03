@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "c8e2ea1513c94041427b204a050d3bf60bef9602",
+    "commit": "d4b754cf7163d036ac399061ddf3ecfde5cb928c",
     "branch": "integration/main-consolidation",
-    "tree": "de9bcf27f4f88205bcbe2ca57f6c0197afcfaa75",
+    "tree": "1074db1527df47ab5817497ca9fd8fe95f9aae03",
     "dirty": false,
-    "source_tree_sha256": "55302d91fff5a1d128b4acc71b1f891faaab40184a6f0afc5d42523410a2d22d",
+    "source_tree_sha256": "976fc1a3ad336176a17035f3ef651fdceb80be0310b72c60a6b9d4f5d7492a74",
     "tracked_files": 148
   },
   "artifacts": {
@@ -166,8 +166,8 @@
     },
     "acceptance_workflow": {
       "path": ".github/workflows/acceptance-environment.yml",
-      "sha256": "372adc92b1f29f0d676883cba328a394dd73a751fb97fa1fac97589618a71556",
-      "bytes": 13473
+      "sha256": "12ac97371776a51f7d13e3e945a974c43e317b7f02da79b06df73d5e30d82b76",
+      "bytes": 13803
     },
     "platform_workflow": {
       "path": ".github/workflows/platform-rehearsal.yml",
@@ -237,5 +237,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "5c874577bddd579c15be7a82331d18196506301b519254bebc094a1781277993"
+  "digest": "af14abea4d1b6e5508adf44b7f5d4155f68b2c0710852e21d4de271222776144"
 }
