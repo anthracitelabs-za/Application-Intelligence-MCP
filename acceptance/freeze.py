@@ -406,11 +406,13 @@ def verify(path: str, source_only: bool = False) -> int:
         print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
               f"({len(checked)} of {total} artifacts checked, {len(unchecked)} NOT "
               f"CHECKED: {sorted(unchecked)})")
-        # stderr, not stdout: the caveat has to survive a caller that captures only one
-        # stream, and a successful exit code is what a reader remembers. The test that
-        # asserts this caveat exists was reading stderr and had never passed.
-        print("SOURCE-ONLY: this does not establish the identity of any executable "
-              "that was not present on this machine.", file=sys.stderr)
+        # Both streams. A caller that captures only stdout must see it, and a caller that
+        # captures only stderr must too — the caveat is the difference between "verified"
+        # and "verified the sources", and it must not depend on how output was captured.
+        caveat = ("SOURCE-ONLY: this does not establish the identity of any executable "
+                  "that was not present on this machine.")
+        print(caveat)
+        print(caveat, file=sys.stderr)
     else:
         print(f"frozen candidate verified: {recorded['candidate']['commit'][:7]} "
               f"({len(checked)} of {total} artifacts checked, complete)")
