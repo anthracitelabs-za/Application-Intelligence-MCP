@@ -1,9 +1,9 @@
 {
   "schema": "application-intelligence/acceptance-manifest@1",
   "candidate": {
-    "commit": "34114f0171efd9eaf89159ee9c15bb608d5805e2",
+    "commit": "0c71e1a17908fe4e990b5fc6320d57dc679b042a",
     "branch": "integration/main-consolidation",
-    "tree": "f8cab6f80fd899f3eee3741b748d7418dfdde207",
+    "tree": "4f6dde7d307e11609f26e085075804a568893b73",
     "dirty": false
   },
   "artifacts": {
@@ -139,5 +139,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "5d735712d6aca34346177b2bfa2535ae26be333905aec0b6bd0d15197471fa24"
+  "digest": "9e0e7a4108edc08d7c88db92d894b882a8fdc74aac83087eb9ced37f4dbaa587"
 }
