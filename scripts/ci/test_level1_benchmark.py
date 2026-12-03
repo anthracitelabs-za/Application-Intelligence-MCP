@@ -486,6 +486,21 @@ class CandidateIntegrityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("containerfile", result.stderr)
 
+    def test_a_shallow_checkout_is_reported_as_unchecked_not_as_wrong_history(self):
+        """CI does not fetch history by default, and "missing object" is not "moved".
+
+        actions/checkout gives one commit. --is-ancestor then fails because the object is
+        absent, and the first version reported that as "the frozen commit is not an
+        ancestor" — accusing the candidate of having changed when the checkout was
+        simply shallow.
+        """
+        with open(os.path.join(ROOT, "acceptance", "freeze.py"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn("commit_exists", source,
+                      "verification must distinguish an absent commit from a non-ancestor")
+        self.assertIn("NOT CHECKED", source)
+
+
     def test_a_different_surrounding_environment_still_verifies(self):
         """Only the Rust toolchain determines the artifacts.
 

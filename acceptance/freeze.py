@@ -134,6 +134,17 @@ def git_ok(*args: str) -> bool:
         return False
 
 
+def commit_exists(commit: str) -> bool:
+    """Whether this checkout has the commit at all.
+
+    A shallow CI checkout (actions/checkout defaults to fetch-depth 1) contains one
+    commit. `--is-ancestor` then fails because the object is absent, not because the
+    history disagrees, and the two must not be reported as the same thing: one is a
+    checkout setting, the other is a different candidate.
+    """
+    return git_ok("cat-file", "-e", f"{commit}^{{commit}}")
+
+
 # The manifest is a tracked file, so including it in the tree digest makes the digest
 # change whenever the manifest is written — freezing would invalidate itself. It is
 # excluded here and verified separately by its own `digest` field.
@@ -270,8 +281,14 @@ def verify(path: str, source_only: bool = False) -> int:
     # --- candidate identity ---------------------------------------------------
     frozen = recorded["candidate"]["commit"]
     head = git("rev-parse", "HEAD")
+    frozen_known = True
     if frozen and frozen != head:
-        if not git_ok("merge-base", "--is-ancestor", frozen, "HEAD"):
+        if not commit_exists(frozen):
+            frozen_known = False
+            notes.append(
+                f"the frozen commit {frozen[:7]} is not present in this checkout "
+                f"(shallow clone); ancestor relation NOT CHECKED")
+        elif not git_ok("merge-base", "--is-ancestor", frozen, "HEAD"):
             problems.append(f"frozen commit {frozen[:7]} is not an ancestor of HEAD")
 
     current = build()

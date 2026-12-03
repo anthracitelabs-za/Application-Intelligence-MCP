@@ -175,6 +175,12 @@ jobs:
             --from reference/target/release/ledgerctl \
             --to versions/1.1.0/target/release/ledgerctl \
             --report /tmp/version-change.json
+      - name: Fetch the history the candidate check needs
+        # actions/checkout fetches one commit by default. The frozen-candidate check
+        # verifies that the recorded commit is an ancestor of HEAD, which requires it to
+        # be present; without this the check reports a missing object as a wrong history.
+        run: git fetch --quiet --unshallow origin || git fetch --quiet origin
+
       - name: Verify the frozen acceptance candidate
         # The manifest names the ground truth, evaluator and reference sources by
         # digest. If any of them moved without a new manifest, this fails here rather
