@@ -1,0 +1,143 @@
+{
+  "schema": "application-intelligence/acceptance-manifest@1",
+  "candidate": {
+    "commit": "b575194368fb495843dde44fb26d40cd4b5c4d11",
+    "branch": "integration/main-consolidation",
+    "tree": "3ce80ccb5574d1ee460e7ce6891e7be4e4ec9526",
+    "dirty": true
+  },
+  "artifacts": {
+    "mcp_binary": {
+      "path": "target/release/application-intelligence-mcp",
+      "sha256": "2aa923f80ac87fd5699249e7c0ce8ed9de240546b6621c10af7b6bed32f85cbf",
+      "bytes": 6754032
+    },
+    "mcp_manifest": {
+      "path": "Cargo.toml",
+      "sha256": "6e03e675289069b8da12c0fba53abfeebafaf31bb0d02053ab37a3115f7f8e39",
+      "bytes": 1306
+    },
+    "mcp_lock": {
+      "path": "Cargo.lock",
+      "sha256": "57a7010eb58adfce6b3c7bf41d4eb7648a6b82cfea6d905157ed491e408368a4",
+      "bytes": 29816
+    },
+    "reference_1_0_0": {
+      "path": "benchmark/level1/reference/target/release/ledgerctl",
+      "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
+      "bytes": 496248
+    },
+    "reference_1_0_0_source": {
+      "path": "benchmark/level1/reference/src/main.rs",
+      "sha256": "dd527e0f99539dd0e3f97606c3613165186b0ec58eb7591d593b82459be6358e",
+      "bytes": 14926
+    },
+    "reference_1_1_0": {
+      "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
+      "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
+      "bytes": 496488
+    },
+    "reference_1_1_0_source": {
+      "path": "benchmark/level1/versions/1.1.0/src/main.rs",
+      "sha256": "4cdd1d441b48e8f3acd7b35959e18768e03661d845168b97021efd064f5cb050",
+      "bytes": 15132
+    },
+    "ground_truth_prose": {
+      "path": "benchmark/level1/reference-behaviours.txt",
+      "sha256": "94a54389983ba4c3cf7f5f26a85e1e3c799e3eef30efc924bacb244f52daedf0",
+      "bytes": 4793
+    },
+    "ground_truth_structured": {
+      "path": "benchmark/level1/contracts.py",
+      "sha256": "75237db3a8ab97e7ac747b4cdd2257d455fb143466dc25bd32f29a3d51538da8",
+      "bytes": 7373
+    },
+    "evaluator": {
+      "path": "benchmark/level1/evaluator.py",
+      "sha256": "879e015a5d6a9ffe3e2a4984d2a706defe030ae7ff3d6204397d002cfc94ce0b",
+      "bytes": 8005
+    },
+    "scoring": {
+      "path": "benchmark/level1/scoring.py",
+      "sha256": "e1a094e2fb7b75914673a208288a02e021c0085202794eb9dafeb2a9419116e2",
+      "bytes": 13024
+    },
+    "reference_check": {
+      "path": "benchmark/level1/reference_check.py",
+      "sha256": "08511d6d0386aef19a932f3f42eb97bb272fa00f09b6d1335caa64f7862127a7",
+      "bytes": 6247
+    },
+    "semantic": {
+      "path": "benchmark/level1/semantic.py",
+      "sha256": "78e6fa76134ea61a717ede3e80984431f02f3533deacce9ed0b21d37b39f51cd",
+      "bytes": 4712
+    },
+    "consumer_brief": {
+      "path": "benchmark/level1/consumer_brief.py",
+      "sha256": "f2280f453486a4af160f0d85b883afa5d95ae2591ee2b89976201723eefbd8cf",
+      "bytes": 6125
+    },
+    "differential": {
+      "path": "benchmark/level1/differential.py",
+      "sha256": "50b52b028bbb6e5aa8c73c95536bcc5d778a7e0bcafb4a58aba616cc218b95a8",
+      "bytes": 11661
+    },
+    "version_change": {
+      "path": "benchmark/level1/version_change.py",
+      "sha256": "80330d8746c74885435bbf8c0b9662495ca7c8ff00ca6f0fca1dcd1f399aa637",
+      "bytes": 7069
+    },
+    "isolation_contract": {
+      "path": "benchmark/level1/isolation.json",
+      "sha256": "88b91f846638081250d65d50678ecff437115e4a312b6dd70e56f59fd325ece6",
+      "bytes": 3238
+    },
+    "authorization": {
+      "path": "benchmark/level1/authorization.json",
+      "sha256": "8486b3ec388d6142f6e6e7f94f2382de23c26de231037cf1300233f45445b77b",
+      "bytes": 4800
+    },
+    "upstream_lock": {
+      "path": "upstream.lock.json",
+      "sha256": "85ba7bbbb7f55a406fc8a92873b5d9fc422fc3fc6dfae70f084943baa324c04c",
+      "bytes": 1476
+    }
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "python": "Python 3.11.2",
+    "node": "v22.22.3"
+  },
+  "upstream_revisions": {
+    "rea": {
+      "revision": "af01fb6abe7c1191e672c51a44771a5877df0e35",
+      "version": "7.0.0"
+    },
+    "rea-reconstruction-companion": {
+      "revision": "9822c4fe5d2c9bd1b9483134378f91caa7ab521e",
+      "version": null
+    },
+    "unwind": {
+      "revision": "32f1c80ff39e80bc0ed68f7bff4c716ba588a3d7",
+      "version": null
+    },
+    "rmcp": {
+      "revision": "181cb989bd7a146a06bced777a532757fecf12d1",
+      "version": "3.12.0"
+    },
+    "boring-engineering": {
+      "revision": "34dae8cd569039f544c34f9553ff33a45a6ce70f",
+      "version": null
+    }
+  },
+  "acceptance_configuration": {
+    "contracts": 10,
+    "capabilities": 7,
+    "differential_scenarios_max": 14,
+    "required_semantic_criteria": 6,
+    "consumer_minimum_cited_claims": 12
+  },
+  "missing": [],
+  "digest": "fe9993743bc1910882a32c5e7250cea71f096e259f8d65ce4890cc8cc2ff6418"
+}
