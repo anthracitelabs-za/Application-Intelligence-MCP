@@ -22,6 +22,7 @@ pub enum Action {
     Task,
     Test,
     Result,
+    Obligation,
     Relate,
     Status,
     Artifact,
@@ -51,6 +52,7 @@ impl Action {
             "task" => Self::Task,
             "test" => Self::Test,
             "result" => Self::Result,
+            "obligation" => Self::Obligation,
             "relate" => Self::Relate,
             "status" => Self::Status,
             "artifact" => Self::Artifact,
@@ -93,6 +95,7 @@ pub fn run(
         Action::Decision => ingest_body(project, params, BodyKind::Decision),
         Action::Task => ingest_body(project, params, BodyKind::Task),
         Action::Test => ingest_body(project, params, BodyKind::Test),
+        Action::Obligation => ingest_body(project, params, BodyKind::Obligation),
         Action::Result => ingest_body(project, params, BodyKind::Result),
         Action::Relate => relate(project, params),
         Action::Status => set_status(project, params),
@@ -206,6 +209,7 @@ enum BodyKind {
     Task,
     Test,
     Result,
+    Obligation,
 }
 
 fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<Value> {
@@ -255,6 +259,9 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
         BodyKind::Test => {
             Body::Test(serde_json::from_value(params.clone()).map_err(body_error("test"))?)
         }
+        BodyKind::Obligation => Body::Obligation(
+            serde_json::from_value(params.clone()).map_err(body_error("obligation"))?,
+        ),
         BodyKind::Result => {
             let result: crate::model::ResultBody =
                 serde_json::from_value(params.clone()).map_err(body_error("result"))?;

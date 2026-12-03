@@ -118,8 +118,40 @@ fn discovery_needs_both_legs_or_a_recorded_blocker() {
     let both = validate(&mut client, "legs");
     assert_eq!(
         gate(&both, "G01")["passed"],
+        json!(false),
+        "two legs are no longer enough: §7 names nine methods and AUD-004/022 \
+         requires each to be accounted for: {both}"
+    );
+
+    // Recording each remaining method — completed, or explained — satisfies it.
+    for method in [
+        "documentation",
+        "package",
+        "static_analysis",
+        "source_analysis",
+        "runtime_exploration",
+        "controlled_testing",
+        "technical_research",
+        "evidence_reconciliation",
+        "dependency_analysis",
+    ] {
+        ingest(
+            &mut client,
+            "legs",
+            "obligation",
+            json!({
+                "name": format!("Discovery method {method}"),
+                "method": method,
+                "rationale": "performed against the authorized reference build",
+                "status": "completed"
+            }),
+        );
+    }
+    let accounted = validate(&mut client, "legs");
+    assert_eq!(
+        gate(&accounted, "G01")["passed"],
         json!(true),
-        "both legs present: {both}"
+        "every method accounted for: {accounted}"
     );
 }
 
@@ -587,7 +619,38 @@ fn complete_investigation(client: &mut McpClient) -> String {
         "relate",
         json!({ "source": requirement, "type": "verified_by", "target": test }),
     );
+    record_all_discovery_methods(client);
     test
+}
+
+/// Every discovery method §7 names, recorded as completed for the `full` slug.
+///
+/// G01 treats the methods as separate obligations (AUD-004/022), so a fixture that
+/// means "this investigation is complete" has to say so method by method.
+fn record_all_discovery_methods(client: &mut McpClient) {
+    for method in [
+        "documentation",
+        "package",
+        "static_analysis",
+        "source_analysis",
+        "runtime_exploration",
+        "controlled_testing",
+        "technical_research",
+        "evidence_reconciliation",
+        "dependency_analysis",
+    ] {
+        ingest(
+            client,
+            "full",
+            "obligation",
+            json!({
+                "name": format!("Discovery method {method}"),
+                "method": method,
+                "rationale": format!("{method} was performed against the authorized reference build"),
+                "status": "completed"
+            }),
+        );
+    }
 }
 
 #[test]
@@ -1433,5 +1496,99 @@ fn coverage_and_gates_agree_on_which_tests_pass() {
         gate(&report, "G08")["measured"]["mandatory_tests_passed"],
         json!(0),
         "G08 agrees: {report}"
+    );
+}
+
+#[test]
+fn skipping_a_discovery_method_is_not_silently_complete() {
+    // AUD-004/022 / RT-08: the spec names nine investigation methods (§7). G01
+    // checked two lumped legs, so omitting Ghidra static analysis, package
+    // analysis, controlled testing or technical research altogether produced no
+    // failure, as long as one binary item and one documentation item existed. An
+    // obligation nobody attempted must be visible, not merely absent.
+    let dir = workspace("rt08");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    // Binary and documentation inventory exist, which used to be enough on its
+    // own. No obligations are recorded, and no blockers either: six of the nine
+    // methods were simply never attempted.
+    for (name, source, identity) in [
+        ("ExportAsPdf", "binary", "binary:export-as-pdf"),
+        ("Export documentation", "documentation", "docs:export"),
+    ] {
+        ingest(
+            &mut client,
+            "full",
+            "inventory",
+            json!({
+                "name": name,
+                "source": source,
+                "identity": identity,
+                "status": "accounted"
+            }),
+        );
+    }
+    let report = validate(&mut client, "full");
+    let g01 = gate(&report, "G01");
+    assert_eq!(
+        g01["passed"],
+        json!(false),
+        "two legs out of nine do not establish discovery: {report}"
+    );
+    let failures = serde_json::to_string(&g01["failures"]).unwrap();
+    for method in ["package", "runtime", "test"] {
+        assert!(
+            failures.contains(method),
+            "the failure names the unattempted method '{method}': {failures}"
+        );
+    }
+}
+
+#[test]
+fn a_blocker_on_one_method_does_not_satisfy_another() {
+    // AUD-004/022 / RT-09: with two lumped legs, a blocker recorded for any one
+    // method silenced the whole gate. Blocking Ghidra says nothing about whether
+    // package analysis or controlled testing ran, so the obligation has to be
+    // per-method here too.
+    let dir = workspace("rt09");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+
+    let blocker = record_id(&ingest(
+        &mut client,
+        "full",
+        "gap",
+        json!({
+            "name": "Ghidra cannot load the stripped binary",
+            "kind": "blocker",
+            "description": "discovery: static analysis unavailable, binary is stripped and Ghidra import fails",
+            "severity": "high",
+            "status": "open"
+        }),
+    ));
+    ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis",
+            "method": "static_analysis",
+            "rationale": "Ghidra import fails on the stripped binary",
+            "status": "blocked",
+            "blocked_by": blocker
+        }),
+    );
+
+    let report = validate(&mut client, "full");
+    let g01 = gate(&report, "G01");
+    assert_eq!(
+        g01["passed"],
+        json!(false),
+        "one blocked method does not account for the other eight: {g01}"
+    );
+    let failures = serde_json::to_string(&g01["failures"]).unwrap();
+    assert!(
+        failures.contains("package") && failures.contains("controlled_testing"),
+        "the unrelated methods are still named: {failures}"
     );
 }

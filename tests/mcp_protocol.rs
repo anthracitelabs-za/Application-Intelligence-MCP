@@ -253,6 +253,33 @@ fn full_investigation_flow_produces_a_validated_package() {
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": capability_id, "type": "derived_from", "target": requirement_id}}));
     // G02 asks for direct evidence of the capability itself.
     client.call("ingest", json!({"slug": "demo-app", "action": "relate", "params": {"source": capability_id, "type": "supported_by", "target": evidence_id}}));
+    // G01: §7 names nine discovery methods and each is its own obligation
+    // (AUD-004/022). A complete investigation accounts for all of them.
+    for method in [
+        "documentation",
+        "package",
+        "static_analysis",
+        "source_analysis",
+        "runtime_exploration",
+        "controlled_testing",
+        "technical_research",
+        "evidence_reconciliation",
+        "dependency_analysis",
+    ] {
+        client.call(
+            "ingest",
+            json!({
+                "slug": "demo-app",
+                "action": "obligation",
+                "params": {
+                    "name": format!("Discovery method {method}"),
+                    "method": method,
+                    "rationale": format!("{method} was performed against BUILD-001"),
+                    "status": "completed"
+                }
+            }),
+        );
+    }
     // A real investigation enumerates more than one capability; the gates require
     // that discovery actually happened, so record the rest of this product's
     // capability set and give each a requirement.

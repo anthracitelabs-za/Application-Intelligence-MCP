@@ -28,10 +28,11 @@ pub enum RecordKind {
     Task,
     Test,
     Result,
+    Obligation,
 }
 
 impl RecordKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Entity,
         Self::Claim,
         Self::Evidence,
@@ -43,6 +44,7 @@ impl RecordKind {
         Self::Task,
         Self::Test,
         Self::Result,
+        Self::Obligation,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -58,6 +60,7 @@ impl RecordKind {
             Self::Task => "task",
             Self::Test => "test",
             Self::Result => "result",
+            Self::Obligation => "obligation",
         }
     }
 
@@ -103,6 +106,7 @@ impl RecordKind {
             Self::Task => "TSK".into(),
             Self::Test => "TST".into(),
             Self::Result => "RES".into(),
+            Self::Obligation => "OBL".into(),
         }
     }
 }
@@ -396,6 +400,130 @@ impl Confidence {
     }
 }
 
+/// A discovery method the specification requires the investigation to account
+/// for (§7, AUD-004/022).
+///
+/// The eight inventory sources say where an item came from. They do not say which
+/// *methods* were attempted, and two of the specification's nine methods — Ghidra
+/// static analysis and controlled behavioural testing — produce no inventory
+/// source of their own. Recording obligations as their own family is what lets the
+/// gate ask "was this attempted" rather than inferring it from item counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscoveryMethod {
+    /// §7.1: official manuals, release notes, support and developer documentation.
+    Documentation,
+    /// §7.2: authorized application artifacts, components and dependencies.
+    Package,
+    /// §7.2: REA, Ghidra and JADX static analysis of native and DEX binaries.
+    StaticAnalysis,
+    /// §7.1/§7.2: source analysis through Unwind and Tree-sitter.
+    SourceAnalysis,
+    /// §7.3: runtime exploration through platform automation.
+    RuntimeExploration,
+    /// §7.3: controlled behavioural testing (Maestro and equivalent).
+    ControlledTesting,
+    /// §7.1: technical research on dependencies, standards and options.
+    TechnicalResearch,
+    /// §7.4: reconciling findings across sources rather than accepting one.
+    EvidenceReconciliation,
+    /// Dependency and interface inventory as its own method.
+    DependencyAnalysis,
+}
+
+impl DiscoveryMethod {
+    pub const ALL: [Self; 9] = [
+        Self::Documentation,
+        Self::Package,
+        Self::StaticAnalysis,
+        Self::SourceAnalysis,
+        Self::RuntimeExploration,
+        Self::ControlledTesting,
+        Self::TechnicalResearch,
+        Self::EvidenceReconciliation,
+        Self::DependencyAnalysis,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Documentation => "documentation",
+            Self::Package => "package",
+            Self::StaticAnalysis => "static_analysis",
+            Self::SourceAnalysis => "source_analysis",
+            Self::RuntimeExploration => "runtime_exploration",
+            Self::ControlledTesting => "controlled_testing",
+            Self::TechnicalResearch => "technical_research",
+            Self::EvidenceReconciliation => "evidence_reconciliation",
+            Self::DependencyAnalysis => "dependency_analysis",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == raw)
+    }
+
+    /// The spec section that establishes the obligation, so a failure can point at
+    /// the requirement rather than at a rule someone invented.
+    pub fn spec_reference(self) -> &'static str {
+        match self {
+            Self::Documentation | Self::TechnicalResearch => "§7.1",
+            Self::Package | Self::StaticAnalysis => "§7.2",
+            Self::SourceAnalysis => "§7.1/§7.2",
+            Self::RuntimeExploration | Self::ControlledTesting => "§7.3",
+            Self::EvidenceReconciliation => "§7.4",
+            Self::DependencyAnalysis => "§7.2",
+        }
+    }
+}
+
+/// The state of one discovery obligation.
+///
+/// The six states are the ones the directive names. `AuthorisedExclusion` is
+/// distinct from `NotApplicable` on purpose: the first is a scope decision the
+/// owner made, the second is a claim that the method cannot apply to this
+/// application, and conflating them would let an agent declare its own scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObligationState {
+    Pending,
+    InProgress,
+    Completed,
+    Blocked,
+    AuthorisedExclusion,
+    NotApplicable,
+}
+
+impl ObligationState {
+    pub const ALL: [Self; 6] = [
+        Self::Pending,
+        Self::InProgress,
+        Self::Completed,
+        Self::Blocked,
+        Self::AuthorisedExclusion,
+        Self::NotApplicable,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::InProgress => "in_progress",
+            Self::Completed => "completed",
+            Self::Blocked => "blocked",
+            Self::AuthorisedExclusion => "authorised_exclusion",
+            Self::NotApplicable => "not_applicable",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == raw)
+    }
+}
+
+/// What the database holds for one discovery obligation.
+#[derive(Debug, Clone)]
+pub struct RecordedObligation {
+    pub state: String,
+    pub rationale: String,
+}
+
 fn default_status_for(kind: RecordKind) -> &'static str {
     match kind {
         RecordKind::Entity => "uninvestigated",
@@ -409,6 +537,7 @@ fn default_status_for(kind: RecordKind) -> &'static str {
         RecordKind::Task => "todo",
         RecordKind::Test => "defined",
         RecordKind::Result => "not_run",
+        RecordKind::Obligation => "pending",
     }
 }
 
@@ -432,6 +561,14 @@ pub fn status_allowed(kind: RecordKind, status: &str) -> bool {
         RecordKind::Task => &["todo", "in_progress", "done", "blocked"],
         RecordKind::Test => &["defined", "passed", "failed", "not_run"],
         RecordKind::Result => &["passed", "failed", "blocked", "not_run"],
+        RecordKind::Obligation => &[
+            "pending",
+            "in_progress",
+            "completed",
+            "blocked",
+            "authorised_exclusion",
+            "not_applicable",
+        ],
     };
     allowed.contains(&status)
 }
@@ -1123,6 +1260,43 @@ impl ResultBody {
     }
 }
 
+/// One discovery obligation and what it established (AUD-004/022).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ObligationBody {
+    pub method: String,
+    /// Why this method does or does not apply to this application. Kept for every
+    /// state, because "not applicable" without a reason is an assertion.
+    #[serde(default)]
+    pub rationale: String,
+    /// What the method established, or what stopped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limitation: Option<String>,
+    /// For a `blocked` obligation, the gap that records the blocker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<String>,
+}
+
+impl ObligationBody {
+    pub fn validate(&self) -> Result<()> {
+        let method = DiscoveryMethod::parse(&self.method).ok_or_else(|| {
+            Error::invalid(format!(
+                "obligation.method '{}' is not a discovery method; expected one of {}",
+                self.method,
+                DiscoveryMethod::ALL.map(DiscoveryMethod::as_str).join(", ")
+            ))
+        })?;
+        let _ = method;
+        if self.rationale.trim().is_empty() {
+            return Err(Error::invalid(format!(
+                "obligation.rationale is required: {} asks the investigation to account for \
+                 this method, and 'because' is part of accounting for it",
+                method.spec_reference()
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// A typed body, one variant per record family.
 ///
 /// Tagged by `record_kind` — deliberately not `kind`, which `TestBody` already
@@ -1144,6 +1318,7 @@ pub enum Body {
     Task(TaskBody),
     Test(TestBody),
     Result(ResultBody),
+    Obligation(ObligationBody),
 }
 
 impl Body {
@@ -1160,6 +1335,7 @@ impl Body {
             Self::Task(_) => RecordKind::Task,
             Self::Test(_) => RecordKind::Test,
             Self::Result(_) => RecordKind::Result,
+            Self::Obligation(_) => RecordKind::Obligation,
         }
     }
 
@@ -1176,6 +1352,7 @@ impl Body {
             Self::Task(body) => body.validate(),
             Self::Test(body) => body.validate(),
             Self::Result(body) => body.validate(),
+            Self::Obligation(body) => body.validate(),
         }
     }
 

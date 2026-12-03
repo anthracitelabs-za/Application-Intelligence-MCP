@@ -757,6 +757,42 @@ impl Store {
         Ok(secret)
     }
 
+    /// The recorded discovery obligation for each method, keyed by method.
+    ///
+    /// One row per method (the identity key is the method), so re-recording a
+    /// method updates its state rather than accumulating a second opinion about
+    /// whether it ran.
+    pub fn discovery_obligations(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, crate::model::RecordedObligation>> {
+        let mut statement = self.conn.prepare(
+            "SELECT json_extract(body, '$.method'), json_extract(body, '$.rationale'), status
+             FROM records
+             WHERE project = ?1 AND kind = 'obligation'",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut obligations = std::collections::BTreeMap::new();
+        for row in rows {
+            let (method, rationale, state) = row?;
+            if let Some(method) = method {
+                obligations.insert(
+                    method,
+                    crate::model::RecordedObligation {
+                        state,
+                        rationale: rationale.unwrap_or_default(),
+                    },
+                );
+            }
+        }
+        Ok(obligations)
+    }
+
     /// Mandatory requirements that carry no supporting evidence, by identifier.
     ///
     /// A gate that fails without naming what failed forces the investigating agent
@@ -1690,6 +1726,9 @@ fn record_identity(body: &Body, name: &str, extra: &[&str]) -> String {
             crate::ids::sha256_hex(contract.content.as_bytes())
         )),
         Body::Result(result) => Some(format!("{}|{}", result.test, result.observed)),
+        // One obligation per method: re-recording a method updates its state rather
+        // than accumulating a second opinion about whether it ran (AUD-004/022).
+        Body::Obligation(obligation) => Some(obligation.method.clone()),
         Body::Decision(decision) => Some(decision.title.clone()),
         Body::Task(task) => Some(task.title.clone()),
         Body::Test(test) => Some(test.procedure.clone()),

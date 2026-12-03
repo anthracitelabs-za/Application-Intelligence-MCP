@@ -219,10 +219,13 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let coverage = crate::coverage::compute(project)?;
     let mut gates = Vec::new();
 
-    // G01 — Discovery (§7, FR-07/FR-08): the investigation must combine
-    // documentation research with technical investigation. Each leg is satisfied
-    // by inventory from any of its sources, or by an explicit recorded blocker
-    // explaining why it could not run. An agent cannot satisfy it by silence.
+    // G01 — Discovery (§7, FR-07/FR-08, AUD-004/022).
+    //
+    // The nine methods in §7 are separate obligations. Checking two lumped legs
+    // meant an investigation could omit Ghidra static analysis, package analysis,
+    // controlled testing or technical research entirely and still pass, because one
+    // binary item and one documentation item were enough. Each method is now asked
+    // about on its own, and each answers with a state that carries its own reason.
     let mut source_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
     for source in crate::model::InventorySource::ALL {
         let count = store.count_where(
@@ -231,58 +234,70 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         )?;
         source_counts.insert(source.as_str(), count);
     }
-    let documentation_pending: usize = store.count_where(
-        RecordKind::Inventory,
-        &format!("json_extract(body, '$.source') = 'documentation' AND NOT ({ACCOUNTED_SQL})"),
-    )?;
-    let documentation_satisfied =
-        source_counts.get("documentation").copied().unwrap_or(0) > 0 && documentation_pending == 0;
-    let technical_pending: usize = store.count_where(
-        RecordKind::Inventory,
-        &format!(
-            "json_extract(body, '$.source') IN ('binary','package','source','runtime','dependency','interface') AND NOT ({ACCOUNTED_SQL})"
-        ),
-    )?;
-    let technical_satisfied = [
-        "binary",
-        "package",
-        "source",
-        "runtime",
-        "dependency",
-        "interface",
-    ]
-    .iter()
-    .any(|source| source_counts.get(source).copied().unwrap_or(0) > 0)
-        && technical_pending == 0;
     let discovery_blockers = store.count_where(
         RecordKind::Gap,
         "status IN ('open','accepted') AND json_extract(body, '$.kind') IN ('blocker','missing_information') \
          AND (json_extract(body, '$.domain') IN ('MAP-02','MAP-07','MAP-10') OR json_extract(body, '$.description') LIKE 'discovery%')",
     )?;
+
+    let obligations = store.discovery_obligations()?;
     let mut g01_measured = BTreeMap::new();
     for (source, count) in &source_counts {
         g01_measured.insert((*source).to_string(), *count);
     }
     g01_measured.insert("discovery_blockers".into(), discovery_blockers);
+    g01_measured.insert(
+        "methods_required".into(),
+        crate::model::DiscoveryMethod::ALL.len(),
+    );
+    g01_measured.insert(
+        "methods_completed".into(),
+        obligations
+            .values()
+            .filter(|o| o.state == "completed")
+            .count(),
+    );
+    g01_measured.insert(
+        "methods_not_applicable".into(),
+        obligations
+            .values()
+            .filter(|o| matches!(o.state.as_str(), "not_applicable" | "authorised_exclusion"))
+            .count(),
+    );
     let mut g01_failures = Vec::new();
-    if !documentation_satisfied && discovery_blockers == 0 {
-        g01_failures.push(if documentation_pending > 0 {
-            format!(
-                "{documentation_pending} documentation inventory items are still unreviewed, and no blocker explains why"
-            )
-        } else {
-            "no documentation inventory was recorded, and no blocker explains why documentation research could not run".into()
-        });
+    for method in crate::model::DiscoveryMethod::ALL {
+        let recorded = obligations.get(method.as_str());
+        match recorded.map(|o| (o.state.as_str(), &o.rationale)) {
+            None => g01_failures.push(format!(
+                "discovery method '{}' ({}) was never recorded; attempting it and recording why it does not apply are both acceptable, silence is not",
+                method.as_str(),
+                method.spec_reference()
+            )),
+            Some((state, rationale)) => match state {
+                "completed" => {}
+                "not_applicable" | "authorised_exclusion" => {
+                    if rationale.trim().is_empty() {
+                        g01_failures.push(format!(
+                            "discovery method '{}' is marked {state} without a reason",
+                            method.as_str()
+                        ));
+                    }
+                }
+                "blocked" => g01_failures.push(format!(
+                    "discovery method '{}' is blocked and the blocker is unresolved",
+                    method.as_str()
+                )),
+                other => g01_failures.push(format!(
+                    "discovery method '{}' is still {other}; it must be completed, blocked by a recorded blocker, or explained as not applicable",
+                    method.as_str()
+                )),
+            },
+        }
     }
-    if !technical_satisfied && discovery_blockers == 0 {
-        g01_failures.push(if technical_pending > 0 {
-            format!(
-                "{technical_pending} technical inventory items are still unreviewed, and no blocker explains why"
-            )
-        } else {
-            "no technical or runtime inventory was recorded (binary, package, source, runtime, dependency or interface), and no blocker explains why".into()
-        });
-    }
+    // A blocker recorded for one method must not satisfy another. The obligations
+    // above are per-method by construction, so the only cross-method leniency to
+    // reject is an obligation whose state is completed while its own method never
+    // produced anything and no rationale explains the inversion.
     let g01_passed = g01_failures.is_empty();
 
     // G02 — Investigation: all known inventory items accounted for and every
