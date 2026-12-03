@@ -667,7 +667,10 @@ class CandidateIntegrityTest(unittest.TestCase):
             manifest["toolchain"]["rustc"] = "rustc 0.0.0 (lie)"
         result = self.verify(self.rescaled_manifest(mutate))
         if not self.rust_available():
-            self.assertIn("toolchain rustc", result.stderr)
+            # A lying record cannot be caught by a machine with no rustc to compare it
+            # to. Asserting a failure here would demand a false negative; what must be
+            # true is that the entry is reported NOT CHECKED rather than silently trusted.
+            self.assertIn("not present here", result.stdout + result.stderr)
             return
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("toolchain", result.stderr)
