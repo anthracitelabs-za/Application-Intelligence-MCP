@@ -28,8 +28,10 @@ ARG GHIDRA_DATE=20261016
 ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
 ARG JDK_TAG=25.0.5.1_2
 ARG JDK_URL_TAG=jdk-25.0.5.1%2B2
-# Recorded from the published .sha256.txt beside the release asset.
-ARG JDK_SHA256=verify
+# Read from the .sha256.txt published beside the release asset, via the
+# acceptance-environment workflow's "Resolve published checksums" step (run
+# 47085859162). The build refuses to proceed on an unpinned value.
+ARG JDK_SHA256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
 ARG PNPM_VERSION=9.15.9
 
 ENV DEBIAN_FRONTEND=noninteractive
