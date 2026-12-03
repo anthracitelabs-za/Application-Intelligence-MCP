@@ -130,16 +130,9 @@ jobs:
         # whatever satisfied a range, which left the audit toolchain itself
         # unpinned and made this step fail once the range stopped resolving.
         run: python3 scripts/ci/install-security-tools.py
-      - name: Audit verdict test
-        run: python3 scripts/ci/test_audit_summary.py
       - name: Dependency audit (advisories)
         # A fetch failure is a failure: an audit against stale data is not an audit.
-        # Vulnerabilities and unsound crates fail; unmaintained and yanked crates
-        # are reported with their identifiers, so the verdict means something.
-        run: |
-          set -euo pipefail
-          cargo audit --json > audit.json || true
-          python3 scripts/ci/audit-summary.py audit.json
+        run: cargo audit --deny warnings
       - name: Dependency and licence policy
         run: cargo deny --all-features check bans licenses sources advisories
       - name: Software composition inventory
