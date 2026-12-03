@@ -57,14 +57,50 @@ pub struct Integrity {
     pub items: Vec<String>,
 }
 
+/// Where the project sits in the reconstruction lifecycle (AUD-013).
+///
+/// These are distinct states, not degrees of the same one. A Build Package is
+/// handed to an independent implementer *before* a successor exists, so
+/// "investigated enough to build from" and "the built successor has been proven
+/// equivalent" cannot share a flag: the first is a property of the reference
+/// investigation, the second of an artifact that does not yet exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LifecycleState {
+    /// Gates still fail; the investigation cannot support a package.
+    Investigating,
+    /// G01–G07 pass and every mandatory requirement has an executable
+    /// verification procedure. The package may be exported.
+    PackageReady,
+    /// A successor exists and its mandatory acceptance tests have actually
+    /// passed against it.
+    SuccessorVerified,
+}
+
+/// Evidence that an implemented successor satisfies the reference behaviour.
+///
+/// Deliberately separate from investigation readiness: this can only pass when
+/// execution results exist, which is impossible for the reference-side gates.
+#[derive(Debug, Clone, Serialize)]
+pub struct SuccessorVerification {
+    pub verified: bool,
+    pub mandatory_tests: usize,
+    pub mandatory_tests_passed: usize,
+    pub failures: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ValidationReport {
     pub gates: Vec<GateResult>,
     pub integrity: Integrity,
+    /// True only at `PackageReady` or later: there is enough investigated,
+    /// evidenced, specified material to hand to an independent implementer.
     pub ready: bool,
     pub blocking_gates: Vec<&'static str>,
     pub coverage_pct: u32,
     pub notes: Vec<String>,
+    pub lifecycle: LifecycleState,
+    pub successor: SuccessorVerification,
 }
 
 /// Computes the full report.
@@ -599,10 +635,18 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
             "{open_blockers} high-severity gaps are still open or blocked"
         ));
     }
-    if mandatory_tests > mandatory_tests_passed {
-        g08_failures.push(format!(
-            "{} mandatory acceptance tests have not passed",
-            mandatory_tests - mandatory_tests_passed
+    // AUD-013: a mandatory test that has not run yet is not a readiness defect.
+    // The package is handed over before a successor exists, so demanding passed
+    // results here made readiness claim verification it could not have. What
+    // readiness must establish is that each mandatory requirement carries an
+    // executable procedure; whether it passes is successor verification's job.
+    let unverified_ids = store.mandatory_tests_without_verdict()?;
+    if !unverified_ids.is_empty() {
+        notes.push(format!(
+            "{} mandatory acceptance tests have no result yet ({}): successor verification, \
+             not package readiness, decides whether they pass",
+            unverified_ids.len(),
+            unverified_ids.join(", ")
         ));
     }
     let g08_passed = g08_failures.is_empty();
@@ -685,14 +729,54 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         .filter(|gate| !gate.passed)
         .map(|gate| gate.id)
         .collect();
+    let package_ready = blocking_gates.is_empty();
+    let successor = SuccessorVerification {
+        verified: package_ready && unverified_ids.is_empty(),
+        mandatory_tests,
+        mandatory_tests_passed,
+        failures: successor_failures(package_ready, &unverified_ids),
+    };
+    let lifecycle = if successor.verified {
+        LifecycleState::SuccessorVerified
+    } else if package_ready {
+        LifecycleState::PackageReady
+    } else {
+        LifecycleState::Investigating
+    };
     Ok(ValidationReport {
-        ready: blocking_gates.is_empty(),
+        ready: package_ready,
         blocking_gates,
         gates,
         integrity,
         coverage_pct: coverage.coverage_pct,
         notes,
+        lifecycle,
+        successor,
     })
+}
+
+/// Why successor verification has not passed.
+///
+/// The two failure modes are distinguished because they need different work: an
+/// investigation that cannot produce a package is a reference-side problem, while
+/// tests that exist but have not run are a successor-side problem.
+fn successor_failures(package_ready: bool, unverified: &[String]) -> Vec<String> {
+    let mut failures = Vec::new();
+    if !package_ready {
+        failures.push(
+            "the investigation is not ready to produce a Build Package, so there is no \
+             successor to verify"
+                .into(),
+        );
+    }
+    if !unverified.is_empty() {
+        failures.push(format!(
+            "{} mandatory acceptance tests have no passing result: {}",
+            unverified.len(),
+            unverified.join(", ")
+        ));
+    }
+    failures
 }
 
 /// Executes the `validate` tool.
@@ -705,7 +789,7 @@ pub fn run(project: &Project, params: &Value) -> Result<Value> {
         object.insert(
             "what_this_means".into(),
             json!(
-                "G01-G08 are recomputed from the database on every call. `ready` is true only when every gate passes; a valid Build Package additionally requires the mandatory tests to have actually passed (G08), not merely been defined."
+                "G01-G08 are recomputed from the database on every call. `ready` is true when every gate passes, which makes the project `package_ready`: the material is sufficient for an independent implementer to build from. Whether the built successor actually satisfies the requirements is the separate `successor` block, which turns `verified` only after the mandatory tests have executed and passed against the successor."
             ),
         );
         object.insert("evidence_required".into(), json!(true));

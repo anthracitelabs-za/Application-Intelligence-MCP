@@ -213,18 +213,29 @@ fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
         json!(true),
         "criteria and a test exist: {defined_not_run}"
     );
+    // AUD-013: a defined-but-unrun test is not a readiness defect. The package is
+    // handed over before a successor exists; demanding a pass here made readiness
+    // assert verification it could not have.
     assert_eq!(
-        gate(&defined_not_run, "G08")["passed"],
+        defined_not_run["successor"]["verified"],
         json!(false),
-        "a defined test is not an executed test: {defined_not_run}"
+        "an unrun test means the successor is not verified: {defined_not_run}"
+    );
+    // This fixture is not a complete investigation, so the lifecycle state is
+    // still `investigating`; the point here is that G08 no longer requires the
+    // pass, which is asserted through the successor block below.
+    assert_eq!(
+        defined_not_run["successor"]["mandatory_tests"],
+        json!(1),
+        "{defined_not_run}"
     );
     assert!(
-        gate(&defined_not_run, "G08")["failures"]
+        defined_not_run["successor"]["failures"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|failure| failure.as_str().unwrap().contains("have not passed")),
-        "{defined_not_run}"
+            .any(|failure| failure.as_str().unwrap().contains("no passing result")),
+        "the successor block names the unrun tests: {defined_not_run}"
     );
 
     ingest(
@@ -240,9 +251,43 @@ fn a_mandatory_requirement_needs_criteria_a_test_and_a_result() {
     );
     let not_run = validate(&mut client, "req");
     assert_eq!(
-        gate(&not_run, "G08")["passed"],
+        not_run["successor"]["verified"],
         json!(false),
         "an unexecuted result must not count as a pass: {not_run}"
+    );
+
+    // Only a real, executed, passing result moves the project to verified.
+    ingest(
+        &mut client,
+        "req",
+        "result",
+        json!({
+            "name": "PDF parity run 2",
+            "test": test_id,
+            "outcome": "passed",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0",
+            "observed": "page counts equal"
+        }),
+    );
+    let after_pass = validate(&mut client, "req");
+    assert_eq!(
+        after_pass["successor"]["mandatory_tests_passed"],
+        json!(1),
+        "the executed pass is registered: {after_pass}"
+    );
+    // But the investigation in this fixture is incomplete, so there is no package
+    // to have verified. Lifecycle order is enforced: verification cannot precede a
+    // buildable package.
+    assert_eq!(
+        after_pass["successor"]["verified"],
+        json!(false),
+        "a pass cannot verify a successor before the package exists: {after_pass}"
+    );
+    assert_eq!(
+        after_pass["lifecycle"],
+        json!("investigating"),
+        "{after_pass}"
     );
 }
 
@@ -399,5 +444,213 @@ fn accounted_inventory_without_evidence_blocks_readiness() {
         report["ready"],
         json!(false),
         "an unsubstantiated inventory cannot be ready: {report}"
+    );
+}
+
+/// A complete investigation: every gate G01–G08 can pass, no successor exists.
+///
+/// Used to prove the lifecycle separation — `package_ready` is reachable without
+/// any executed test, which is exactly the state a Build Package is exported in.
+fn record_id(response: &Value) -> String {
+    response["record"]["id"].as_str().unwrap().to_string()
+}
+
+fn complete_investigation(client: &mut McpClient) -> String {
+    // G01: both discovery legs, accounted.
+    let binary_item = record_id(&ingest(
+        client,
+        "full",
+        "inventory",
+        json!({
+            "name": "ExportAsPdf",
+            "source": "binary",
+            "identity": "binary:export-as-pdf",
+            "status": "accounted",
+            "location": "libdoc.so+0x4120"
+        }),
+    ));
+    let docs_item = record_id(&ingest(
+        client,
+        "full",
+        "inventory",
+        json!({
+            "name": "Export documentation",
+            "source": "documentation",
+            "identity": "docs:export",
+            "status": "accounted"
+        }),
+    ));
+    // G02: a capability, decomposed, evidenced.
+    let capability = record_id(&ingest(
+        client,
+        "full",
+        "entity",
+        json!({
+            "name": "Export a document as PDF",
+            "type": "capability",
+            "domain": "MAP-02",
+            "status": "sufficient",
+            "description": "The reference exports open documents to PDF"
+        }),
+    ));
+    let observation = record_id(&ingest(
+        client,
+        "full",
+        "evidence",
+        json!({
+            "name": "Menu entry Export as PDF",
+            "source": "binary",
+            "source_locator": "libdoc.so+0x4120",
+            "collection_method": "static analysis",
+            "observation": "A menu item labelled Export as PDF invokes the PDF writer",
+            "confidence": "observed"
+        }),
+    ));
+    // Every accounted inventory item and the capability carry evidence, so the
+    // investigation is substantiated rather than merely booked.
+    for item in [&binary_item, &docs_item, &capability] {
+        ingest(
+            client,
+            "full",
+            "relate",
+            json!({ "source": item, "type": "supported_by", "target": observation }),
+        );
+    }
+    // G03-G05: a mandatory requirement with evidence, criteria, a contract.
+    let requirement = record_id(&ingest(
+        client,
+        "full",
+        "requirement",
+        json!({
+            "name": "Export a document as PDF",
+            "statement": "The successor must export an open document to PDF.",
+            "mandatory": true,
+            "acceptance_criteria": ["one page per document page"]
+        }),
+    ));
+    ingest(
+        client,
+        "full",
+        "relate",
+        json!({ "source": capability, "type": "derived_from", "target": requirement }),
+    );
+    ingest(
+        client,
+        "full",
+        "relate",
+        json!({ "source": requirement, "type": "supported_by", "target": observation }),
+    );
+    let contract = record_id(&ingest(
+        client,
+        "full",
+        "contract",
+        json!({
+            "name": "PDF writer interface",
+            "contract_type": "behavioural",
+            "format": "markdown",
+            "content": "export_to_pdf(document) -> bytes; one page per source page",
+            "status": "approved"
+        }),
+    ));
+    ingest(
+        client,
+        "full",
+        "relate",
+        json!({ "source": requirement, "type": "restricted_by", "target": contract }),
+    );
+    // G06: the verification procedure exists but has never been executed —
+    // impossible before a successor is built.
+    let test = record_id(&ingest(
+        client,
+        "full",
+        "test",
+        json!({
+            "name": "PDF page-count parity",
+            "kind": "differential",
+            "procedure": "export, reopen, count pages",
+            "expected": "one page per source page",
+            "oracle": "page count equality"
+        }),
+    ));
+    ingest(
+        client,
+        "full",
+        "relate",
+        json!({ "source": requirement, "type": "verified_by", "target": test }),
+    );
+    test
+}
+
+#[test]
+fn a_package_is_ready_before_any_successor_test_can_pass() {
+    // AUD-013: the Build Package is handed to an independent implementer before a
+    // successor exists, so `package_ready` must be reachable with zero executed
+    // tests. Requiring a pass here would make readiness claim verification that
+    // has not happened, and would make export impossible in normal use.
+    let dir = workspace("at06");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let test = complete_investigation(&mut client);
+
+    let report = validate(&mut client, "full");
+    let failed: Vec<&str> = report["gates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|gate| gate["passed"] == json!(false))
+        .map(|gate| gate["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "the fixture is a complete investigation, gates {failed:?} still fail: {report}"
+    );
+    assert_eq!(report["ready"], json!(true), "{report}");
+    assert_eq!(report["lifecycle"], json!("package_ready"), "{report}");
+
+    // The test is unexecuted, and that is recorded as successor work, not as a
+    // readiness failure.
+    assert_eq!(report["successor"]["mandatory_tests"], json!(1), "{report}");
+    assert_eq!(
+        report["successor"]["mandatory_tests_passed"],
+        json!(0),
+        "{report}"
+    );
+    assert_eq!(report["successor"]["verified"], json!(false), "{report}");
+    assert!(
+        report["successor"]["failures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|failure| failure.as_str().unwrap().contains(&test)),
+        "successor verification names the unrun test {test}: {report}"
+    );
+
+    // And the package exports without an override, which is the whole point.
+    let exported = client.call("export", json!({ "slug": "full" }));
+    assert_eq!(exported["ready"], json!(true), "{exported}");
+
+    // Only now, with a package in hand, can a successor result mean anything.
+    ingest(
+        &mut client,
+        "full",
+        "result",
+        json!({
+            "name": "PDF parity run 1",
+            "test": test,
+            "outcome": "passed",
+            "executed_at": "2026-12-02T10:00:00Z",
+            "reference_build": "1.0.0 (1)",
+            "observed": "page counts equal"
+        }),
+    );
+    let after = validate(&mut client, "full");
+    assert_eq!(after["successor"]["verified"], json!(true), "{after}");
+    assert_eq!(after["lifecycle"], json!("successor_verified"), "{after}");
+    assert!(
+        after["successor"]["failures"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{after}"
     );
 }

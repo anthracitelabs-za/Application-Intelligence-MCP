@@ -622,6 +622,37 @@ impl Store {
         Ok(rows)
     }
 
+    /// Mandatory acceptance tests that have no current passing verdict.
+    ///
+    /// Used to tell "not verified yet" (a successor-side fact) apart from "not
+    /// ready to build" (a reference-side one). Returning identifiers rather than a
+    /// count means a failure can name the tests and the work is unambiguous.
+    pub fn mandatory_tests_without_verdict(&self) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT t.id FROM records t
+             JOIN relationships rel ON rel.target = t.id AND rel.type = 'verified_by'
+             JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
+             WHERE t.project = ?1 AND t.kind = 'test'
+               AND json_extract(r.body, '$.mandatory') = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM verdicts v
+                   WHERE v.project = t.project AND v.test = t.id
+                     AND v.outcome = 'passed' AND v.stale = 0
+               )
+             GROUP BY t.id
+             ORDER BY t.id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![self.project], |row| {
+            let id: String = row.get(0)?;
+            Ok(id)
+        })?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
     pub fn set_status(&mut self, id: &str, status: &str) -> Result<Record> {
         let record = self.get(id)?;
         if !crate::model::status_allowed(record.kind, status) {

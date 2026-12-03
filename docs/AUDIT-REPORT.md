@@ -12,9 +12,9 @@ diff: `4cebd85`.
 
 | State | Count | Findings |
 |---|---:|---|
-| Closed with a test | 11 | AUD-001, 002, 003, 005, 006, 007, 009, 010, 011, 012, 015 |
+| Closed with a test | 12 | AUD-001, 002, 003, 005, 006, 007, 009, 010, 011, 012, 013, 015 |
 | Partially closed | 3 | AUD-004, AUD-008, AUD-016 |
-| Open | 2 | AUD-013, AUD-014 |
+| Open | 1 | AUD-014 |
 
 The previously claimed "all findings remediated" is not accurate. AUD-013 and
 AUD-014 remain open, and AUD-004 leaves one live readiness loophole.
@@ -73,15 +73,24 @@ immutable revision per lockfile digest, which is the audit's actual requirement.
 
 ## Open
 
-### AUD-013 — Build Package readiness vs successor verification
+### AUD-013 — Build Package readiness vs successor verification — now closed
 
-There is no separate successor-verification lifecycle. `ready` is a single boolean
-over investigation gates, and G08 requires mandatory acceptance tests to have
-passed — the coupling the audit identifies as a logical defect. No `Successor`
-state, and no way to record that an implemented successor has been verified
-independently, exists anywhere in `src/`.
+Previously there was no separate successor lifecycle: G08 required mandatory
+acceptance tests to have passed, which made a package impossible to export in
+normal use, since the successor does not exist at export time.
 
-This is a design defect, not a bug, and it is unresolved.
+`ValidationReport` now carries an explicit `lifecycle` (`investigating`,
+`package_ready`, `successor_verified`) and a separate `successor` block. G08
+requires each mandatory requirement to have an executable verification procedure;
+whether it has *passed* moved to successor verification, which is reachable only
+after the package is buildable. A test that has not run is reported as successor
+work, not as a readiness failure.
+
+`a_package_is_ready_before_any_successor_test_can_pass` pins both directions: an
+unexecuted test still yields `package_ready` and a successful export, and a real
+executed pass then yields `successor_verified`. Restoring the old G08 condition
+makes that test fail on G08, so the separation is carried by a test rather than by
+prose.
 
 ### AUD-014 — six coverage metrics
 
@@ -93,7 +102,7 @@ is not the same as "six metrics are correct and enforcing".
 
 ## Verification status
 
-- `cargo test --offline`: 85 tests across 8 suites, all passing.
+- `cargo test --offline`: 86 tests across 8 suites, all passing.
 - The AT-01..AT-20 suite is `tests/acceptance_at.rs`, with identifiers matching
   §19 rather than the earlier mismatched ones.
 - AT-19 and AT-20 remain blocked: they require an independent agent and an
