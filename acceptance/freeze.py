@@ -128,8 +128,15 @@ def git_ok(*args: str) -> bool:
         return False
 
 
+# The manifest is a tracked file, so including it in the tree digest makes the digest
+# change whenever the manifest is written — freezing would invalidate itself. It is
+# excluded here and verified separately by its own `digest` field.
+MANIFEST_PATH = "acceptance/manifest.json"
+
+
 def tracked_files() -> list[str]:
-    return [line for line in git("ls-files").splitlines() if line.strip()]
+    return [line for line in git("ls-files").splitlines()
+            if line.strip() and line.strip() != MANIFEST_PATH]
 
 
 def source_tree_digest(commit: str | None = None) -> str:
