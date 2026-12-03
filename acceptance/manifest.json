@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "1c8a0f84c5162ccd8d2f9db7f52fa599c00c3c66",
+    "commit": "4c63959d9e96fa83bdf7fd3132c4ad92a99d0e97",
     "branch": "integration/main-consolidation",
-    "tree": "1530320ab9a08783d1d767993999ecd776c28ebb",
+    "tree": "f3df8da6ec8e81acbd8c2dfff58fb469d43299dc",
     "dirty": false,
-    "source_tree_sha256": "d0ea9a002c189bc6a629eef5a0bde15b172a3708e2eed75b15526274896a73bd",
+    "source_tree_sha256": "0e4c19c3ef288265edcc0f36e2b98c7a08311a1e5d933b6a34f3199c8bd8df47",
     "tracked_files": 156
   },
   "artifacts": {
@@ -121,8 +121,8 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "45074a6f9c33f32e258ef99f138310e4b84c9994a395ab4350dddaafc063878e",
-      "bytes": 36211
+      "sha256": "60ae39b2a557bee445afdd4ba5e5095ead838682b4acd87b176819d3c495b38c",
+      "bytes": 37256
     },
     "execution_guide": {
       "path": "docs/independent-execution-guide.md",
@@ -244,7 +244,7 @@
   },
   "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "3892b8b5fbf31f01909eaaa70d4513edb6a3d84a91a4876b47c3a4e15542c51c",
+  "digest": "bead1210b21892b613183190f373a416dfce8ea6fc03ad562b4c6ab2013f66a1",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
