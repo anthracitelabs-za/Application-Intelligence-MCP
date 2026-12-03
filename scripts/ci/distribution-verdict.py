@@ -24,6 +24,11 @@ def main() -> int:
 
     print(f"complete: {report.get('complete')}")
     for key, check in (report.get("reproduction") or {}).items():
+        if not isinstance(check, dict):
+            # Non-per-artifact keys live beside the checks. Iterating them as though they
+            # were checks crashed this step, so the verdict was never published.
+            print(f"  {key}: {check}")
+            continue
         print(f"  {key:18} present={check.get('present')} matches={check.get('matches')} "
               f"built={str(check.get('actual'))[:16]} frozen={str(check.get('recorded'))[:16]}")
     for name, info in (report.get("bundles") or {}).items():
