@@ -300,8 +300,15 @@ jobs:
       - name: Report failures as annotations
         if: failure()
         run: |
-          for f in /tmp/distribute.log /tmp/evaluator-ground-truth.log \
-                   /tmp/evaluator-rehearsal.log /tmp/differential.log; do
+          for f in /tmp/toolchain.log /tmp/profile.log /tmp/distribute.log \
+                   /tmp/evaluator-ground-truth.log /tmp/evaluator-rehearsal.log \
+                   /tmp/differential.log; do
             [ -f "$f" ] || continue
-            echo "::error title=$(basename "$f")::$(tail -20 "$f" | tr '\n' ' ' | head -c 3000)"
+            # A diagnostic whose output only exists in an artifact nobody can download
+            # has not been run in any useful sense. Warnings rather than errors, so the
+            # annotation carries the evidence alongside the failure instead of
+            # replacing it.
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::warning title=$(basename "$f")::$line"
+            done < <(head -40 "$f")
           done
