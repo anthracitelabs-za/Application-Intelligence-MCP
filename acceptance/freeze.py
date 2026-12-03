@@ -94,6 +94,7 @@ FROZEN_FILES = {
     # The distribution is part of the candidate too: a bundle assembled by a different
     # generator is a different handoff, even if every file inside it is identical.
     "distribution": "acceptance/distribute.py",
+    "execution_guide": "docs/independent-execution-guide.md",
     "bundle_verifier": "acceptance/verify-bundle.py",
     "master_skill": "skills/application-investigation/SKILL.md",
     "isolation_allowlist": "acceptance/isolation-allowlist.json",

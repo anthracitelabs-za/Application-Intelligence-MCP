@@ -398,6 +398,48 @@ def maintainer_execution() -> str:
 This bundle is the control record. It does not contain the work; it contains what the
 work is checked against.
 
+## 0. Before anything: where this came from
+
+The bundles are built by the `Acceptance environment` workflow, job *Build and prove the
+role bundles*, and uploaded as the artifact **independent-acceptance-bundles**. That run is
+the authority: it is where each archive was extracted into an empty directory, had its own
+`verify.py` run against it, and had the evaluator executed from the extracted copy rather
+than from a checkout.
+
+Download that artifact from the run page, unzip it, and check that `distribution.json` says
+`"complete": true`. The same run uploads **independent-acceptance-verification**, which
+contains the logs of every proof step. Keep both: the report says what was claimed, the
+logs say what happened.
+
+The container image is not published to a registry. Its identity is the image digest printed
+in the *Build the acceptance image* job and stored in `acceptance-environment` as
+`image-digest.txt`. To obtain the image, rebuild it from the Containerfile at the candidate
+commit and check the toolchain:
+
+```bash
+docker build -f acceptance/Containerfile -t ai-mcp-acceptance:CANDIDATE .
+docker run --rm ai-mcp-acceptance:CANDIDATE verify-environment.sh
+```
+
+`verify-environment.sh` exits non-zero if anything is missing, so a clean run is the
+statement that the environment is complete — not that the image has the right name.
+
+## 0a. Filling in the candidate identity
+
+Every bundle ships `frozen-identities.json`. The values in it are facts about the run that
+built the bundles. Fill these in before distributing, from the run page:
+
+| field | where it comes from |
+|---|---|
+| candidate commit | the run's head SHA |
+| bundles artifact | *independent-acceptance-bundles* on that run |
+| verification artifact | *independent-acceptance-verification* on that run |
+| image digest | `image-digest.txt` in *acceptance-environment* |
+| run URL | the run that produced all of the above |
+
+Do not copy these from a different run. A bundle from run X verified against the narrative
+of run Y is an unverified bundle with a verified-looking label.
+
 ## 1. Candidate identity
 
 `manifest.json` is the frozen candidate. Verify it before distributing anything:

@@ -50,6 +50,8 @@ jobs:
             echo "containerfile_sha256=$(sha256sum acceptance/Containerfile | cut -d' ' -f1)"
             echo "lock_sha256=$(sha256sum upstream.lock.json | cut -d' ' -f1)"
           } | tee /tmp/candidate-inputs.txt
+          # The digest is written again after the build; this is a placeholder that is
+          # deliberately not a plausible-looking hash.
           echo "digest=pending" >> "$GITHUB_OUTPUT"
 
       - name: Resolve published checksums
@@ -95,6 +97,11 @@ jobs:
             . 2>&1 | tee /tmp/build.log
           digest="$(docker inspect --format '{{.Id}}' ai-mcp-acceptance:${{ github.sha }})"
           echo "image_digest=$digest"
+          # The job existed to build this image and then discarded its identity. The
+          # digest is what lets a recipient confirm they are running the environment the
+          # acceptance chain ran in, so it is published, not printed into a log.
+          echo "$digest" > /tmp/image-digest.txt
+          echo "::notice title=container image::$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Verify the installed toolchain
@@ -117,6 +124,7 @@ jobs:
             /tmp/build.log
             /tmp/verify.log
             /tmp/candidate-inputs.txt
+            /tmp/image-digest.txt
           if-no-files-found: warn
 
       - name: Report failures as annotations
