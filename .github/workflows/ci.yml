@@ -222,6 +222,11 @@ jobs:
           cp /tmp/freeze-verify.txt /tmp/acceptance-freeze-verify.txt 2>/dev/null || true
           exit "$status"
 
+      - name: Build the MCP for the apparatus tests
+        # The handoff stages the MCP binary; without it the suite can only verify the
+        # incomplete path. CI should exercise the complete one.
+        run: cargo build --release --locked --offline
+
       - name: Benchmark apparatus tests
         run: python3 scripts/ci/test_level1_benchmark.py
       # AUD-042: the version-change transition must be demonstrated through the
