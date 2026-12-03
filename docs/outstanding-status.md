@@ -25,12 +25,12 @@ produced it.
 
 ## Audit register at a glance
 
-45 findings: **42 fixed, 3 partially fixed, 0 independently accepted.**
+46 findings: **42 fixed, 4 partially fixed, 0 independently accepted.**
 
-Verification level, which is separate from status: 40 regression verified, 4
+Verification level, which is separate from status: 40 regression verified, 5
 operationally verified (live Unwind, the CI apparatus job, the version-change
-transition through the real MCP, and clean-runner verification), 1 not verified
-(isolation). Generated from
+transition through the real MCP, clean-runner verification, and the acceptance
+environment built and executed in GitHub Actions), 1 not verified (isolation). Generated from
 `docs/audit-register.json` by `scripts/ci/audit-summary.py`; the numbers here match
 `docs/audit-summary.md`, and a CI check fails if they drift.
 
@@ -208,10 +208,50 @@ authorisation manifest are in `docs/independent-acceptance.md`.
 | AT-19 / AT-20 | fully blocked, prepared and gated |
 | every audit finding | 0 independently accepted |
 
-## The one thing that unblocks most of this
+## The environment is now built and executed
 
-A machine with a container runtime. `podman build -t ai-mcp-acceptance:1 -f
-acceptance/Containerfile .` produces an environment that has everything the sandbox
-lacks, and `acceptance/verify-environment.sh` proves it before any run starts. That
-single step converts five fully blocked rows above into executable work. Until it is
-run, those rows stay as they are — the files exist, the environment does not.
+`acceptance/Containerfile` is no longer a declaration. The
+`acceptance-environment` workflow builds it on a GitHub-hosted runner, and the
+`Build the acceptance image` job passes end to end:
+
+| component | verified how |
+|---|---|
+| Debian base | pulled, identity recorded in the run inputs |
+| OpenJDK 25 | installed from pinned Temurin, SHA-256 enforced |
+| Ghidra 12.2 | published asset SHA-256 enforced; **headless analysis of a real ELF wrote a program database** |
+| Java compatibility | Ghidra's own `application.java.min=25` read and compared with the runtime |
+| Node 24.22.1 | published `SHASUMS256.txt` compared |
+| pnpm 9.15.9 | corepack shim invoked by path, `pnpm --version` succeeds |
+| REA 7.0.0 | starts, reports its version, **discovers `/opt/ghidra` by its own rule** |
+| Unwind, Companion | cloned at pinned revisions; host integration explicitly not performed |
+| Rust 1.100.1 | installed; MCP builds inside the image |
+
+Optional tools `ltrace`, `yara` and `binwalk` are not in bookworm and are reported
+absent by name rather than assumed.
+
+## What the chain has and has not demonstrated
+
+Executed, in the image, with real tools:
+
+- compiled artifact built from source (sha256 recorded)
+- Ghidra headless analysis producing program databases
+- REA starting and discovering Ghidra
+- the MCP building, accepting a bundle through `import_rea_bundle`, and returning a real
+  import report
+- the MCP refusing a path outside its workspace with `workspace_violation`
+
+**Not yet demonstrated:** REA emitting evidence records for the analysed binary. Its
+`open_binary` call opens an artifact without producing observations, so the bundle
+arrives empty and the MCP correctly imports nothing. The remaining work is invoking the
+analysis operations that generate evidence, which is the next step rather than a
+framework question.
+
+None of this is independent investigation. It is an infrastructure rehearsal by the
+development agent, and `acceptance/run-chain.sh` says so in its own output.
+
+## What is still blocked
+
+Network, connector and conversation-context isolation. The filesystem allowlist is real
+and checked, but a filesystem check cannot rule out another channel, and no agent host
+exists here to test against. Independent agent execution remains blocked on a host the
+maintainer supplies; the handoff is `acceptance/README.md`.

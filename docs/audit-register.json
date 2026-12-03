@@ -1105,6 +1105,37 @@
       "revert_check": "each defect was reproduced in a clean clone before the fix and the same replay passes after",
       "ci_evidence": "run 47079930546 on b3edfdb: all six jobs green, benchmark-apparatus included",
       "remaining_limitations": "Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay."
+    },
+    {
+      "id": "AUD-048",
+      "title": "The acceptance environment was declared, never built; several pins were invented",
+      "spec_refs": [
+        "AT-19",
+        "AT-20",
+        "\u00a719"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "verification": "operationally_verified",
+      "independent_acceptance": "not_independently_accepted",
+      "root_cause": "The Containerfile was written from memory. Three of its pins were wrong: Java 21 against Ghidra's declared application.java.min=25, Ghidra 11.3.2 which does not exist, and Node 22.23.4 in a release line that entered maintenance in October 2025. Environment verification searched Ghidra's output for its own name, which a broken installation also prints. Provisioning assumed the MCP binary was built. The maintainer README documented evaluator flags that do not exist. None of this could be discovered without building the image, and the development sandbox has no container runtime, so it never was.",
+      "remediation": "A manually dispatched GitHub Actions workflow builds the image on a hosted runner, verifies the toolchain against each component's own declared requirements, and executes the chain. Pins are now read from the sources that own them: Ghidra's application.properties, its published release assets and SHA-256, REA's package.json engines field, Node's published SHASUMS256. Environment verification performs a real headless analysis and requires a program database. Role provisioning is allowlist-driven and reports NOT LAUNCHABLE rather than success. The launch procedure is executed by acceptance/rehearse-launch.sh.",
+      "implementation_refs": [
+        "acceptance/Containerfile",
+        "acceptance/verify-environment.sh",
+        "acceptance/run-chain.sh",
+        ".github/workflows/acceptance-environment.yml",
+        "acceptance/rehearse-launch.sh",
+        "acceptance/provision-role.sh"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_workflow_yaml.py",
+        "acceptance/rehearse-launch.sh",
+        "CandidateIntegrityTest"
+      ],
+      "revert_check": "each image defect was reproduced by the workflow run before its fix",
+      "ci_evidence": "acceptance-environment workflow: image builds, toolchain verifies with a real Ghidra headless analysis, Java 25 satisfied against Ghidra's declared minimum, REA 7.0.0 discovers /opt/ghidra by its own rule",
+      "remaining_limitations": "The chain reaches the MCP and the server imports REA bundles correctly, but REA's open_binary produced no evidence records, so the artifact-to-records demonstration is not complete. Network, connector and conversation-context isolation are still unenforced: a filesystem allowlist cannot rule out another channel. The image has not been pushed to any registry."
     }
   ],
   "verification_scale": [
