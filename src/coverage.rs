@@ -132,7 +132,9 @@ pub fn compute(project: &Project) -> Result<InventoryCoverage> {
                    WHERE rel.source = r.id AND rel.type = 'supported_by'
                )",
         )?
-        .query_row(rusqlite::params![project.store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![project.store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
 
     let mut domains = Vec::new();
     for domain in Domain::ALL {
@@ -233,7 +235,7 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
                      AND COALESCE(json_array_length(json_extract(req.body, '$.acceptance_criteria')), 0) = 0
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
 
     // 4. Mandatory requirements linked to evidence.
     let mandatory: usize = store.count_where(
@@ -252,7 +254,9 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
                    WHERE rel.source = r.id AND rel.type = 'supported_by'
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
 
     // 5. Mandatory requirements covered by tests.
     let tested: usize = store
@@ -267,7 +271,9 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
                    WHERE rel.source = r.id AND rel.type = 'verified_by'
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
 
     // 6. Mandatory acceptance tests passed — from derived verdicts, never from a
     // status someone set. A stale verdict does not count.
@@ -280,7 +286,9 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
              WHERE t.project = ?1 AND t.kind = 'test'
                AND json_extract(r.body, '$.mandatory') = 1",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     let passed: usize = store
         .conn
         .prepare(
@@ -295,7 +303,9 @@ pub fn metrics(project: &Project) -> Result<Vec<Metric>> {
                      AND v.outcome = 'passed' AND v.stale = 0
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
 
     Ok(vec![
         Metric::new(

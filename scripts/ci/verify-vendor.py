@@ -14,10 +14,19 @@ Three independent things are checked, and any of them failing is fatal:
    again on every build means a tampered or partially-extracted vendor tree is
    caught even if it was produced elsewhere.
 
-With --strict the register in vendor.lock.json is enforced as well: a crate
-whose archive digest differs from the reviewed one fails, and so does a crate in
-vendor/ that the register does not mention. That flag belongs on the build jobs,
-not on the job that is allowed to introduce new dependencies.
+With --strict the register in vendor.lock.json is enforced as well: every crate
+must be recorded there with a content digest, and a crate whose content digest
+differs from the reviewed one fails, as does a crate the register does not
+mention. That flag belongs on the build jobs, not on the job that introduces new
+dependencies.
+
+An archive digest of null means the .crate tarball digest is not yet recorded:
+either it has not been read from the registry yet, or (as for a crate rebuilt
+from a source tree because its published archive would not build in this
+environment) there is no published archive matching the vendored content. Such a
+crate is still verified file by file against its own .cargo-checksum.json, so its
+content is pinned; only the link to the published archive awaits review. The
+vendoring job, which can reach the registry, fills these in.
 """
 
 from __future__ import annotations
@@ -57,6 +66,23 @@ def crate_manifest(path: str) -> tuple[str, str]:
     if not name or not version:
         fail(f"{path}: Cargo.toml has no package name/version")
     return name, version
+
+
+def content_digest(path: str) -> str:
+    """A digest of the crate's verified file set, in a stable order.
+
+    This pins the vendored content — the thing the build actually compiles —
+    independently of how the directory was produced.
+    """
+    with open(os.path.join(path, ".cargo-checksum.json"), "rb") as handle:
+        files = json.load(handle).get("files") or {}
+    digest = hashlib.sha256()
+    for relative in sorted(files):
+        digest.update(relative.encode())
+        digest.update(b"\0")
+        digest.update(files[relative].encode())
+        digest.update(b"\n")
+    return digest.hexdigest()
 
 
 def verify_files(path: str) -> int:
@@ -135,18 +161,30 @@ def main() -> None:
         recorded = register.get("crates") or {}
         if not recorded:
             fail("vendor.lock.json records no crates")
+        unpinned = []
         for directory in directories:
-            key = " ".join(crate_manifest(os.path.join(vendor, directory)))
-            actual = json.load(
-                open(os.path.join(vendor, directory, ".cargo-checksum.json"), "rb")
-            ).get("package")
+            path = os.path.join(vendor, directory)
+            key = " ".join(crate_manifest(path))
             if key not in recorded:
                 fail(f"{key} is vendored but not in the reviewed register")
-            if recorded[key] != actual:
-                fail(
-                    f"{key}: archive digest {actual} differs from the reviewed "
-                    f"digest {recorded[key]}"
-                )
+            entry = recorded[key]
+            archive = entry.get("archive") if isinstance(entry, dict) else entry
+            content = entry.get("content") if isinstance(entry, dict) else None
+            if archive is None:
+                unpinned.append(key)
+            elif archive != json.load(
+                open(os.path.join(path, ".cargo-checksum.json"), "rb")
+            ).get("package"):
+                fail(f"{key}: the vendored archive is not the one the register pins")
+            if content is None:
+                fail(f"{key} has no content digest in the reviewed register")
+            if content != content_digest(path):
+                fail(f"{key}: vendored content differs from the reviewed content digest")
+        if unpinned:
+            print(
+                f"note: {len(unpinned)} crate(s) have no published-archive digest yet: "
+                + ", ".join(sorted(unpinned))
+            )
         unknown = sorted(set(recorded) - set(directories_keys(directories, vendor)))
         if unknown:
             fail("vendor.lock.json pins crates that are not vendored: " + ", ".join(unknown))

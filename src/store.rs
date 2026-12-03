@@ -165,6 +165,16 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Reads a `COUNT(*)` result as `usize`.
+///
+/// `rusqlite` no longer maps integers to `usize` directly (a negative count
+/// would silently wrap), so the conversion is explicit and a negative value is
+/// treated as zero rather than as a huge number.
+pub fn count_from_row(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<usize> {
+    let count: i64 = row.get(index)?;
+    Ok(usize::try_from(count).unwrap_or(0))
+}
+
 /// The schema version of a freshly migrated database: the newest migration.
 pub fn latest_schema_version() -> &'static str {
     MIGRATIONS
@@ -700,7 +710,7 @@ impl Store {
         let total: usize = self.conn.query_row(
             &format!("SELECT COUNT(*) FROM records {where_sql}"),
             params_ref.as_slice(),
-            |row| row.get(0),
+            |row| crate::store::count_from_row(row, 0),
         )?;
         let mut statement = self.conn.prepare(&format!(
             "SELECT id, kind, name, status, domain FROM records {where_sql} ORDER BY id LIMIT ? OFFSET ?"
@@ -1055,7 +1065,7 @@ impl Store {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM verdicts WHERE project = ?1 AND stale = 1",
             params![self.project],
-            |row| row.get(0),
+            |row| crate::store::count_from_row(row, 0),
         )?)
     }
 

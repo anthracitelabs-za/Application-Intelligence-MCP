@@ -59,14 +59,29 @@ class VerifyVendor(unittest.TestCase):
                     """
                 )
             )
-        self.write_register({"demo 1.2.3": self.digest})
+        self.write_register({"demo 1.2.3": self.entry()})
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def write_register(self, crates: dict[str, str]) -> None:
+    def write_register(self, crates: dict[str, dict]) -> None:
         with open(os.path.join(self.root, "vendor.lock.json"), "w", encoding="utf-8") as handle:
             json.dump({"format": 1, "crates": crates}, handle)
+
+    def entry(self, archive: str | None = None, content: str | None = None) -> dict:
+        path = os.path.join(self.vendor, "demo-1.2.3")
+        digest = hashlib.sha256()
+        with open(os.path.join(path, ".cargo-checksum.json")) as handle:
+            files = json.load(handle)["files"]
+        for relative in sorted(files):
+            digest.update(relative.encode())
+            digest.update(b"\0")
+            digest.update(files[relative].encode())
+            digest.update(b"\n")
+        return {
+            "archive": self.digest if archive is None else archive,
+            "content": digest.hexdigest() if content is None else content,
+        }
 
     def run_verifier(self, *extra: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -119,10 +134,22 @@ class VerifyVendor(unittest.TestCase):
     def test_a_registry_swapped_archive_is_caught(self) -> None:
         # Same crate and version, different tarball digest: exactly what a
         # replaced archive looks like.
-        self.write_register({"demo 1.2.3": "0" * 64})
+        self.write_register({"demo 1.2.3": self.entry(archive="0" * 64)})
         result = self.run_verifier("--strict")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("differs from the reviewed digest", result.stderr)
+        self.assertIn("not the one the register pins", result.stderr)
+
+    def test_content_that_differs_from_the_register_is_caught(self) -> None:
+        self.write_register({"demo 1.2.3": self.entry(content="0" * 64)})
+        result = self.run_verifier("--strict")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("content digest", result.stderr)
+
+    def test_an_unrecorded_archive_digest_is_reported(self) -> None:
+        self.write_register({"demo 1.2.3": {"archive": None, "content": self.entry()["content"]}})
+        result = self.run_verifier("--strict")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no published-archive digest yet", result.stdout)
 
     def test_an_empty_register_is_refused(self) -> None:
         self.write_register({})
@@ -131,7 +158,7 @@ class VerifyVendor(unittest.TestCase):
         self.assertIn("records no crates", result.stderr)
 
     def test_an_unregistered_crate_is_caught(self) -> None:
-        self.write_register({"something-else 1.0.0": "0" * 64})
+        self.write_register({"something-else 1.0.0": self.entry()})
         result = self.run_verifier("--strict")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not in the reviewed register", result.stderr)

@@ -76,12 +76,12 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let records: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM records WHERE project = ?1",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let relationships: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM relationships WHERE project = ?1",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let dangling_relationships: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM relationships rel
@@ -89,22 +89,22 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
            AND (NOT EXISTS (SELECT 1 FROM records s WHERE s.id = rel.source)
              OR NOT EXISTS (SELECT 1 FROM records t WHERE t.id = rel.target))",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let orphan_evidence_projection: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM evidence e WHERE e.project = ?1 AND NOT EXISTS (SELECT 1 FROM records r WHERE r.id = e.id)",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let evidence_without_record: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM records r WHERE r.project = ?1 AND r.kind = 'evidence' AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.id = r.id)",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let duplicate_identities: usize = store.conn.query_row(
         "SELECT COUNT(*) FROM (SELECT identity FROM records WHERE project = ?1 GROUP BY identity HAVING COUNT(*) > 1)",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
 
     // Artifact integrity: every artifact row must match bytes on disk (AT-13).
@@ -247,7 +247,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         .prepare(
             "SELECT COUNT(*) FROM records WHERE project = ?1 AND kind = 'inventory' AND status IN ('unaccounted','in_progress')",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
     let entities_not_sufficient =
         store.count_where(RecordKind::Entity, "status IN ('uninvestigated','partial')")?;
     let capabilities_known = store.count_where(
@@ -264,7 +264,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                AND json_extract(e.body, '$.type') = 'capability'
                AND {CAPABILITY_SUFFICIENCY_SQL}",
         ))?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     let capabilities_undecomposed: usize = store
         .conn
         .prepare(
@@ -277,7 +279,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                    WHERE rel.source = e.id
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     // Inventory that is nominally accounted but carries no evidence is the
     // failure mode §12.2 calls out: structural accounting without substance.
     let mut g02_measured = BTreeMap::new();
@@ -339,7 +343,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
              WHERE c.project = ?1 AND c.kind = 'claim'",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     let mandatory_reqs = store.count_where(
         RecordKind::Requirement,
         "json_extract(body, '$.mandatory') = 1",
@@ -352,7 +358,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              JOIN records e ON e.id = rel.target AND e.kind = 'evidence'
              WHERE r.project = ?1 AND r.kind = 'requirement'",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     let mut g03_measured = BTreeMap::new();
     g03_measured.insert("claims".into(), claims_total);
     g03_measured.insert("claims_supported".into(), claims_supported);
@@ -401,7 +409,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                      )
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
     let mut g04_measured = BTreeMap::new();
     g04_measured.insert("capabilities".into(), capabilities);
     g04_measured.insert(
@@ -450,7 +458,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                AND c.status = 'approved'
                AND trim(json_extract(c.body, '$.content')) <> ''",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
     let mut g05_measured = BTreeMap::new();
     g05_measured.insert("contracts".into(), contracts_total);
     g05_measured.insert("mandatory_requirements".into(), mandatory_reqs);
@@ -471,7 +479,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                WHERE trim(CAST(c.value AS TEXT)) = ''
            )",
         rusqlite::params![store.project],
-        |row| row.get(0),
+        |row| crate::store::count_from_row(row, 0),
     )?;
     let requirements_with_tests: usize = store
         .conn
@@ -481,7 +489,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              JOIN records t ON t.id = rel.target AND t.kind = 'test'
              WHERE r.project = ?1 AND r.kind = 'requirement' AND json_extract(r.body, '$.mandatory') = 1",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| crate::store::count_from_row(row, 0))?;
     let mut g06_measured = BTreeMap::new();
     g06_measured.insert("mandatory_requirements".into(), mandatory_reqs);
     g06_measured.insert(
@@ -532,7 +540,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
              JOIN records r ON r.id = rel.source AND r.kind = 'requirement'
              WHERE t.project = ?1 AND t.kind = 'test' AND json_extract(r.body, '$.mandatory') = 1",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     // A pass exists only as a derived verdict from a validated execution result
     // (AT-16). Reading `records.status` here is what allowed an agent to assert
     // its own success. A stale verdict (taken against a superseded reference
@@ -551,7 +561,9 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                      AND v.outcome = 'passed' AND v.stale = 0
                )",
         )?
-        .query_row(rusqlite::params![store.project], |row| row.get(0))?;
+        .query_row(rusqlite::params![store.project], |row| {
+            crate::store::count_from_row(row, 0)
+        })?;
     let reference_build = store.meta("reference_build")?.unwrap_or_default();
     let unapproved = store.unapproved_exclusions(&reference_build)?;
     let stale_verdicts = store.stale_verdict_count()?;

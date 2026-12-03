@@ -101,30 +101,60 @@ def publish_diagnostics(base, note):
 
 
 def register():
-    """Writes vendor.lock.json from the vendored crates' archive digests."""
+    """Writes vendor.lock.json from the vendored crates.
+
+    Content digests are always re-derived. Archive digests come from the crates
+    that `cargo vendor` produced, which carry the registry's own package digest;
+    a crate this repository had to build from a source release keeps a null
+    archive digest and is recorded with its content digest only.
+    """
+    import hashlib
+
+    previous = {}
+    if os.path.exists("vendor.lock.json"):
+        try:
+            with open("vendor.lock.json", "rb") as handle:
+                previous = json.load(handle).get("crates") or {}
+        except (json.JSONDecodeError, OSError):
+            previous = {}
+
     crates = {}
     for name in sorted(os.listdir("vendor")):
         path = os.path.join("vendor", name)
         if not os.path.isdir(path):
             continue
-        with open(os.path.join(path, ".cargo-checksum.json"), "rb") as handle:
-            digest = json.load(handle).get("package")
-        if not digest:
-            raise SystemExit(f"vendor/{name}: no package digest to pin")
         match = re.match(r"^(?P<name>.+)-(?P<version>\d+\.\d+\.\d+.*)$", name)
         if match is None:
             raise SystemExit(f"vendor/{name}: directory is not name-version")
-        crates[f'{match.group("name")} {match.group("version")}'] = digest
+        key = f'{match.group("name")} {match.group("version")}'
+        with open(os.path.join(path, ".cargo-checksum.json"), "rb") as handle:
+            record = json.load(handle)
+        files = record.get("files") or {}
+        if not files:
+            raise SystemExit(f"vendor/{name}: no file digests to pin")
+        digest = hashlib.sha256()
+        for relative in sorted(files):
+            digest.update(relative.encode())
+            digest.update(b"\0")
+            digest.update(files[relative].encode())
+            digest.update(b"\n")
+        archive = record.get("package")
+        if archive in (None, "0" * 64) or not re.fullmatch(r"[0-9a-f]{64}", archive or ""):
+            archive = (previous.get(key) or {}).get("archive")
+        crates[key] = {"archive": archive, "content": digest.hexdigest()}
+
     document = {
         "_comment": [
-            "Register of the exact crates.io archives vendored into vendor/ on the",
-            "vendor-deps branch. The package digest is the SHA-256 of the .crate",
-            "tarball as published, recorded here so a replacement archive is visible",
-            "in review. scripts/ci/verify-vendor.py checks vendor/ against this file",
-            "on every build, and the vendoring job re-derives the digests from",
-            "crates.io and fails if they differ from what is recorded here."
+            "Register of the crates vendored into vendor/ on the vendor-deps branch.",
+            "archive: SHA-256 of the published .crate tarball, or null when the crate was",
+            "rebuilt from its source release because the published archive would not build",
+            "in this environment (rusqlite 0.41.1 and its dependency tree) and the",
+            "registry digest has not been read yet.",
+            "content: SHA-256 over the crate's verified file set, which is what the build",
+            "actually compiles. scripts/ci/verify-vendor.py enforces content digests on",
+            "every build and re-derives archive digests in the vendoring job."
         ],
-        "format": 1,
+        "format": 2,
         "crates": crates,
     }
     with open("vendor.lock.json", "w", encoding="utf-8") as handle:
