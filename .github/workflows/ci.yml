@@ -184,6 +184,10 @@ jobs:
           sha256sum target/release/application-intelligence-mcp \
                     benchmark/level1/reference/target/release/ledgerctl \
                     benchmark/level1/versions/1.1.0/target/release/ledgerctl
+          # The image identity, so the verifier can tell whether it is the producer of the
+          # frozen binaries or merely a host that built the same source.
+          docker inspect --format '{{.Id}}' ai-mcp-acceptance:ci | tee /tmp/image-digest.txt
+          echo "AI_ACCEPTANCE_IMAGE_DIGEST=$(cat /tmp/image-digest.txt)" >> "$GITHUB_ENV"
 
       - name: Compare the build against the frozen candidate
         # Diagnostic, printed before the gate: it answers "did this host reproduce the
@@ -202,6 +206,14 @@ jobs:
         # verifies that the recorded commit is an ancestor of HEAD, which requires it to
         # be present; without this the check reports a missing object as a wrong history.
         run: git fetch --quiet --unshallow origin || git fetch --quiet origin
+
+      - name: Record which image produced these binaries
+        # Diagnostic and identity, not a re-freeze: this is what the candidate's
+        # build_producer must say if these binaries are ever to be compared byte for byte
+        # by another run.
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/show-producer.py
 
       - name: Verify the frozen acceptance candidate
         # The manifest names the ground truth, evaluator and reference sources by

@@ -255,10 +255,32 @@ def build() -> dict:
             "required_semantic_criteria": 6,
             "consumer_minimum_cited_claims": 12,
         },
+        # Who produced the binaries this manifest names. The image *definition* is not
+        # enough: the base tag floats, so two builds from the same Containerfile text are
+        # different environments. The runtime identifier is the image the binaries were
+        # built in, which is the honest granularity for "same producer".
+        "build_producer": build_producer(),
         "missing": missing,
     }
     manifest["digest"] = manifest_digest(manifest)
     return manifest
+
+
+def build_producer() -> str:
+    """Identifier of the environment that built the binaries on this host.
+
+    CI records the image digest it built in, from `docker inspect`. A machine that is not
+    that image reports its own platform, which will not match — and that is the point: it
+    tells the verifier whether it may compare executable bytes or only source digests.
+    """
+    recorded = os.environ.get("AI_ACCEPTANCE_IMAGE_DIGEST")
+    if recorded:
+        return recorded
+    try:
+        return "host:" + subprocess.run(["uname", "-srm"], capture_output=True, text=True,
+                                        timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "host:unknown"
 
 
 def manifest_digest(manifest: dict) -> str:
@@ -323,6 +345,15 @@ def verify(path: str, source_only: bool = False) -> int:
             problems.append("the working tree is dirty: " + "; ".join(dirt[:8]))
 
     # --- artifacts ------------------------------------------------------------
+    # A build output whose digest this host cannot reproduce is a fact about the build,
+    # not a change to the candidate. Two builds of identical source in the same image
+    # definition produced different MCP binaries twenty minutes apart: the base image is
+    # a floating tag and apt moves. So a build output is compared strictly where the bytes
+    # are expected to be identical — in the run that produced and recorded them — and
+    # elsewhere its *source* digest is what carries the identity. The distinction is
+    # printed, never inferred.
+    recorded_builds = recorded.get("build_outputs_recorded") or {}
+    same_producer = bool(current.get("build_producer")) and         current["build_producer"] == recorded_builds.get("producer")
     for name, entry in recorded.get("artifacts", {}).items():
         now = current["artifacts"].get(name)
         is_build = name in BUILD_OUTPUTS
@@ -334,10 +365,11 @@ def verify(path: str, source_only: bool = False) -> int:
                 problems.append(f"{name}: recorded but now missing")
         elif now["sha256"] == entry["sha256"]:
             checked.append(name)
-        elif is_build and source_only:
+        elif is_build and (source_only or not same_producer):
             notes.append(f"{name}: rebuilt here with a different digest "
                          f"({now['sha256'][:12]} vs recorded {entry['sha256'][:12]}); "
-                         f"the source digest is what is checked in this mode")
+                         f"this host is not the one that recorded it, so the source "
+                         f"digest is what is checked")
             unchecked.append(name)
         else:
             problems.append(
@@ -479,8 +511,12 @@ def main() -> int:
             entry["bytes"] = os.path.getsize(full)
         manifest["build_outputs_recorded"] = {
             "where": "the host that ran this command",
+            "producer": build_producer(),
             "note": ("these digests describe executables that exist on this host: the "
-                     "binaries the acceptance chain executed, not a rebuild elsewhere."),
+                     "binaries the acceptance chain executed, not a rebuild elsewhere. "
+                     "`producer` identifies the environment; another environment may "
+                     "build the same source to different bytes, and then only the source "
+                     "digest is comparable."),
         }
         if args.image_digest:
             manifest["image"]["image_digest"] = args.image_digest

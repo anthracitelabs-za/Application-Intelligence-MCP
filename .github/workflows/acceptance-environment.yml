@@ -250,6 +250,11 @@ jobs:
         run: |
           set -euo pipefail
           cp acceptance/manifest.json /tmp/manifest-before.json
+          # The producer is recorded with the digests: a later run can only compare
+          # executable bytes if it is the same environment that produced them.
+          export AI_ACCEPTANCE_IMAGE_DIGEST="$(docker inspect --format '{{.Id}}' \
+              ai-mcp-acceptance:${GITHUB_SHA} 2>/dev/null || cat /tmp/image-digest.txt)"
+          echo "producer: $AI_ACCEPTANCE_IMAGE_DIGEST"
           python3 acceptance/freeze.py --record-build-outputs --out acceptance/manifest.json
           python3 scripts/ci/manifest-diff.py /tmp/manifest-before.json acceptance/manifest.json
 
