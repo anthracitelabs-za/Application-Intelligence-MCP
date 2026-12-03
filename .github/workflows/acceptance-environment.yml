@@ -326,11 +326,19 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/recipient/independent-evaluator"
-          # The 1.1.0 binary ships with the bundle, so the harness is exercised on a real
-          # pair rather than an empty directory. The pair is the reference against
-          # itself's successor, which is a rehearsal of the mechanism.
+          # This pair MUST differ. 1.1.0 is the version-change scenario: amounts gain a
+          # third decimal place, so contract B1 changes and a differential that reported
+          # equivalence would be a differential that is not looking. The previous version
+          # of this step ran the pair and failed on exit 1, reading the expected result as
+          # a defect — the rehearsal exercised the mechanism and then called it broken.
+          #
+          # So: the pair must disagree, and it must disagree on a named contract.
           python3 differential.py --reference ./reference/ledgerctl \
-            --candidate ./reference/ledgerctl-1.1.0 2>&1 | tee /tmp/differential.log
+            --candidate ./reference/ledgerctl-1.1.0 --report /tmp/differential.json \
+            2>&1 | tee /tmp/differential.log || status=$?
+          status=${status:-0}
+          python3 "$GITHUB_WORKSPACE/scripts/ci/assert-differential.py" \
+            /tmp/differential.json "$status" 2>&1 | tee -a /tmp/differential.log
 
       - name: Record what was delivered
         if: always()
