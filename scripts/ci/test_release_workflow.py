@@ -124,3 +124,39 @@ class ReleaseWorkflow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VendorArchiveAddressing(unittest.TestCase):
+    """AUD-016: the vendor archive must be addressed by content, not by branch tip.
+
+    `vendor-deps` is a mutable branch. Fetching `origin vendor-deps` resolves to
+    whatever was published last, so the only thing binding a build to the dependency
+    set it reviewed is the cargo-lock.digest comparison — the *ref itself* carries no
+    guarantee. Publishing `vendor-deps-<digest>` and fetching that makes the
+    addressed set the reviewed set, with the digest check as a second line of
+    defence rather than the only one.
+    """
+
+    def setUp(self) -> None:
+        path = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
+        with open(path, encoding="utf-8") as handle:
+            self.action = handle.read()
+
+    def test_the_archive_is_fetched_by_digest_tag(self) -> None:
+        self.assertRegex(
+            self.action,
+            r"git fetch[^\n]*origin[^\n]*vendor-deps-|refs/tags/vendor-deps-",
+            "the action fetches the mutable branch tip instead of a digest-addressed tag",
+        )
+        # A bare `git fetch origin vendor-deps` follows whatever the branch points
+        # at now; the ref must name a digest.
+        self.assertNotIn(
+            "git fetch -q origin vendor-deps\n",
+            self.action,
+            "a bare `git fetch origin vendor-deps` resolves a mutable ref",
+        )
+
+    def test_the_digest_check_remains(self) -> None:
+        """Content addressing and the digest check are independent; keep both."""
+        self.assertIn("cargo-lock.digest", self.action)
+        self.assertIn("expected", self.action)

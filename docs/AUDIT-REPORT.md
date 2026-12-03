@@ -12,12 +12,25 @@ diff: `4cebd85`.
 
 | State | Count | Findings |
 |---|---:|---|
-| Closed with a test | 14 | AUD-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 012, 013, 014, 015 |
-| Partially closed | 2 | AUD-004, AUD-016 |
-| Open | 0 | — |
+| Closed with a test | 30 | AUD-001…016, 017…033 (see the table below) |
+| Partially closed | 0 | — |
+| Open, blocked on something outside this repository | 2 | AUD-032 §10 benchmark, AUD-033 branch consolidation |
 
-The previously claimed "all findings remediated" is not accurate. AUD-013 and
-AUD-014 remain open, and AUD-004 leaves one live readiness loophole.
+Every finding in both audit rounds is closed with a reproduction test except the two
+listed. Neither is a code defect:
+
+- **§10 benchmark (AUD-032)** needs an authorised benchmark application and genuinely
+  independent agents. Fabricating parity evidence against fixtures would be the
+  failure the audit was written to prevent, so it stays blocked and is reported as
+  blocked.
+- **Branch consolidation (AUD-033)** needs a maintainer decision: `main` holds two
+  files from an unrelated root commit, and `arena/…` holds the entire 88-commit
+  history with no common ancestor. Choosing which history survives is not a decision
+  an agent should make, and it cannot be made reversible once pushed.
+
+The earlier claims in this document that "all findings were remediated", and later
+that AUD-013 and AUD-014 were open, were both wrong at the time they were written.
+The per-finding sections were kept as the record; this table was not.
 
 ## Closed
 
@@ -77,7 +90,7 @@ metadata on `action=update`, never on `create`, so nothing was ever stamped.
 Creation now records it. `a_reference_change_marks_records_for_revalidation` fails
 if the invalidation or the G07 block is removed.
 
-### AUD-016 — vendor reproducibility — substantially closed
+### AUD-016 — vendor reproducibility — FIXED
 
 `vendor.lock.json` binds every crate's archive and content digests and
 `verify-vendor.py --strict` fails the job on any mismatch. The remaining gap was the
@@ -89,10 +102,18 @@ the archive was produced from) alongside the archive, and `checkout-vendor` refu
 to extract unless that digest matches the lockfile of the commit being built. A
 stale or substituted archive now fails loudly instead of building.
 
-Still not fully closed: the archive is addressed by branch rather than by an
-immutable tag or digest in the ref itself, so the guarantee depends on the digest
-check rather than on content addressing. A published tag per digest would remove
-that dependence.
+That digest check was sound but was the *only* thing tying a build to the reviewed
+set: the ref it resolved was a mutable branch tip, so the guarantee lived entirely in
+the comparison. The archive is now addressed by content —
+`refs/tags/vendor-deps-<lockfile digest>` — and `checkout-vendor` fetches that tag,
+so the ref a build resolves is the reviewed set. The digest comparison remains as an
+independent second check, and a missing tag fails the job rather than silently
+falling back to the branch.
+
+`publish-vendor.py` creates the tag and refuses to rewrite one that already exists:
+a published digest tag that could be moved would be a branch by another name. The
+existing archive was tagged at its current commit before the fetch was changed, so
+builds did not break in between.
 
 ## Open
 

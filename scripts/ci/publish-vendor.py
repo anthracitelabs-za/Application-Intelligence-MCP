@@ -25,7 +25,7 @@ TOKEN = os.environ["GH_TOKEN"]
 LOG = "/tmp/job-log.txt"
 
 
-def api(method, path, payload=None):
+def api(method, path, payload=None, allow_missing=False):
     request = urllib.request.Request(
         f"https://api.github.com/repos/{REPOSITORY}{path}",
         method=method,
@@ -40,6 +40,10 @@ def api(method, path, payload=None):
         with urllib.request.urlopen(request, timeout=120) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
+        # `allow_missing` is for the "does this ref already exist" question, where a
+        # 404 is an answer rather than a failure.
+        if allow_missing and error.code == 404:
+            return None
         detail = error.read().decode(errors="replace")[:2000]
         raise RuntimeError(f"{method} {path} -> {error.code}: {detail}") from None
 
@@ -81,6 +85,30 @@ def cargo_lock_digest():
 
     with open("Cargo.lock", "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
+
+
+def publish_tag(commit, lock_digest):
+    """Publish the immutable `vendor-deps-<digest>` tag that builds fetch.
+
+    AUD-016: the branch is mutable by design — it is republished whenever the
+    dependency set changes — so a build that fetches the branch tip is trusting
+    whatever was pushed last. The tag names the Cargo.lock the archive was produced
+    from and never moves, so the ref a build resolves *is* the reviewed set. The
+    digest check in checkout-vendor stays as an independent second line.
+
+    Creating the tag is idempotent: re-running the job for a lockfile already
+    published leaves the existing tag alone rather than rewriting it.
+    """
+    ref = f"refs/tags/vendor-deps-{lock_digest}"
+    existing = api("GET", f"/git/ref/{ref}", allow_missing=True)
+    if existing:
+        if existing["object"]["sha"] != commit:
+            raise SystemExit(
+                f"{ref} already points at {existing['object']['sha']}, not {commit}; "
+                "a published digest tag must never be rewritten"
+            )
+        return
+    api("POST", "/git/refs", {"ref": ref, "sha": commit})
 
 
 def publish_tree(entries, base, message):
@@ -215,7 +243,10 @@ def main():
     )
     print(f"archive is {index} chunks", file=sys.stderr)
     commit = publish_tree(entries, base, "vendor: cargo dependencies for offline builds")
-    print(f"published dependency archive as {commit}")
+    lock_digest = cargo_lock_digest()
+    # AUD-016: the tag is what builds actually fetch, so it must exist.
+    publish_tag(commit, lock_digest)
+    print(f"published dependency archive as {commit}, tagged vendor-deps-{lock_digest}")
     return 0
 
 

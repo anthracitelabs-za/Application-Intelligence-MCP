@@ -1,5 +1,5 @@
 name: Check out vendored dependencies
-description: Materialises the `vendor/` directory from the vendor-deps branch
+description: Materialises the `vendor/` directory from the digest-addressed vendor tag
 
 runs:
   using: composite
@@ -9,22 +9,26 @@ runs:
       working-directory: ${{ github.workspace }}
       run: |
         set -euo pipefail
-        git fetch -q origin vendor-deps
-        tmp="$(mktemp -d)"
-        # AUD-016: bind the archive to this commit's lockfile. `vendor-deps` is a
-        # mutable branch, so fetching its tip makes the build depend on whatever
-        # was published last — a different archive would be used without any
-        # signal. The published manifest records the Cargo.lock digest the archive
-        # was produced from; if it does not match this checkout, stop.
-        published="$(git show FETCH_HEAD:cargo-lock.digest 2>/dev/null || true)"
+        # AUD-016: address the archive by content, not by branch tip. `vendor-deps`
+        # is mutable, so fetching it resolves to whatever was published last and the
+        # ref carries no guarantee at all. The vendoring job publishes an immutable
+        # `vendor-deps-<lockfile digest>` tag; fetching that tag means the ref we
+        # resolve *is* the reviewed dependency set. The digest comparison below stays
+        # as an independent second check, so a mis-tagged archive still fails.
         expected="$(sha256sum Cargo.lock | cut -d' ' -f1)"
+        if ! git fetch -q origin "refs/tags/vendor-deps-$expected:refs/tags/vendor-deps-$expected" 2>/dev/null; then
+          echo "::error::no vendor archive is published for Cargo.lock $expected (expected tag vendor-deps-$expected). Run the vendor-publish job for this lockfile."
+          exit 1
+        fi
+        tmp="$(mktemp -d)"
+        published="$(git show "refs/tags/vendor-deps-$expected:cargo-lock.digest" 2>/dev/null || true)"
         if [ "$published" != "$expected" ]; then
           echo "::error::vendor-deps archive was built from Cargo.lock $published, but this commit locks $expected. Republish the dependency set for this lockfile."
           exit 1
         fi
-        parts="$(git show FETCH_HEAD:vendor-deps.zip.parts)"
+        parts="$(git show "refs/tags/vendor-deps-$expected:vendor-deps.zip.parts")"
         for index in $(seq 0 $((parts - 1))); do
-          git show "FETCH_HEAD:vendor-deps.zip.part$(printf '%03d' "$index")" >> "$tmp/vendor-deps.zip"
+          git show "refs/tags/vendor-deps-$expected:vendor-deps.zip.part$(printf '%03d' "$index")" >> "$tmp/vendor-deps.zip"
         done
         python3 - "$tmp/vendor-deps.zip" <<'EXTRACT'
         import sys, zipfile
