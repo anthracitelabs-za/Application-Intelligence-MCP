@@ -499,14 +499,23 @@ def main() -> int:
                   f"{', '.join(carried)}")
             # They are recorded, not absent. `missing` means the manifest cannot name the
             # artifact at all; a digest carried from the run that built it is a name.
-            carried_paths = {manifest["artifacts"][name]["path"] for name in carried}
-            manifest["missing"] = [path for path in manifest["missing"]
-                                   if path not in carried_paths]
+            # `missing` is recomputed from what the manifest names, not filtered from a
+            # previous list that was itself built from files present on that host.
         if previous.get("build_outputs_recorded"):
             manifest["build_outputs_recorded"] = previous["build_outputs_recorded"]
     if args.image_digest:
         manifest["image"]["image_digest"] = args.image_digest
 
+    # `missing` describes artifacts the manifest cannot name at all — no path, no digest.
+    # It is not a list of files absent from this host. build() can only see local files, so
+    # its list named every build output the moment they were recorded from the host that
+    # produced them, and a digest carried forward from the acceptance run is a name.
+    manifest["missing"] = sorted(
+        relative for name, relative in FROZEN_FILES.items()
+        if name not in manifest["artifacts"])
+
+    # The digest covers everything above it, including `missing`, so it is computed last.
+    manifest["digest"] = manifest_digest(manifest)
 
     text = json.dumps(manifest, indent=2) + "\n"
     if args.out:
