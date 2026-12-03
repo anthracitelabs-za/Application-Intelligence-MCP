@@ -141,7 +141,23 @@ jobs:
           cargo audit --json > audit.json || true
           python3 scripts/ci/audit-summary.py audit.json
       - name: Dependency and licence policy
-        run: cargo deny --all-features check bans licenses sources advisories
+        # Written into the job log, which is the only diagnostics channel here.
+        # A policy violation and an unfetchable advisory database both fail, but
+        # they are different problems and must be distinguishable.
+        run: |
+          set -euo pipefail
+          status=0
+          cargo deny --all-features check bans licenses sources advisories 2>&1 | tee /tmp/deny.txt || status=$?
+          if [ "$status" != 0 ]; then
+            echo "--- cargo-deny output ---"
+            grep -viE "^\s*$" /tmp/deny.txt | tail -40 || true
+            if grep -qiE "failed to (fetch|load|clone)|advisory database" /tmp/deny.txt; then
+              echo "::error::cargo-deny could not read its advisory database, so no policy was evaluated"
+            else
+              echo "::error::dependency or licence policy violation (see output above)"
+            fi
+          fi
+          exit "$status"
       - name: Software composition inventory
         run: |
           set -euo pipefail
