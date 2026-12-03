@@ -1,12 +1,12 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "492d329bebb6630220372ec6d745abf6268f5db3",
+    "commit": "097cae974093c8b1dfd5407d892ba3bb9f61762e",
     "branch": "integration/main-consolidation",
-    "tree": "eaf019b6eec57f8bb0cf0fe4ceef686f60f3aa46",
+    "tree": "6fe3176a7cd1a8a267748d19fdf93e035e9b21db",
     "dirty": false,
-    "source_tree_sha256": "69beef0df0c95f011614aba37ae09d402838d284ef94bb358ea3ab798d0f0ff4",
-    "tracked_files": 155
+    "source_tree_sha256": "250965876a4e517749290c6a301bd42d1edbfd1a4fbab20217eab8b63f5596f7",
+    "tracked_files": 156
   },
   "artifacts": {
     "mcp_manifest": {
@@ -156,8 +156,8 @@
     },
     "acceptance_workflow": {
       "path": ".github/workflows/acceptance-environment.yml",
-      "sha256": "f2c339fab2f51d1ec09005ef1a49732fa3dc4ddc7483f31a8028a7c5b47bf04f",
-      "bytes": 19306
+      "sha256": "1503b335111d5854f963264d4bd5c898871cee4a80716b139e8536ae609f2a9d",
+      "bytes": 19696
     },
     "platform_workflow": {
       "path": ".github/workflows/platform-rehearsal.yml",
@@ -184,11 +184,6 @@
       "sha256": "3810c6d4378f8259c74e4378b591ccf9444a069aa0a6f601971c8158d1374654",
       "bytes": 1641
     },
-    "mcp_binary": {
-      "path": "target/release/application-intelligence-mcp",
-      "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
-      "bytes": 6754032
-    },
     "reference_1_1_0": {
       "path": "benchmark/level1/versions/1.1.0/target/release/ledgerctl",
       "sha256": "5732aa58a78447ca8401f44eda45772c42a45bf75ed37468afa5821335c80c6c",
@@ -198,6 +193,11 @@
       "path": "benchmark/level1/reference/target/release/ledgerctl",
       "sha256": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9",
       "bytes": 496096
+    },
+    "mcp_binary": {
+      "path": "target/release/application-intelligence-mcp",
+      "sha256": "9cb73a050c733ed9047fd2a00a40ecfd159b5c19af619ddfaf50185e91e5acb9",
+      "bytes": 6754032
     }
   },
   "toolchain": {
@@ -242,12 +242,12 @@
     "required_semantic_criteria": 6,
     "consumer_minimum_cited_claims": 12
   },
+  "build_producer": "host:Linux 6.1.158+ x86_64",
   "missing": [],
-  "digest": "ca709d5b5a0d86a001443dcbd1522cbd94a6580f29d1169ca9b7e7da57eff6ca",
+  "digest": "8862ea5917254cc333091776134061a7f817681afb957f77a7195897d9f47b8f",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47178769074, inside the pinned image",
     "producer": "sha256:c764e87db0faf288a6c83ab43acdfd24bfa3d2d2f698a4686c69dce1e5579a7f",
-    "note": "these digests describe the executables built and executed in that image. The build is not byte-reproducible across image builds \u2014 the base tag floats \u2014 so `producer` is what decides whether executable bytes are comparable; elsewhere the source digest carries the identity."
-  },
-  "build_producer": "host:Linux 6.1.158+ x86_64"
+    "note": "these digests describe the executables built and executed in that image. The build is not byte-reproducible across image builds \u2014 the base tag floats \u2014 so `producer` decides whether executable bytes are comparable; elsewhere the source digest carries the identity."
+  }
 }
