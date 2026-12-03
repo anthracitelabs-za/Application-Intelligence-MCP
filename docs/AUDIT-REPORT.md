@@ -184,10 +184,46 @@ any correction was attempted.
 | ID | State | Evidence |
 |---|---|---|
 | AUD-019 | **Fixed** | `export` staged and verified before replacement; two tests reproduce the original destruction |
-| AUD-017, 018, 020, 021, 023 | Verified, open | see below |
+| AUD-017 | **Fixed** | one governing verdict; later failure revokes a pass; cross-build evidence rejected |
+| AUD-020, 023 | **Fixed** | staleness measured against project metadata; G03 numerator counts only mandatory evidence |
+| AUD-018, 021 | Verified, open | see below |
 | AUD-004/022, 024, 026, 027, 030, 031 | Verified, open | |
 | AUD-025, 016/029, 028 | Verified, open | |
 | AUD-032 | In progress | this document |
+
+### AUD-017 — governing verdict — FIXED
+
+Reproduced first. A mandatory test passed at 10:00 and failed at 12:00 against the
+same build; `validate` still answered `lifecycle: successor_verified`,
+`mandatory_tests_passed: 1`. The verdicts table is append-only history (one row per
+result, keyed by `result_id`), but the gates asked `EXISTS (... outcome = 'passed')`
+— "was this ever passed". Three separate queries answered readiness that way, and a
+fourth, `governing_verdict`, answered it correctly and was read by nothing but the
+ingest response.
+
+`mandatory_test_verdicts` is now the single source: every mandatory test, those whose
+governing verdict is a pass, and those whose governing result fails. G08, the
+successor block and the failure text all read it, so revocation happens everywhere at
+once. G08 names the revoked tests, because a number going down does not say why.
+
+Verification also requires one build. Two mandatory tests passing against
+`2.0.0-a` and `2.0.0-b` used to produce a verified successor — evidence about two
+different programs assembled into a claim about neither. `governing_successor_builds`
+now detects the mixture and G08 fails.
+
+Two adjacent defects surfaced through the new tests, both documented behaviour that
+was never enforced:
+
+* `governing_verdict`'s doc comment says a stale pass does not govern; the query had
+  no `stale = 0` filter. Added. Ingestion now reads the row it just wrote
+  (`latest_verdict_any`), otherwise declaring an outdated build failed with
+  "verdict was written but cannot be read back".
+* Two fixtures depended on ordering nothing enforced — an unexecuted result with no
+  `executed_at` sorted above the pass that followed it.
+
+Regressions: `a_later_failure_revokes_an_earlier_pass` (RT-01) and
+`results_from_different_successor_builds_cannot_be_combined` (RT-02). Each fails
+when its fix is reverted.
 
 ### AUD-019 — destructive export — FIXED
 
