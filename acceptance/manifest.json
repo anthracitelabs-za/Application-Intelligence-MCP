@@ -1,12 +1,12 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "b96994b1bf5c4199d2e81776be203fce60b47703",
+    "commit": "19fdf9fc32a59a34c3b44b5aeaa345f71fd5251a",
     "branch": "integration/main-consolidation",
-    "tree": "2ca7d0724275176ba3c46ecd871e16cc89008b3b",
-    "dirty": true,
-    "source_tree_sha256": "8ebe81648fc65ce27bc73e8e5a7a4a24412bb42219da1c8b830bf6143cb7c744",
-    "tracked_files": 138
+    "tree": "bebb380eba606bf35f13ced1ecc2671f9312038b",
+    "dirty": false,
+    "source_tree_sha256": "55ab9c0ed9852dcb50bf853aae8f48dd555e2b68239f207db16214d33986ad35",
+    "tracked_files": 140
   },
   "artifacts": {
     "mcp_binary": {
@@ -136,13 +136,13 @@
     },
     "distribution": {
       "path": "acceptance/distribute.py",
-      "sha256": "7b6f4640fd23b0916639e72aa6f5da16f3245dea2d011cf254a2f41753fef31f",
-      "bytes": 28007
+      "sha256": "b494fd9ced133f7c63ad02ec1e568faa3962f6413bf6fbad8d4ff2218485c87d",
+      "bytes": 30786
     },
     "bundle_verifier": {
       "path": "acceptance/verify-bundle.py",
-      "sha256": "523cca5b1f952de2dd163909f88e26b11822143968f630577fec522bb3fd6856",
-      "bytes": 5354
+      "sha256": "737a89fe6e86d56f39d5dc580f3525204e3452801108ced7788caf3e771b7e98",
+      "bytes": 7172
     },
     "master_skill": {
       "path": "skills/application-investigation/SKILL.md",
@@ -237,5 +237,5 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "dda826dbd6b543c05b78b5a044272fad59191673b913a66d1a5a6469b5ed7903"
+  "digest": "34fc3e23d9b53765c014c45ef65c2be571a3ed98a71ab645521474405bb56e02"
 }
