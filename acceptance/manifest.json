@@ -1,11 +1,11 @@
 {
   "schema": "application-intelligence/acceptance-manifest@2",
   "candidate": {
-    "commit": "f7d19e7f68c80e7276d1de2f9c2f47285fe1251b",
+    "commit": "d8998241a08abb44c2fa7a9f81a6d769a47fd07c",
     "branch": "integration/main-consolidation",
-    "tree": "9d8040ef9650e3addb7daac401e25a186953f8a2",
+    "tree": "fe52c0082e6ea84bbc7f67e30354514f262461c4",
     "dirty": false,
-    "source_tree_sha256": "757f3704bde353aabb4900ffe139a7b1b9399f459bbab6f4edded4b22445f2cd",
+    "source_tree_sha256": "c9124d094858c92cbba9969399af623ee8f44d2936c4126e0bab418f2e73f3f2",
     "tracked_files": 155
   },
   "artifacts": {
@@ -243,7 +243,7 @@
     "consumer_minimum_cited_claims": 12
   },
   "missing": [],
-  "digest": "7cad95ba574d64f6c92302f524e1edd5e203d886ac5cecbf82827e9f31ae7f5f",
+  "digest": "39e53f8773ff5c2f2051bd27388567df1c87b4d489670cf6410065f971fd7c02",
   "build_outputs_recorded": {
     "where": "acceptance-environment run 47163551107, inside the pinned image",
     "note": "these digests are the executables that run built by the same image the execution chain and the bundles run in"
