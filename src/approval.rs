@@ -308,11 +308,12 @@ pub fn new_secret() -> Result<String> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        // `write!` into a String cannot fail, and the alternative is `format!` per byte.
+        let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{byte:02x}"));
+    }
+    out
 }
 
 /// Write the key without ever leaving it world-readable.
@@ -361,14 +362,6 @@ fn write_secret_file(path: &Path, secret: &str) -> Result<()> {
     Ok(())
 }
 
-/// 0600 on Unix.
-#[cfg(unix)]
-pub fn restrict_file_acl(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
 /// Windows: replace the inherited DACL with one granting the current user alone.
 ///
 /// Done by invoking `icacls`, which ships with Windows, rather than by binding
@@ -397,8 +390,11 @@ pub fn restrict_file_acl(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// 0600 on Unix.
 #[cfg(not(windows))]
-pub fn restrict_file_acl(_path: &Path) -> Result<()> {
+pub fn restrict_file_acl(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     Ok(())
 }
 

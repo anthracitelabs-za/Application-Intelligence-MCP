@@ -121,28 +121,80 @@ jobs:
           cat /tmp/fmt.diff
           python3 scripts/ci/annotate-fmt.py < /tmp/fmt.diff || true
           exit 1
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      # The whole suite runs, including the acceptance gates. Running named test
-      # targets is how AT coverage silently stops being enforced: clippy checks
-      # that tests compile, never that they execute.
-      - name: Test suite
-        run: cargo test --all-targets -- --test-threads=4
-      - name: Test execution report
-        if: always()
+      # One step that runs every analyser and reports every failure at once.
+      #
+      # The previous shape was three steps in sequence, so the first failure ended the
+      # job: fixing a formatting nit revealed a clippy warning, then a compile error, then
+      # a test failure, one push at a time, each one a full CI round trip. Nothing about
+      # the tools requires that ordering. Each runs, each result is recorded, and the step
+      # fails at the end if any of them failed -- the failure semantics are unchanged, only
+      # the number of round trips.
+      #
+      # Diagnostics go to the job summary as well as to annotations, because the summary
+      # is returned verbatim by the API and the log archive may not be reachable.
+      - name: Lints, compile and tests
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p target/reports
-          # Re-run with --no-fail-fast so the artifact records every test, not just
-          # the first failing target. Failures here do not mask the suite result.
-          cargo test --all-targets --no-fail-fast 2>&1 | tee target/reports/tests.txt
-          grep -E "^test result:" target/reports/tests.txt | tee target/reports/summary.txt
+          status=0
+
+          echo "== clippy" | tee target/reports/summary.txt
+          if cargo clippy --all-targets --all-features -- -D warnings \
+               > target/reports/clippy.txt 2>&1; then
+            echo "clippy: clean" | tee -a target/reports/summary.txt
+          else
+            status=1
+            echo "clippy: FAILED" | tee -a target/reports/summary.txt
+            python3 scripts/ci/annotate-cargo.py < target/reports/clippy.txt || true
+          fi
+
+          # --no-fail-fast keeps going after the first failing test target, so the report
+          # holds every failing target rather than the alphabetically first one.
+          echo "== tests" | tee -a target/reports/summary.txt
+          if cargo test --all-targets --no-fail-fast -- --test-threads=4 \
+               > target/reports/tests.txt 2>&1; then
+            echo "tests: passed" | tee -a target/reports/summary.txt
+          else
+            status=1
+            echo "tests: FAILED" | tee -a target/reports/summary.txt
+            # Compile errors and assertion failures are both possible here; the annotator
+            # understands cargo diagnostics, and the failing test names are listed for
+            # the reader.
+            python3 scripts/ci/annotate-cargo.py < target/reports/tests.txt || true
+            grep -E "^test .* FAILED|^failures:$" target/reports/tests.txt \
+              | head -n 50 | tee -a target/reports/summary.txt || true
+          fi
+
+          grep -E "^test result:" target/reports/tests.txt \
+            | tee -a target/reports/summary.txt || true
+
+          {
+            echo "## Lints, compile and tests"
+            echo '```'
+            cat target/reports/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$status" -ne 0 ]; then
+            # The first 120 lines of each tool's output is enough to diagnose a compile
+            # error in full; a truncated summary is still far better than an exit code.
+            for file in clippy tests; do
+              [ -s "target/reports/$file.txt" ] || continue
+              {
+                echo "### $file (first 120 lines)"
+                echo '```'
+                head -n 120 "target/reports/$file.txt"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            done
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-report
           path: target/reports/
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # AUD-039: the Level 1 benchmark apparatus is verified as a required check.
   #
@@ -421,12 +473,33 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clone pinned upstream revisions
         run: ./scripts/upstream/fetch.sh
-      - name: Integration contract tests
-        run: cargo test --test upstream_contract -- --nocapture
-      - name: REA operates and exposes MCP tools
-        run: ./scripts/upstream/verify-rea.sh
-      - name: Unwind coverage parity
-        run: ./scripts/upstream/verify-unwind.sh
+      # All three run even when one fails. They are independent checks against
+      # independent upstreams, and stopping at the first turned one broken contract into
+      # three CI round trips before the second problem was visible.
+      - name: Upstream integration checks
+        run: |
+          set -uo pipefail
+          status=0
+          run() {
+            name="$1"; shift
+            if "$@" > "/tmp/$name.log" 2>&1; then
+              echo "$name: passed"
+            else
+              status=1
+              echo "::error::$name failed"
+              cat "/tmp/$name.log"
+              {
+                echo "### $name failed"
+                echo '```'
+                tail -n 80 "/tmp/$name.log"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          run contract cargo test --test upstream_contract -- --nocapture
+          run rea ./scripts/upstream/verify-rea.sh
+          run unwind ./scripts/upstream/verify-unwind.sh
+          exit "$status"
 
   release:
     # AUD-028: each target builds on the runner that can actually produce it. The
