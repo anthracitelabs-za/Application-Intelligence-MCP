@@ -1584,6 +1584,36 @@ impl Store {
         Ok(changed)
     }
 
+    /// REV-012: atomically transitions the project's `reference_build` in a single
+    /// SQLite transaction so metadata, record invalidation, and verdict invalidation
+    /// can never be left half-applied after an interruption.
+    ///
+    /// Returns `(invalidated_records, invalidated_verdicts)`.
+    pub fn transition_reference_build(&mut self, current_build: &str) -> Result<(usize, usize)> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let invalidated_records = tx.execute(
+            "UPDATE records SET revalidate = 1
+             WHERE project = ?1 AND revalidate = 0 AND kind IN
+                 ('evidence','requirement','contract','entity','inventory','claim')
+               AND COALESCE(observed_build, '') <> '' AND observed_build <> ?2",
+            params![self.project, current_build],
+        )?;
+        tx.execute(
+            "INSERT INTO project_meta (project, key, value, updated_at) VALUES (?1, 'reference_build', ?2, ?3)
+             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![self.project, current_build, now()],
+        )?;
+        let invalidated_verdicts = tx.execute(
+            "UPDATE verdicts SET stale = 1
+             WHERE project = ?1 AND reference_build <> '' AND reference_build <> ?2",
+            params![self.project, current_build],
+        )?;
+        tx.commit()?;
+        Ok((invalidated_records, invalidated_verdicts))
+    }
+
     /// Records awaiting revalidation, with their identifiers.
     ///
     /// A count tells the investigator that work remains; the identifiers tell them
