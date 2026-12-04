@@ -203,21 +203,25 @@ jobs:
         # The individual steps above are allowed to continue so that one run reports every
         # problem. This step is the verdict: it fails the job exactly when one of them did,
         # so nothing is weakened, only batched.
+        #
+        # `.conclusion`, not `.outcome`: for a step with `continue-on-error`, `outcome` is
+        # the raw result and reads "failure" even where the step passed and was tolerated.
+        # Reading `outcome` made this gate fail on a fully green run.
         if: always()
         run: |
           set -uo pipefail
           failed=""
-          # Only steps that exist in this job are consulted: a reference to a step id
-          # that does not exist evaluates to the empty string, which would fail the job
-          # for a reason unrelated to any check.
-          for outcome in \
-            "${{ steps.wfparse.outcome }}" \
-            "${{ steps.fmt.outcome }}" \
-            "${{ steps.lints.outcome }}"; do
-            case "$outcome" in
-              success) ;;
-              *) failed="$failed $outcome" ;;
-            esac
+          declare -A results=(
+            [wfparse]="${{ steps.wfparse.conclusion }}"
+            [fmt]="${{ steps.fmt.conclusion }}"
+            [lints]="${{ steps.lints.conclusion }}"
+          )
+          for name in wfparse fmt lints; do
+            result="${results[$name]}"
+            echo "$name: ${result:-did not run}"
+            if [ "$result" != "success" ]; then
+              failed="$failed $name(${result:-missing})"
+            fi
           done
           if [ -n "$failed" ]; then
             echo "::error::a required check did not pass:$failed"
