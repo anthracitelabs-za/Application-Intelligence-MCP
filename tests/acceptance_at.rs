@@ -1009,6 +1009,84 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
     );
 }
 
+/// REV-002: withheld bytes must not reach a package by any route.
+///
+/// The artifact copy is the obvious route and was already closed. The subtle one is the
+/// evidence record: `observation` is free text written by the investigating agent, so it
+/// can quote the withheld content, and `knowledge.jsonl` carried every record's body into
+/// the package. Listing only the hash while shipping the bytes in a neighbouring record is
+/// disclosure with extra steps.
+#[test]
+fn withheld_bytes_do_not_reach_a_package_through_a_derived_record() {
+    let dir = workspace("at12c");
+    let secret_text = "CUSTOMER-SECRET-MARKER-7f3a9b";
+    std::fs::write(dir.join("secret.bin"), secret_text.as_bytes()).unwrap();
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let artifact = ingest(
+        &mut client,
+        "p",
+        "artifact",
+        json!({ "path": "secret.bin" }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+
+    // The investigator records what it saw, quoting the bytes. This is exactly what an
+    // agent does, and it is not malicious: the work has to be described somewhere.
+    ingest(
+        &mut client,
+        "p",
+        "evidence",
+        json!({
+            "title": "Observed configuration blob",
+            "source": "binary",
+            "source_locator": "secret.bin",
+            "artifact_hash": sha256,
+            "collection_method": "read by hand",
+            "summary": format!("the blob contains {secret_text}"),
+            "raw": { "blob": secret_text }
+        }),
+    );
+
+    let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let package_dir = std::path::PathBuf::from(package["package_dir"].as_str().unwrap());
+
+    // Nothing in the package contains the withheld bytes.
+    let mut offenders = Vec::new();
+    let mut pending = vec![package_dir.clone()];
+    while let Some(path) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if std::fs::read(&path)
+                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(secret_text))
+            {
+                offenders.push(path.display().to_string());
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "withheld bytes must not reach the package through any file: {offenders:?}"
+    );
+
+    // The evidence record still exists, still names the artifact and is still redacted:
+    // completeness is reported honestly rather than by pretending the analysis is absent.
+    let knowledge = std::fs::read_to_string(package_dir.join("knowledge.jsonl")).unwrap();
+    assert!(
+        knowledge.contains(&sha256),
+        "the redacted record still names the withheld artifact"
+    );
+    assert!(
+        knowledge.contains("withheld"),
+        "the redaction is stated in the package rather than silent"
+    );
+}
+
 /// The traceability document is only useful if it names tests that exist. Every
 /// backticked `at_…` identifier in it must correspond to a real test function,
 /// so renaming a test cannot silently orphan a documented claim.

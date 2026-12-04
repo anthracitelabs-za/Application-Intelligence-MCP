@@ -109,7 +109,18 @@ jobs:
       - name: Cargo.lock checksums are not placeholders
         run: python3 scripts/ci/lock-digests.py --check
       - name: Formatting
-        run: cargo fmt --check
+        # The failure has to explain itself: a "Diff in src/foo.rs:12" in a log that
+        # cannot be downloaded turns a formatting nit into a blocked release. The diff is
+        # captured, annotated per line, and still fails the job.
+        run: |
+          set -uo pipefail
+          if cargo fmt --check > /tmp/fmt.diff 2>&1; then
+            echo "rustfmt is satisfied"
+            exit 0
+          fi
+          cat /tmp/fmt.diff
+          python3 scripts/ci/annotate-fmt.py < /tmp/fmt.diff || true
+          exit 1
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
       # The whole suite runs, including the acceptance gates. Running named test
