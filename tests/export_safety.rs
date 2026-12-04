@@ -433,3 +433,47 @@ fn rev008_generic_manifest_and_other_projects_are_protected_from_export_replacem
         "exporting into another project's directory must be refused: {cross}"
     );
 }
+
+/// REV-006: internal checksum consistency (`intact`) must be distinguished from
+/// externally established authenticity (`authentic`) via `package_digest`.
+#[test]
+fn rev006_package_identity_distinguishes_internal_consistency_from_authenticity() {
+    let dir = workspace("rev006");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+
+    let exported = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let pkg_dir = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
+    let digest = exported["package_digest"]
+        .as_str()
+        .expect("export must return package_digest")
+        .to_string();
+    assert_eq!(digest.len(), 64, "package_digest must be a SHA-256 hex string");
+
+    // Without an external digest, `intact` is true and `authentic` is null (unknown).
+    let unauthenticated =
+        application_intelligence_mcp::export::verify_package_with_identity(&pkg_dir, None).unwrap();
+    assert_eq!(unauthenticated["intact"], json!(true));
+    assert!(unauthenticated["authentic"].is_null());
+
+    // With the matching external digest, both `intact` and `authentic` are true.
+    let authenticated = application_intelligence_mcp::export::verify_package_with_identity(
+        &pkg_dir,
+        Some(&digest),
+    )
+    .unwrap();
+    assert_eq!(authenticated["intact"], json!(true));
+    assert_eq!(authenticated["authentic"], json!(true));
+
+    // With a wrong external digest (e.g. after package + checksums.json substitution),
+    // `authentic` is false even when the package is internally consistent.
+    let wrong_digest = "0".repeat(64);
+    let substituted = application_intelligence_mcp::export::verify_package_with_identity(
+        &pkg_dir,
+        Some(&wrong_digest),
+    )
+    .unwrap();
+    assert_eq!(substituted["intact"], json!(true));
+    assert_eq!(substituted["authentic"], json!(false));
+}
+

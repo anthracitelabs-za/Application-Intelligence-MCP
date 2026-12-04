@@ -37,6 +37,9 @@ struct Manifest<'a> {
 #[derive(Debug, Serialize)]
 pub struct ExportReport {
     pub package_dir: String,
+    /// Deterministic SHA-256 of `checksums.json`, uniquely identifying the entire
+    /// package tree for external authenticated handoff (REV-006).
+    pub package_digest: String,
     pub files: Vec<String>,
     pub total_bytes: u64,
     pub coverage_pct: u32,
@@ -366,6 +369,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             "files": checksums,
         }))?
     );
+    let package_digest = crate::ids::sha256_hex(checksum_text.as_bytes());
     crate::store::write_atomic(
         &package_dir.join("checksums.json"),
         checksum_text.as_bytes(),
@@ -373,8 +377,10 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     files.push("checksums.json".to_string());
 
     // The package is complete: verify what was written, then swap it into place.
-    let verified = verify_package(package_dir)?;
-    if verified.get("intact").and_then(Value::as_bool) != Some(true) {
+    let verified = verify_package_with_identity(package_dir, Some(&package_digest))?;
+    if verified.get("intact").and_then(Value::as_bool) != Some(true)
+        || verified.get("authentic").and_then(Value::as_bool) != Some(true)
+    {
         return Err(Error::internal(format!(
             "the staged package did not verify and was not published: {verified}"
         )));
@@ -383,6 +389,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
 
     Ok(ExportReport {
         package_dir: destination.display().to_string(),
+        package_digest,
         files,
         total_bytes,
         coverage_pct: report.coverage_pct,
@@ -566,14 +573,30 @@ fn commit_package(staging: &Path, destination: &Path) -> Result<()> {
 
 /// Re-verifies an exported package against its own checksums.json (AT-13).
 ///
+/// Checks internal checksum consistency (`intact`). To also verify external
+/// authenticity against an expected package digest (REV-006), call
+/// [`verify_package_with_identity`].
+pub fn verify_package(package_dir: &Path) -> Result<Value> {
+    verify_package_with_identity(package_dir, None)
+}
+
+/// Re-verifies an exported package against both its own `checksums.json` (`intact`)
+/// and an optional externally supplied `expected_digest` (`authentic`, REV-006).
+///
 /// The manifest is untrusted input: it is a file a receiving agent could edit.
 /// Every entry is therefore confined to the package directory *after* symlink
 /// resolution, the mandatory package members must all be present and hashed, and
 /// a manifest that verifies nothing is a failure rather than an empty success.
-pub fn verify_package(package_dir: &Path) -> Result<Value> {
+/// Internal consistency (`intact: true`) is never conflated with external
+/// authenticity (`authentic: true`), which requires a matching `expected_digest`.
+pub fn verify_package_with_identity(
+    package_dir: &Path,
+    expected_digest: Option<&str>,
+) -> Result<Value> {
     let checksum_path = package_dir.join("checksums.json");
     let checksums = std::fs::read_to_string(&checksum_path)
         .map_err(|e| Error::invalid(format!("cannot read {}: {e}", checksum_path.display())))?;
+    let package_digest = crate::ids::sha256_hex(checksums.as_bytes());
     let parsed: Value = serde_json::from_str(&checksums)?;
     let files = parsed
         .get("files")
@@ -688,10 +711,38 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
         }));
     }
 
+    // REV-006: distinguish internal consistency (`intact`) from external authenticity
+    // (`authentic`). A tampered package with a recomputed `checksums.json` may be
+    // internally consistent, but its `package_digest` will NOT match the externally
+    // supplied `expected_digest`.
+    let authentic: Value = match expected_digest {
+        Some(expected) => {
+            let expected_norm = expected.trim().to_ascii_lowercase();
+            let digest_matches = expected_norm.len() == package_digest.len()
+                && expected_norm
+                    .bytes()
+                    .zip(package_digest.bytes())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0;
+            if !digest_matches {
+                failures.push(json!({
+                    "file": "checksums.json",
+                    "problem": format!(
+                        "package_digest mismatch (REV-006): expected {expected_norm}, got {package_digest}"
+                    )
+                }));
+            }
+            json!(intact && digest_matches)
+        }
+        None => Value::Null,
+    };
+
     Ok(json!({
         "verified": verified,
         "failures": failures,
         "intact": intact,
+        "package_digest": package_digest,
+        "authentic": authentic,
     }))
 }
 
