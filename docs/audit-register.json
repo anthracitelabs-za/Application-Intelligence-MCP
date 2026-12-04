@@ -318,7 +318,7 @@
         "tests/export_safety.rs::a_corrupted_store_entry_is_refused_rather_than_recorded"
       ],
       "revert_check": "verified",
-      "ci_evidence": "pending: candidate commit under CI",
+      "ci_evidence": "ci run 47407208734 at dba9796: vendor, security, quality, upstream, benchmark-apparatus and release-rehearsal all green. 150 tests passed locally, 0 failed.",
       "remaining_limitations": "The stream is single-pass, so the window between hash and copy is closed, but the source is read while it can still be written by another process; the digest describes what was read, which is the strongest claim available without an exclusive lock. Staging files from a killed process are removed on failure but not swept by a later run; they live under artifacts/staging and are never addressable. Concurrent ingestion of the same artifact by two processes is not tested.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
@@ -1147,7 +1147,7 @@
         "CandidateIntegrityTest"
       ],
       "revert_check": "each image defect was reproduced by the workflow run before its fix",
-      "ci_evidence": "acceptance-environment run 47108536351 on 94550d7: both jobs succeeded. Image built; toolchain verified with a real Ghidra headless analysis; Java 25 satisfied against Ghidra's declared minimum; REA 7.0.0 discovered /opt/ghidra by its own rule and analysed the artifact; import_rea_bundle created evidence and claim records from REA's bundle.",
+      "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796.",
       "remaining_limitations": "This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role."
     }
   ],
