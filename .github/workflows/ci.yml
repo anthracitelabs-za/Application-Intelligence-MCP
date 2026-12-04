@@ -207,10 +207,13 @@ jobs:
         run: |
           set -uo pipefail
           failed=""
+          # Only steps that exist in this job are consulted: a reference to a step id
+          # that does not exist evaluates to the empty string, which would fail the job
+          # for a reason unrelated to any check.
           for outcome in \
+            "${{ steps.wfparse.outcome }}" \
             "${{ steps.fmt.outcome }}" \
-            "${{ steps.lints.outcome }}" \
-            "${{ steps.wfparse.outcome }}"; do
+            "${{ steps.lints.outcome }}"; do
             case "$outcome" in
               success) ;;
               *) failed="$failed $outcome" ;;
