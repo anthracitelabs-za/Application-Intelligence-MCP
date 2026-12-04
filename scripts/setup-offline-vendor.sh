@@ -28,9 +28,10 @@ else
     "https://github.com/${TOOLCHAIN_REPO}" "$workdir/toolchain"
   git -C "$workdir/toolchain" sparse-checkout set "toolchains/${TOOLCHAIN_VERSION}"
   git -C "$workdir/toolchain" checkout -q
-  archive="$workdir/rust.tar.xz"
-  cat "$workdir"/toolchain/toolchains/"${TOOLCHAIN_VERSION}"/rust-*.tar.xz.part* > "$archive"
-  ( cd "$workdir/toolchain/toolchains/${TOOLCHAIN_VERSION}" \
+  archive_dir="$workdir/toolchain/toolchains/${TOOLCHAIN_VERSION}"
+  archive="${archive_dir}/rust-${TOOLCHAIN_VERSION}.tar.xz"
+  cat "${archive_dir}"/rust-*.tar.xz.part* > "$archive"
+  ( cd "$archive_dir" \
       && sha256sum --check rust-*.tar.xz.sha256 --status ) \
     || { echo "toolchain archive failed its published checksum" >&2; exit 1; }
   mkdir -p "$workdir/dist"
@@ -45,11 +46,24 @@ fi
 export PATH="${TOOLCHAIN_PREFIX}/bin:${PATH}"
 
 [ -d vendor ] || {
-  echo "materialising vendor/ from vendor-deps"
-  git fetch -q origin vendor-deps
+  echo "materialising vendor/ from digest-addressed vendor-deps tag"
+  expected="$(python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" Cargo.lock)"
+  git fetch -q origin "refs/tags/vendor-deps-${expected}:refs/tags/vendor-deps-${expected}"
+  published="$(git show "refs/tags/vendor-deps-${expected}:cargo-lock.digest" 2>/dev/null || true)"
+  if [ "$published" != "$expected" ]; then
+    echo "vendor-deps archive digest mismatch: expected ${expected}, got ${published}" >&2
+    exit 1
+  fi
   tmp="$(mktemp -d)"
-  git show FETCH_HEAD:vendor-deps.tar > "$tmp/vendor-deps.tar"
-  tar --extract --file "$tmp/vendor-deps.tar" --directory .
+  parts="$(git show "refs/tags/vendor-deps-${expected}:vendor-deps.zip.parts")"
+  for index in $(seq 0 $((parts - 1))); do
+    git show "refs/tags/vendor-deps-${expected}:vendor-deps.zip.part$(printf '%03d' "$index")" >> "$tmp/vendor-deps.zip"
+  done
+  python3 - "$tmp/vendor-deps.zip" <<'EXTRACT'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as bundle:
+    bundle.extractall(".")
+EXTRACT
   rm -rf "$tmp"
 }
 

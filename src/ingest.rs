@@ -717,14 +717,13 @@ fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
     // freely could suppress an inconvenient artifact and then "disclose" it on its own
     // say-so, and an agent that could disclose freely could exfiltrate one.
     //
-    // The token binds to the exact artifact hash, so a decision about one artifact cannot
-    // be replayed against another. A withheld artifact therefore stays withheld through
-    // every export representation — the export copies only what this table marks
-    // disclosed, and nothing in an export can promote it.
+    // The token binds to BOTH the exact disclosure decision (`disclose` vs `withhold`) AND
+    // the exact artifact hash, so an approval to withhold can NEVER authorize disclosure,
+    // and a decision about one artifact cannot be replayed against another.
     let binding = crate::approval::ApprovalBinding {
         project: project.store.project.clone(),
         action: crate::approval::ApprovalAction::ArtifactDisclosure,
-        subject: sha256.clone(),
+        subject: format!("{decision}:{sha256}"),
         reference_build: project.store.meta("reference_build")?,
     };
     let secret = project.store.approval_secret()?;
@@ -732,16 +731,17 @@ fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
         Some(token) if crate::approval::verify(&secret, &binding, token) => {}
         Some(_) => {
             return Err(Error::unauthorized(
-                "the approval_token does not authorise a decision about this artifact. A \
-                 token is bound to one artifact hash; a token for another artifact will not \
-                 verify here (REV-002).",
+                "the approval_token does not authorise this disclosure decision for this \
+                 artifact. A token is bound to one decision ('disclose' or 'withhold'), \
+                 one artifact hash, and one reference build; a token for another decision \
+                 or artifact will not verify here (REV-002).",
             ));
         }
         None => {
             return Err(Error::unauthorized(
                 "recording a disclosure decision requires the owner's approval_token, bound \
-                 to this artifact hash. An investigating agent cannot authorize the release \
-                 of the artifacts it is analysing (REV-002).",
+                 to this decision and artifact hash. An investigating agent cannot authorize \
+                 the release of the artifacts it is analysing (REV-002).",
             ));
         }
     }

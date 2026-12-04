@@ -936,8 +936,39 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
         "a token bound to another artifact must not release this one: {cross}"
     );
 
-    // An explicit approval does release the bytes.
-    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
+    // REV-002: a token minted to WITHHOLD this exact artifact must NEVER authorize
+    // disclosing it.
+    let withhold_token = owner.token(
+        "artifact_disclosure",
+        &format!("withhold:{sha256}"),
+        Some(reference_build),
+    );
+    let substituted = client.call_error(
+        "ingest",
+        json!({
+            "slug": "p",
+            "action": "disclosure",
+            "params": {
+                "sha256": sha256,
+                "decision": "disclose",
+                "decided_by": "product owner",
+                "rationale": "trying to substitute a withhold token for disclosure",
+                "approval_token": withhold_token
+            }
+        }),
+    );
+    assert_eq!(
+        substituted["data"]["code"],
+        json!("unauthorized"),
+        "a token minted for withhold must never authorize disclose: {substituted}"
+    );
+
+    // An explicit approval bound to `disclose:<sha256>` does release the bytes.
+    let token = owner.token(
+        "artifact_disclosure",
+        &format!("disclose:{sha256}"),
+        Some(reference_build),
+    );
     let approved = ingest(
         &mut client,
         "p",
@@ -980,7 +1011,11 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
     // claim it had done nothing (REV-002).
     let owner = OwnerKey::new("p", &dir);
     let reference_build = "1.0.0 (1)";
-    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
+    let token = owner.token(
+        "artifact_disclosure",
+        &format!("withhold:{sha256}"),
+        Some(reference_build),
+    );
     ingest(
         &mut client,
         "p",
