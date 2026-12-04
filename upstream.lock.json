@@ -1,0 +1,44 @@
+{
+  "schema": "application-intelligence/upstream-lock@1",
+  "updated": "2026-12-02",
+  "components": [
+    {
+      "name": "rea",
+      "repository": "https://github.com/morluto/rea",
+      "revision": "af01fb6abe7c1191e672c51a44771a5877df0e35",
+      "package": "rea-agents",
+      "version": "7.0.0",
+      "integrates_via": ["mcp", "cli", "evidence-bundle"],
+      "license": "MIT"
+    },
+    {
+      "name": "rea-reconstruction-companion",
+      "repository": "https://github.com/ShadowSwaps/REA-Reconstruction-Companion",
+      "revision": "9822c4fe5d2c9bd1b9483134378f91caa7ab521e",
+      "integrates_via": ["agent-skill"],
+      "license": "see repository LICENSE"
+    },
+    {
+      "name": "unwind",
+      "repository": "https://github.com/nearform/unwind",
+      "revision": "32f1c80ff39e80bc0ed68f7bff4c716ba588a3d7",
+      "integrates_via": ["coverage-methodology", "scan-manifest-import"],
+      "license": "see repository LICENSE"
+    },
+    {
+      "name": "rmcp",
+      "repository": "https://github.com/modelcontextprotocol/rust-sdk",
+      "revision": "181cb989bd7a146a06bced777a532757fecf12d1",
+      "version": "3.12.0",
+      "integrates_via": ["crate"],
+      "license": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "boring-engineering",
+      "repository": "https://github.com/alvindemesadev/boring-engineering",
+      "revision": "34dae8cd569039f544c34f9553ff33a45a6ce70f",
+      "integrates_via": ["agent-skill"],
+      "license": "MIT"
+    }
+  ]
+}

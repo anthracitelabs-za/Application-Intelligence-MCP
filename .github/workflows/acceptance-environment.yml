@@ -1,0 +1,407 @@
+name: Acceptance environment
+
+# Builds and exercises the acceptance environment on a GitHub-hosted runner.
+#
+# Manual only, plus changes to the files that define the environment. Building a
+# Ghidra-bearing image on every push would cost several minutes for every commit that
+# cannot affect it; the trigger list is exactly the set of inputs the image depends on.
+#
+# Nothing here publishes. No image is pushed to a registry, no release is created.
+on:
+  workflow_dispatch:
+    inputs:
+      run_ghidra_analysis:
+        description: "Analyse a real binary with Ghidra headless (slow)"
+        type: boolean
+        default: true
+  push:
+    paths:
+      - acceptance/**
+      - .github/workflows/acceptance-environment.yml
+      - upstream.lock.json
+      - scripts/upstream/**
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: acceptance-environment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Build the acceptance image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      image_digest: ${{ steps.identity.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the candidate inputs before building
+        id: identity
+        run: |
+          set -euo pipefail
+          {
+            echo "base_image=debian:bookworm-slim"
+            echo "base_digest=$(docker pull -q debian:bookworm-slim | head -1)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "containerfile_sha256=$(sha256sum acceptance/Containerfile | cut -d' ' -f1)"
+            echo "lock_sha256=$(sha256sum upstream.lock.json | cut -d' ' -f1)"
+          } | tee /tmp/candidate-inputs.txt
+          # The digest is written again after the build; this is a placeholder that is
+          # deliberately not a plausible-looking hash.
+          echo "digest=pending" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve published checksums
+        # The development environment cannot reach release-asset hosts, so the digest
+        # is read here, where it can, and published to the run summary. It is recorded
+        # in the Containerfile; a build never proceeds on an unverified download.
+        run: |
+          set -euo pipefail
+          url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz.sha256.txt"
+          if digest="$(curl -fsSL "$url" | awk '{print $1}')"; then
+            echo "jdk_sha256=$digest" | tee -a /tmp/candidate-inputs.txt
+            {
+              echo "## Published checksums"
+              echo "| artifact | sha256 |"
+              echo "|---|---|"
+              echo "| OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz | \`$digest\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=JDK SHA-256::$digest"
+          else
+            echo "::warning title=checksum unavailable::could not read $url"
+          fi
+
+          # Node's published index is the authority on which versions exist. Reading it
+          # here means a wrong pin is reported as "does not exist, here are the real
+          # ones" rather than as a checksum failure that looks like tampering.
+          #
+          # Written with an external script rather than inline python -c: the previous
+          # version used single quotes inside a single-quoted shell string, which ended
+          # the string and left the whole workflow unparseable. That failure produced a
+          # run with no jobs at all, which is not a useful diagnostic.
+          if curl -fsSL https://nodejs.org/dist/index.json -o /tmp/node-index.json; then
+            python3 scripts/ci/node-versions.py /tmp/node-index.json || true
+          else
+            echo "::warning title=node index unavailable::could not read the Node index"
+          fi
+      - name: Build
+        run: |
+          set -euo pipefail
+          docker build \
+            --file acceptance/Containerfile \
+            --tag ai-mcp-acceptance:${{ github.sha }} \
+            --progress plain \
+            . 2>&1 | tee /tmp/build.log
+          digest="$(docker inspect --format '{{.Id}}' ai-mcp-acceptance:${{ github.sha }})"
+          echo "image_digest=$digest"
+          # The job existed to build this image and then discarded its identity. The
+          # digest is what lets a recipient confirm they are running the environment the
+          # acceptance chain ran in, so it is published, not printed into a log.
+          echo "$digest" > /tmp/image-digest.txt
+          echo "::notice title=container image::$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the installed toolchain
+        # The image build runs --quick; this runs the full check, including a real
+        # headless analysis of an ELF binary in the image.
+        run: |
+          set -euo pipefail
+          docker run --rm ai-mcp-acceptance:${{ github.sha }} \
+            verify-environment.sh 2>&1 | tee /tmp/verify.log
+
+      - name: Export the image for the rehearsal jobs
+        run: docker save ai-mcp-acceptance:${{ github.sha }} | gzip -1 > /tmp/acceptance-image.tar.gz
+
+      - name: Retain environment reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-environment
+          path: |
+            /tmp/build.log
+            /tmp/verify.log
+            /tmp/candidate-inputs.txt
+            /tmp/image-digest.txt
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        # The job log is not always retrievable; an annotation always is.
+        if: failure()
+        run: |
+          for f in /tmp/build.log /tmp/verify.log; do
+            [ -f "$f" ] || continue
+            # apt and docker both put the reason on lines starting with E: or ERROR.
+            # Quoting the last 25 lines truncates exactly the part that explains why.
+            reason="$(grep -E '^(E:|ERROR|error:|The following packages|Unable)' "$f" | head -12 | tr '\n' ' ')"
+            [ -z "$reason" ] && reason="$(tail -20 "$f" | tr '\n' ' ')"
+            echo "::error title=$f::$(echo "$reason" | head -c 2500)"
+          done
+
+  chain:
+    name: Artifact to evidence chain
+    needs: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/build.log 2>&1 \
+            || { tail -40 /tmp/build.log; exit 1; }
+
+      - name: Execute the full execution chain inside the image
+        # compiled artifact -> Ghidra -> REA -> evidence -> MCP -> records
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            ai-mcp-acceptance:ci \
+            /repo/acceptance/run-chain.sh 2>&1 | tee /tmp/chain.log
+
+      - name: Retain chain reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-chain
+          path: |
+            /tmp/chain.log
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        if: failure()
+        run: |
+          [ -f /tmp/chain.log ] && echo "::error title=chain::$(tail -30 /tmp/chain.log | tr '\n' ' ' | head -c 3500)"
+
+  distribution:
+    # The bundles are the deliverable, so they are built and exercised on a runner
+    # rather than described. Every step below that can fail, fails the job:
+    #
+    #   * the bundles are generated with the proof pass enabled, which extracts each
+    #     one into an empty directory and runs the commands its own README gives;
+    #   * they are then extracted a second time into directories that are not the
+    #     repository, and verified by their own shipped verifier;
+    #   * the evaluator is executed from the extracted bundle, not from the checkout,
+    #     against rehearsal inputs that are labelled as rehearsal.
+    #
+    # Nothing here is independent acceptance. The evaluator's own report says so, and so
+    # does every log line these steps print.
+    name: Build and prove the role bundles
+    needs: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the MCP and both references
+        # Built inside the acceptance image, not on the bare runner, and for a measured
+        # reason. Three artifacts were rebuilt on ubuntu-latest with the same rustc
+        # 1.100.1, host triple and compiler commit as the machine that froze the
+        # manifest, and none matched: same sizes, different digests. With the GNU
+        # build-id removed and the metadata pinned the difference remained, which leaves
+        # the linker — binutils on a rolling Ubuntu against the Debian bookworm one the
+        # candidate was built with. A rustflag cannot reconcile two linkers, so the build
+        # runs where the toolchain is pinned instead.
+        #
+        # The image is the one this workflow builds and verifies two jobs earlier, and
+        # the one the execution chain runs in, so the bundle is produced by the same
+        # environment that is recorded as the candidate's.
+        run: |
+          set -euo pipefail
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/build.log 2>&1 \
+            || { tail -40 /tmp/build.log; exit 1; }
+          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+            bash -c 'cargo build --release --locked \
+                     && cd benchmark/level1 \
+                     && ./build-reference.sh \
+                     && ./build-1.1.0.sh' 2>&1 | tee /tmp/build-artifacts.log
+          # The mounts are root-owned after the container exits; the later steps run as
+          # the runner user and need to read them.
+          sudo chown -R "$(id -u):$(id -g)" target benchmark/level1/reference/target \
+                                              benchmark/level1/versions/1.1.0/target || true
+          # Prove the artifacts are readable before the next step depends on them.
+          sha256sum target/release/application-intelligence-mcp \
+                    benchmark/level1/reference/target/release/ledgerctl \
+                    benchmark/level1/versions/1.1.0/target/release/ledgerctl \
+            | tee /tmp/artifact-digests.txt
+          # Compare against the frozen candidate here, in one visible table. The bundle
+          # job refuses to ship binaries the manifest does not describe, and which of the
+          # two remedies applies depends on whether the build inside the pinned image
+          # reproduces them. Printing both digests makes that a fact in the log rather
+          # than a lookup somebody has to do by hand.
+          # Diagnostic, not the gate. `distribute.py` is what refuses to ship a bundle
+          # whose binaries the manifest does not describe. If this step failed the job,
+          # the reproducibility profile below would never run, and the profile is the
+          # thing that says *why* the digests differ.
+          python3 scripts/ci/compare-artifacts.py | tee /tmp/artifact-compare.txt || true
+          # The full 64-character digests, as annotations, because the run's artifact
+          # downloads are not always retrievable and a truncated hash cannot be recorded.
+          python3 scripts/ci/print-digests.py
+
+      - name: Record the build outputs this host produced
+        # The binaries were built by the same image the execution chain runs in, on the
+        # same source. Their digests are from the executables that exist here; rebuilding
+        # on another machine gives different bytes, and a digest that cannot be
+        # reproduced is a digest that cannot be verified by the recipient.
+        run: |
+          set -euo pipefail
+          cp acceptance/manifest.json /tmp/manifest-before.json
+          # The producer is recorded with the digests: a later run can only compare
+          # executable bytes if it is the same environment that produced them.
+          export AI_ACCEPTANCE_IMAGE_DIGEST="$(docker inspect --format '{{.Id}}' \
+              ai-mcp-acceptance:${GITHUB_SHA} 2>/dev/null || cat /tmp/image-digest.txt)"
+          echo "producer: $AI_ACCEPTANCE_IMAGE_DIGEST"
+          python3 acceptance/freeze.py --record-build-outputs --out acceptance/manifest.json
+          python3 scripts/ci/manifest-diff.py /tmp/manifest-before.json acceptance/manifest.json
+
+      - name: Diagnose the reproducibility gap
+        # Diagnostic, not a gate: this is what distinguishes "this runner's compiler
+        # differs" from "the build is not reproducible at all". It runs before the
+        # bundle step so its output is available on the same run that fails.
+        run: python3 acceptance/profile-rebuild.py 2>&1 | tee /tmp/profile.log || true
+
+      - name: Record the toolchain and artifact identities
+        # A bundle built here is only comparable with the frozen candidate if the
+        # binaries are byte-identical to the ones the manifest records. Whether they are
+        # is a fact about this runner, so it is printed rather than assumed.
+        run: |
+          set -euo pipefail
+          python3 acceptance/record-identities.py 2>&1 | tee /tmp/toolchain.log || true
+          # The diagnostic table goes into a single warning line: a step's annotations
+          # are capped, and the lines that explain a failure were the ones being cut.
+          if [ -f /tmp/profile.log ]; then
+            echo "::warning title=rebuild profile::$(tr '\n' ';' < /tmp/profile.log | head -c 1200)"
+          fi
+
+
+      - name: Generate the bundles, proving each one runs
+        run: |
+          set -euo pipefail
+          python3 acceptance/distribute.py --out "$RUNNER_TEMP/dist" 2>&1 | tee /tmp/distribute.log
+
+      - name: Publish the distribution verdict
+        # The failure annotation for this job is capped and truncated at 40 lines of the
+        # diagnostic logs, so on the previous run the one line that said what was wrong
+        # with the bundles was cut off. The verdict is short by construction: status,
+        # reproduction table, and each problem on one line.
+        if: always()
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/dist/distribution.json"
+          if [ ! -f "$report" ]; then
+            echo "::warning title=distribution::no distribution.json was written"
+            exit 0
+          fi
+          python3 scripts/ci/distribution-verdict.py "$report"
+          python3 scripts/ci/bundle-hashes.py "$report"
+
+      - name: Extract each bundle outside the repository and verify it
+        run: |
+          set -euo pipefail
+          # $RUNNER_TEMP/recipient is not a git checkout and has no repository in it.
+          # Anything the bundles need, they must carry.
+          printf '%-24s %s\n' "bundle" "self-verification"
+          for name in maintainer-control investigation-agent package-consumer \
+                      reconstruction-agent independent-evaluator; do
+            into="$RUNNER_TEMP/recipient/$name"
+            mkdir -p "$into"
+            python3 acceptance/extract-bundle.py "$RUNNER_TEMP/dist/$name.zip" "$into"
+            ( cd "$into" && python3 verify.py >/tmp/verify-$name.txt 2>&1 ) \
+              || { echo "::error title=$name::failed self-verification"; cat /tmp/verify-$name.txt; exit 1; }
+            printf '%-24s %s\n' "$name" "verified"
+          done
+
+      - name: Run the evaluator from its delivered bundle
+        run: |
+          set -euo pipefail
+          # Deliberately NOT the checkout. If the bundle is missing a dependency or a
+          # path resolves into the repository, this step fails and the bundle is wrong.
+          evaluator="$RUNNER_TEMP/recipient/independent-evaluator"
+          cd "$evaluator"
+
+          python3 evaluator.py --reference ./reference/ledgerctl --verify-ground-truth \
+            2>&1 | tee /tmp/evaluator-ground-truth.log
+
+          # Rehearsal inputs, labelled. An empty package scores zero; it exists to prove
+          # the instrument runs end to end and writes a report, not to produce a verdict.
+          mkdir -p ./package
+          printf '# rehearsal package: intentionally empty\n' > ./package/README.md
+          python3 evaluator.py --reference ./reference/ledgerctl --package ./package \
+            --diagnostic-only --report ./reports/evaluation.json \
+            2>&1 | tee /tmp/evaluator-rehearsal.log
+
+          python3 "$GITHUB_WORKSPACE/acceptance/record-rehearsal.py" ./reports/evaluation.json
+
+      - name: Run the differential from the delivered bundle
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/recipient/independent-evaluator"
+          # This pair MUST differ. 1.1.0 is the version-change scenario: amounts gain a
+          # third decimal place, so contract B1 changes and a differential that reported
+          # equivalence would be a differential that is not looking. The previous version
+          # of this step ran the pair and failed on exit 1, reading the expected result as
+          # a defect — the rehearsal exercised the mechanism and then called it broken.
+          #
+          # So: the pair must disagree, and it must disagree on a named contract.
+          python3 differential.py --reference ./reference/ledgerctl \
+            --candidate ./reference/ledgerctl-1.1.0 --report /tmp/differential.json \
+            2>&1 | tee /tmp/differential.log || status=$?
+          status=${status:-0}
+          python3 "$GITHUB_WORKSPACE/scripts/ci/assert-differential.py" \
+            /tmp/differential.json "$status" 2>&1 | tee -a /tmp/differential.log
+
+      - name: Record what was delivered
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/acceptance/record-distribution.py" \
+            "$RUNNER_TEMP/dist/distribution.json" | tee /tmp/delivered.txt
+
+      - name: Upload the role bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-acceptance-bundles
+          path: |
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/distribution.json
+          if-no-files-found: warn
+
+      - name: Upload the verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-acceptance-verification
+          path: |
+            /tmp/distribute.log
+            /tmp/toolchain.log
+            /tmp/artifact-compare.txt
+            /tmp/artifact-digests.txt
+            /tmp/profile.log
+            /tmp/verify-*.txt
+            /tmp/evaluator-ground-truth.log
+            /tmp/evaluator-rehearsal.log
+            /tmp/differential.log
+            /tmp/delivered.txt
+            ${{ runner.temp }}/recipient/independent-evaluator/reports/evaluation.json
+          if-no-files-found: warn
+
+      - name: Report failures as annotations
+        if: failure()
+        run: |
+          for f in /tmp/toolchain.log /tmp/profile.log /tmp/distribute.log \
+                   /tmp/evaluator-ground-truth.log /tmp/evaluator-rehearsal.log \
+                   /tmp/differential.log; do
+            [ -f "$f" ] || continue
+            # A diagnostic whose output only exists in an artifact nobody can download
+            # has not been run in any useful sense. Warnings rather than errors, so the
+            # annotation carries the evidence alongside the failure instead of
+            # replacing it.
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::warning title=$(basename "$f")::$line"
+            done < <(head -40 "$f")
+          done

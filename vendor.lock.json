@@ -1,0 +1,506 @@
+{
+  "_comment": "Reviewed dependency register. One entry per vendored crate, keyed by name and version. `archive` is the SHA-256 of the published .crate tarball as recorded by the registry index; `content` is the SHA-256 of the sorted (path, digest) pairs of the crate as vendored.",
+  "crates": {
+    "aho-corasick 1.1.5": {
+      "archive": "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
+      "content": "f96382cecb46bbde2172b64261db9f1feced7dbbe51888a06797656474490bbf"
+    },
+    "base64 0.23.1": {
+      "archive": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5",
+      "content": "ae880b37636e3e2520847e458cce1ee7da5174f2354710a835b42c6e72d94709"
+    },
+    "bitflags 2.13.2": {
+      "archive": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
+      "content": "5a9440dc8f5b39840c4cb28c4a0084071481dc9257ba7a8881dc5cb6e19a1fe8"
+    },
+    "block-buffer 0.10.4": {
+      "archive": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+      "content": "dc01eae9ecd3666090dd2cfb63ebd88146205a91f31b90c0243ffaf05aae33fc"
+    },
+    "block-buffer 0.12.1": {
+      "archive": "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa",
+      "content": "7ea0cebc788969c547b6ec0b79b2c132a2d09a691e1c22edba22ebbbb9bcda1f"
+    },
+    "bumpalo 3.20.4": {
+      "archive": "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db",
+      "content": "0f0998aeb671d7645915187452abafed44f23ed88b06689ea60561382ed65ada"
+    },
+    "bytes 1.12.2": {
+      "archive": "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c",
+      "content": "a3b8a1460d845fb05c6798aa7dc3da74ea2eef1f830bb97258de925f4178a55e"
+    },
+    "cc 1.12.0": {
+      "archive": "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66",
+      "content": "edca781e14ebb95ed1e348636255cef2fd52eed0a917984b4e78a67a26124177"
+    },
+    "cfg-if 1.0.5": {
+      "archive": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+      "content": "ab3b0c1dd99af19d285c52bb70ef31193878da1bf47e65254fe76ced17decb05"
+    },
+    "const-oid 0.10.3": {
+      "archive": "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a",
+      "content": "be9c44ebe92ee5c4c446e4373048607e362c49801f283ce75af6bd681e9206d3"
+    },
+    "cpufeatures 0.2.17": {
+      "archive": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+      "content": "f027ac23f36ce6c42fe10661a84b5d80a89b23824ba2ea722dab8ea3d549ab28"
+    },
+    "cpufeatures 0.3.1": {
+      "archive": "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
+      "content": "8eb802f8ee7a4e22db16798d4d4a42ce7932d8e821f931d73553cfbad4ea01a1"
+    },
+    "crypto-common 0.1.7": {
+      "archive": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+      "content": "17a0bff7572b39e0266e531f61ab0aafca1c34bdf9eb0e30dd081c2a2438b98c"
+    },
+    "crypto-common 0.2.2": {
+      "archive": "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453",
+      "content": "358882875cb48493d9c1afd469fd9267bbe8029ee0b24cc234ddd74d1364e892"
+    },
+    "darling 0.24.1": {
+      "archive": "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec",
+      "content": "ed6befefc7de6f7e76094432d335d1f16c9617b5a4131f02505191893fbe9019"
+    },
+    "darling_core 0.24.1": {
+      "archive": "6837e2cf7485aaae18f86181d2f0e9a7ed297a025e220aeabf63fdebd3a2ddff",
+      "content": "e2369541f6cc3b06937dbc78dcdd82885e0f3789bff6fb4fdbb9844b9ce8b40d"
+    },
+    "darling_macro 0.24.1": {
+      "archive": "2ac7135c3ef02b2f7833bbeb1be5ba7f966dcde8a87c6b87f65a778d71a02785",
+      "content": "4b81a247ca4080f34465eb44f83ee73dbfd9026f56e55689b0440830ddb47d6b"
+    },
+    "digest 0.10.7": {
+      "archive": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+      "content": "75070f820589224d8499e1dda487ff013c6d829dfdab7a8ae21bfa368f07b1c2"
+    },
+    "digest 0.11.3": {
+      "archive": "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2",
+      "content": "cfd56a20be856eadd45f7bb5f4ec430ed9e928adb30cd1abae9df9376f960150"
+    },
+    "dyn-clone 1.0.20": {
+      "archive": "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555",
+      "content": "b56d9c6b831fc6f2236f83cd7141378f36ba70b0cdcc73a00fc6fb7abd206c8f"
+    },
+    "equivalent 1.0.3": {
+      "archive": "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
+      "content": "084185fe803a0077f7f0522285be97db4693ed037c4d304ef3eb303e3a72c73e"
+    },
+    "errno 0.3.15": {
+      "archive": "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776",
+      "content": "56fbdd30e76d67ecde9456ddebe12ec40d394808187f5aefffadc33baf4fe5c2"
+    },
+    "fallible-iterator 0.3.0": {
+      "archive": "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649",
+      "content": "ad863a9d3216575e2c68a7b5f0ca2a92df69946891d46af8df5ac85bd6dbb647"
+    },
+    "fallible-streaming-iterator 0.1.9": {
+      "archive": "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a",
+      "content": "277d83753cd1fc6eaf5e67dc07c8f96808eb76be67839c6e2928f6847303e8e3"
+    },
+    "fastrand 2.5.0": {
+      "archive": "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223",
+      "content": "9b2beaacb80840221c7ae3e2b675b2e7e2cacfad1a0a079d30c0f202f0ed223d"
+    },
+    "find-msvc-tools 0.1.16": {
+      "archive": "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8",
+      "content": "91a2b9a7d9605751bbab55d211d3f3976e015c67edca3480e9820d93c1dc711a"
+    },
+    "foldhash 0.2.0": {
+      "archive": "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb",
+      "content": "536b259e00811a083b2776a1164062cffe23a2e37f75d3fb984f1c5fde7b447a"
+    },
+    "futures 0.3.34": {
+      "archive": "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3",
+      "content": "cde84ad309e0d342ca17106ae12654c111f124a912280bfc83d2b56cdc51e69c"
+    },
+    "futures-channel 0.3.34": {
+      "archive": "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4",
+      "content": "19d263f744234f2746c9021eeadcece2ca507a8edb72d4f962425564fbd03bae"
+    },
+    "futures-core 0.3.34": {
+      "archive": "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e",
+      "content": "529a0052669b8612cb39099e1db3831d8af11e519a82f42ea5b7cae6b9fc5d47"
+    },
+    "futures-executor 0.3.34": {
+      "archive": "031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432",
+      "content": "16fe234f9fe5dc110d63d8501588e0a42f17e665877b30535487ad79a884bfbb"
+    },
+    "futures-io 0.3.34": {
+      "archive": "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed",
+      "content": "6c912fee36d91a57efd9dc08e619d252922c7e7e6fa47d9910d530b105e56fbf"
+    },
+    "futures-macro 0.3.34": {
+      "archive": "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44",
+      "content": "8824d47501c7f7d0170260203cf38236342529d7627cc15a630faa17c75e20cb"
+    },
+    "futures-sink 0.3.34": {
+      "archive": "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d",
+      "content": "70de8aa60420ebda1a19355ee8ef6982a3c7bccbc9504ac632c99ff7039c4277"
+    },
+    "futures-task 0.3.34": {
+      "archive": "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd",
+      "content": "6a84732f6d56a9095d9cc0777b002152ad76c052ffc754b97e7ead81b24a81a2"
+    },
+    "futures-util 0.3.34": {
+      "archive": "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc",
+      "content": "0ad23fb1126f997c79e494ab1052b8daf0abde557bf65389fadd56953a7502a5"
+    },
+    "generic-array 0.14.7": {
+      "archive": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+      "content": "9287b996605947c07b3413ce559ce24f532dad9d221cbdea7f77da02b498fe0f"
+    },
+    "getrandom 0.4.3": {
+      "archive": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+      "content": "ba698557cbdbe5cf1b9cd84acd8918cfba9feb27fcd973c2dafa07d864cd9d37"
+    },
+    "hashbrown 0.17.2": {
+      "archive": "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc",
+      "content": "1ad7e12abc31b6a8136846a4ce1df990f77cf0d29d688d0e8b25189453cb1ca7"
+    },
+    "hashlink 0.12.2": {
+      "archive": "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb",
+      "content": "e5bf49ca2cb61d9362bec98698b4c7ef3e592bf4dee441854f41d8064f96a0d5"
+    },
+    "hybrid-array 0.4.15": {
+      "archive": "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
+      "content": "4edbc5717bbc2eddb679b5c7ad0dcdb60a2f40d4e3a4ce4dabfc8bc42cda93bf"
+    },
+    "ident_case 1.0.1": {
+      "archive": "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39",
+      "content": "da4986060a33cb50c6659fc5c18415387828f985ecfe2e9f260b6ea001141483"
+    },
+    "indexmap 2.14.2": {
+      "archive": "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855",
+      "content": "66b3459ed7b0eced5fe468572a0693f4afcd5fd19135b919269e57bce8427e09"
+    },
+    "itoa 1.0.19": {
+      "archive": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4",
+      "content": "6743a5f04a0e2ed99eeb8e6bce75be2205855c65c99b7eb90af161ae09e8625c"
+    },
+    "jiff 1.1.0": {
+      "archive": "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92",
+      "content": "d691668b1cd90157e3a4d7960f8169011dfbad16f6d7c586043484cabe51ac61"
+    },
+    "jiff-core 1.1.0": {
+      "archive": "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79",
+      "content": "26167e6e19b441b6c5a8a62ebc139483b4de89846daf2d65e9052a7b17d8d34b"
+    },
+    "jiff-static 1.1.0": {
+      "archive": "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3",
+      "content": "a78b684ac6c07835105e246028e939c1b016150667b2729de8f91bad347be9ed"
+    },
+    "js-sys 0.3.107": {
+      "archive": "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a",
+      "content": "9e79487340185db18416ad2046f6c364db4b290933f522d49d78b9db84612d44"
+    },
+    "lazy_static 1.5.1": {
+      "archive": "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb",
+      "content": "edc98b9de1f01088f995f21d2e65693adb4a7ac7248ff632ca7fa2613ff74ff2"
+    },
+    "libc 0.2.191": {
+      "archive": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+      "content": "bf36ee4391569bf4afe7d0e4b46e1223832d57c1ae6defa5aa8d98ca0dff48c6"
+    },
+    "libsqlite3-sys 0.39.0": {
+      "archive": "b0e7f1cd558a82cc3af091ed13f0f03846f89851c60a10713ce5cfd484195494",
+      "content": "0d372473dea6b734b00fd568f2a3dc010e2415b57ef7bcca1cc6238c2179088a"
+    },
+    "linux-raw-sys 0.12.1": {
+      "archive": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
+      "content": "00d5acf638a7fe768afcdfd3df75ce6e75a72bdcd86862f9717dd531b557c965"
+    },
+    "log 0.4.35": {
+      "archive": "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c",
+      "content": "56309d6d84512e3d37ee0314d9be4cc4afb968007c1f06e20fa190c470f9da86"
+    },
+    "matchers 0.2.0": {
+      "archive": "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9",
+      "content": "ad4fd1a23198423233e3edfb9feb15e6264c3a38e8253eaa7bc9db4ae9c860d4"
+    },
+    "memchr 2.8.3": {
+      "archive": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+      "content": "1a3be22670ba43202642d221d9f55e7e924998097f070093ddf1d5233e044613"
+    },
+    "mio 1.2.5": {
+      "archive": "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a",
+      "content": "15d6cd7ccd5a1b583be1847469323e5810c521f3b65c6af430ab72bf9515a7fb"
+    },
+    "nu-ansi-term 0.50.3": {
+      "archive": "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5",
+      "content": "ea0492c59dddb6267d66bc9c8654f9499a025b236d160ea815de6d5734486464"
+    },
+    "once_cell 1.21.4": {
+      "archive": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
+      "content": "7bf643b534d0396cf01715bf2870c7f2e4e5421210888ab31ee9f15c163abb5e"
+    },
+    "pastey 0.2.3": {
+      "archive": "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4",
+      "content": "15c3158025d7f081b2049e9df38ca45e2b626e5283dc1f914d0dbee9080a39e2"
+    },
+    "percent-encoding 2.3.2": {
+      "archive": "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220",
+      "content": "546dfbd35252e3b9d6cf15da85b6a29ac870dc6526e9dd0359e30d58027edecb"
+    },
+    "pin-project-lite 0.2.19": {
+      "archive": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+      "content": "ead6ef5e6fd90ea8c89c2f703f9de3159a0d1b26d5dbcd3f429406de4138ad1b"
+    },
+    "pkg-config 0.3.34": {
+      "archive": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+      "content": "cfa35fb1cfdd59815f1b484a93a5828a9284040198cebfa88f79c83a34f06dda"
+    },
+    "portable-atomic 1.15.0": {
+      "archive": "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85",
+      "content": "4a2f70568a2becd82257e8c0515ff31b489ea3752a3501e0e523af006936a866"
+    },
+    "portable-atomic-util 0.2.8": {
+      "archive": "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715",
+      "content": "c97264f2bb2664d4205661a8a86bd2b117b8c56f735004069252648169feb124"
+    },
+    "proc-macro2 1.0.107": {
+      "archive": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+      "content": "1c39c7a74cabbbbc18c65fab43836ef9221e4e2ffbfa86582abb47bf1895df6d"
+    },
+    "quote 1.0.47": {
+      "archive": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+      "content": "5960bef8554b7c0dc8342076e144e9333dd89abcf56f3bed71567ba6751044fa"
+    },
+    "r-efi 6.0.0": {
+      "archive": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf",
+      "content": "36ff0cfa44b1f1d0f606a158ac4d32b234bfa3397395f3115069ea0ce57a1dce"
+    },
+    "ref-cast 1.0.27": {
+      "archive": "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3",
+      "content": "2eea2a16fa778d78b540fc5602f313b61ae83549082708f6ebde9f886c19ad31"
+    },
+    "ref-cast-impl 1.0.27": {
+      "archive": "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a",
+      "content": "6c414a367496cac3c52e7219009658eac5681130303217a21741647783f5fa9e"
+    },
+    "regex-automata 0.4.19": {
+      "archive": "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158",
+      "content": "008be2278f1b5b561bbea00e19c4ff9c3f1a242d1a5ff7499378d809505404a2"
+    },
+    "regex-syntax 0.8.12": {
+      "archive": "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6",
+      "content": "26d0a052bd3b8bbcd1a23c6ff96b9640fd04981a4d38390d447b3c49f5be83c2"
+    },
+    "rmcp 3.12.0": {
+      "archive": "fc4fa9a7558c480e1817c0f02e9a73782001ac1f47fb9d26cc073915963282ea",
+      "content": "0b8f28cfdc16f0a9552d48398741b1db99d268947260e17da1b5ef94937714d5"
+    },
+    "rmcp-macros 3.12.0": {
+      "archive": "43c1bf063ba32333267a8bc282ec33ae0edf56bf74890118cb0c7bf910a7a1c0",
+      "content": "06ad276172bfd0346cda583e7947f9262d4da8c150e5b5ba9af64b718f48aaf5"
+    },
+    "rsqlite-vfs 0.2.0": {
+      "archive": "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7",
+      "content": "c5f8c2d017dd09924a318f50cd5b904f8a64354cdd5697458cb9ce62f1e6da09"
+    },
+    "rusqlite 0.41.1": {
+      "archive": "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594",
+      "content": "dc9b16a8031d0a9f4827fb13d6d82be4c203fc6da3abba909d10ad12d483137d"
+    },
+    "rustix 1.1.6": {
+      "archive": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+      "content": "7a3434ef94af904ead37438ef509665b4c952a2ea2ba7bfaa47f118706b45255"
+    },
+    "rustversion 1.0.23": {
+      "archive": "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",
+      "content": "68331344f4bc4ee7d9effa057e460144e5c453569261a205069d2537bed17864"
+    },
+    "schemars 1.2.3": {
+      "archive": "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e",
+      "content": "b9dced77db2fed3321b610292cb19b27a35d1d1df12e7e31d54cbb8e2234fcbe"
+    },
+    "schemars_derive 1.2.3": {
+      "archive": "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69",
+      "content": "d79b1a03ef6f50a4a3911a79bead45073141dcb113c892851f380d909d2d2f45"
+    },
+    "serde 1.0.229": {
+      "archive": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+      "content": "75114b32dbd347539c561a0807281f667d3fae1def7b2d3ff940c3bca8223704"
+    },
+    "serde_core 1.0.229": {
+      "archive": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+      "content": "fac38a950cadfb67f974be22ad200d5d70d5fd1a97d74f39952d3acfe9094cd8"
+    },
+    "serde_derive 1.0.229": {
+      "archive": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+      "content": "18c04a643fe3f3eef27e42533d43749bbbf0ff1e86d087e796d6ecec554f8253"
+    },
+    "serde_derive_internals 0.30.0": {
+      "archive": "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd",
+      "content": "7991ccfa5797e2bb1f7bf9723127cc4d73dfe05edc0d46b57036581d1d31c993"
+    },
+    "serde_json 1.0.154": {
+      "archive": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6",
+      "content": "a5b91ba9f73ec164624d4e3e699b12382fd0324426644a4805726d2f24786dd7"
+    },
+    "sha2 0.10.9": {
+      "archive": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+      "content": "74876e212703b42e60de6db801799c85eb5f1ff01978db7c024b0c6da3595d86"
+    },
+    "sha2 0.11.3": {
+      "archive": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
+      "content": "9bda9f550b55df2c754a7c075b3b36bcca1a64acfe4656850a8ddbb3e3416a06"
+    },
+    "sharded-slab 0.1.7": {
+      "archive": "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6",
+      "content": "c8eb15511c9fca1769785df0826676b42f7220d73e6d549450189027e2a0b9d8"
+    },
+    "shlex 2.0.1": {
+      "archive": "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba",
+      "content": "85a48ab32bc1a0f23925b6b9d0100c411ef051efe267c7b6b57af26e4b0dda4f"
+    },
+    "signal-hook-registry 1.4.8": {
+      "archive": "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b",
+      "content": "1f8307bc2cd6e72f7bb7a731790c953c513a405aadebbaa8b1299dadb03f5a7f"
+    },
+    "slab 0.4.12": {
+      "archive": "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5",
+      "content": "11ba54a884a7603402e3e4393c13fb2829eb31b46985428c81546805b29744ec"
+    },
+    "smallvec 1.16.6": {
+      "archive": "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59",
+      "content": "865b6eea4c34a1fb146039183bf89de220537d09c9bf284965780cb17f2c892d"
+    },
+    "socket2 0.6.5": {
+      "archive": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
+      "content": "081357a02c4bf1b647bac824fb8212df0358ac0863068e3187a1ddf7fb5e192d"
+    },
+    "sqlite-wasm-rs 0.6.3": {
+      "archive": "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867",
+      "content": "e53f356d2f51fc92c8063e8176e9349f62bf7171216a02e152602b580a17b743"
+    },
+    "strsim 0.11.1": {
+      "archive": "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f",
+      "content": "858b659578d11575f891259129939e1a18b12d8426ba4d676e7e2ad4bcff72ba"
+    },
+    "syn 2.0.119": {
+      "archive": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+      "content": "ae79d2f1a28e8204bc627a55d85c209f2872a5217755391946a4d315e42a4e7f"
+    },
+    "syn 3.0.10": {
+      "archive": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
+      "content": "d0af41d81683a090ac20dc0adddee1de1dda9ff6998b3dbd99803e72942a2c62"
+    },
+    "tempfile 3.27.0": {
+      "archive": "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd",
+      "content": "164f877f2decc81098693e1f92ee8a677fc6bce1de9c341a38419d6f118cd290"
+    },
+    "thiserror 2.0.21": {
+      "archive": "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e",
+      "content": "61908fdf8d9d3852472ca73699e3980cff9016f8449ecada315bb69d53829852"
+    },
+    "thiserror-impl 2.0.21": {
+      "archive": "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524",
+      "content": "429c41c0d8a7b0b7889731266083c7d37d3c42fe50412b787898e13bda4b0e83"
+    },
+    "thread_local 1.1.10": {
+      "archive": "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070",
+      "content": "3fff7f2fe56520ae072c858ad36513bd68d1af025bd1dc69e5e63db6a6eeb3da"
+    },
+    "tinyvec 1.13.3": {
+      "archive": "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee",
+      "content": "f6b0c0910ef1fb3aea5b19d9434d90ec502ca6bbb97c0c3097c2ce781f0189ed"
+    },
+    "tokio 1.54.1": {
+      "archive": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
+      "content": "d4e0a0a7e9ee7fdfd17a00afb68dc260b8816539412db5688ebc4dae45ea92cd"
+    },
+    "tokio-macros 2.7.2": {
+      "archive": "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e",
+      "content": "da992b3292d8f9bb162f9cddcd9c132f69259464871f5d0cd7c4ecd7eca73b04"
+    },
+    "tokio-util 0.7.20": {
+      "archive": "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b",
+      "content": "97db3b796a795256f48b6abdd96984ab2fe01e17f5c7b3f9a463d5be17d9d880"
+    },
+    "tracing 0.1.44": {
+      "archive": "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100",
+      "content": "14e0f7c081cda6df2eab4c9dca0774a1f0fe3fc5a1ca5446be99cb95207c02e6"
+    },
+    "tracing-attributes 0.1.31": {
+      "archive": "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da",
+      "content": "da3fef98f5bdf132b25b2dd9dd53dde7e35e883701467c01091a8e60c69fcccd"
+    },
+    "tracing-core 0.1.36": {
+      "archive": "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a",
+      "content": "17e93efa927bac988644507aab9c6a077ea64d038023dc8d1cebb7b5e43d8d8f"
+    },
+    "tracing-log 0.2.0": {
+      "archive": "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3",
+      "content": "b9eb7cd3fc9bbc7c1abfe8d99b221d956fffbd082a5f227c5f33d768419dea77"
+    },
+    "tracing-subscriber 0.3.23": {
+      "archive": "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319",
+      "content": "bb5c60b8b46485ab907322e220f0de3d8f4b6627bc70ba294c4569fe5654f5e2"
+    },
+    "typenum 1.20.1": {
+      "archive": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+      "content": "3f90970cfe30a682c30965171f54874bdd40b9b67e1b64db9306527880bfa70e"
+    },
+    "unicode-general-category 1.1.0": {
+      "archive": "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f",
+      "content": "8b57dada2cc08a6d950f81945c5a99dacdd3d03e84490c6e3e7c4528af8c133a"
+    },
+    "unicode-ident 1.0.27": {
+      "archive": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+      "content": "228a3d2f22c1e9df36b1d5b12324528574cc90d043e12368d36a7a3407d2d58c"
+    },
+    "unicode-normalization 0.1.26": {
+      "archive": "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d",
+      "content": "c8582619b38e52330cd00a4ae6da4c3cdb872690301d35b0350be7adaeb99085"
+    },
+    "uuid 1.26.1": {
+      "archive": "2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce",
+      "content": "378eb65de7e2106ee05e384e618f5ca1444066f40ba6a1bb8c9be31789c6a8a7"
+    },
+    "valuable 0.1.1": {
+      "archive": "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65",
+      "content": "5351d99e76c9d708273a515aad483f299802eab12a2acd23ff703193a74d32ba"
+    },
+    "vcpkg 0.2.15": {
+      "archive": "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426",
+      "content": "e8c57edb93e3d4c406587749d6013878baa876906d4585f56718ae0255003dd1"
+    },
+    "version_check 0.9.5": {
+      "archive": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
+      "content": "e7c87ea4806d08ff135585d0d9a16cf23d245641fb98663d5e52db86505b2cb7"
+    },
+    "wasi 0.11.1+wasi-snapshot-preview1": {
+      "archive": "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b",
+      "content": "19e26f0437248b32b77628ea251bca291e180901e351570eac4e983db06f5ba1"
+    },
+    "wasm-bindgen 0.2.130": {
+      "archive": "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c",
+      "content": "8c0fbda94bcdc3f9369cb9eb474f6c5355ee7f7185e34a4832801742f07bae0a"
+    },
+    "wasm-bindgen-macro 0.2.130": {
+      "archive": "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9",
+      "content": "a03cc0fa41c89e35418e28b2673b399f0b9f1202fa3600832a1cb131fe18e9d6"
+    },
+    "wasm-bindgen-macro-support 0.2.130": {
+      "archive": "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a",
+      "content": "21d6c35b17872067c15b0c1bfc1954dcf809415a8821f943dd8f0617aa0ae2eb"
+    },
+    "wasm-bindgen-shared 0.2.130": {
+      "archive": "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e",
+      "content": "671688ba9bd3e24d61233aa324fa2fb8d7e5db6ed426b0971af5e997095c57df"
+    },
+    "windows-link 0.2.1": {
+      "archive": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
+      "content": "3375010eede1757b8c024764a5ed2b5623ac0351eaee66b88b79e127e68ab712"
+    },
+    "windows-sys 0.61.2": {
+      "archive": "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc",
+      "content": "4ff8b7059c15d79d9cbb04106780b0413ee13bdfcb69aeabbd8190fda30b891b"
+    },
+    "zmij 1.0.23": {
+      "archive": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b",
+      "content": "3cd09a1c48c36d3b7795225a9a1e6a7e8028965aa414565ce23f311f84e5cecf"
+    }
+  },
+  "format": 2
+}

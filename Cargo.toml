@@ -1,0 +1,39 @@
+[package]
+name = "application-intelligence-mcp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Local-first MCP toolkit for investigating, mapping and reconstructing applications"
+
+[dependencies]
+rmcp = { version = "3.12", default-features = false, features = [
+    "base64",
+    "macros",
+    "server",
+    "transport-io",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-std", "process", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+rusqlite = { version = "0.41", features = ["bundled", "functions"] }
+sha2 = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# No patched crates. rusqlite 0.41.1 resolves libsqlite3-sys 0.39.0, which vendors
+# SQLite 3.54.0 and therefore carries the fix for RUSTSEC-2026-0459. An earlier
+# revision pinned six crates to in-tree source copies because this sandbox could
+# not reach crates.io; that was a workaround for a local limitation, not an
+# architectural requirement, and it carried 26 MB of vendored source into the diff.
+# The registry resolves the correct versions directly.

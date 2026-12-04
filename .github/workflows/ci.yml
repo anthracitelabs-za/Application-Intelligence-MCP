@@ -1,0 +1,548 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
+
+jobs:
+  # The build environment for this project is GitHub Actions: the authoring
+  # sandbox cannot reach crates.io. This job vendors the exact dependency set and
+  # publishes it to the maintainer-owned `vendor-deps` branch, which is checked
+  # out as `vendor/` in the other jobs. See docs/development.md.
+  vendor:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch crates and vendor them
+        run: |
+          set -uo pipefail
+          # The workflow log is the only diagnostics channel in this environment.
+          exec > >(tee /tmp/job-log.txt) 2>&1
+          set -x
+          # The working tree must resolve from the registry, not from a vendor
+          # directory that does not exist yet. Crates patched onto local paths in
+          # Cargo.toml are compiled from their source trees, not fetched.
+          rm -f .cargo/config.toml
+          status=0
+          for attempt in 1 2 3 4 5; do
+            cargo fetch && break
+            status=$?
+            echo "cargo fetch attempt $attempt failed; retrying in 15s"
+            sleep 15
+            [ "$attempt" = 5 ] && break
+          done
+          if [ "$status" != 0 ]; then
+            echo "::error::cargo fetch failed"
+            tail -c 3000 /tmp/job-log.txt | tr '\n' ' '
+          else
+            rm -rf vendor
+            cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
+          fi
+          echo "$status" > /tmp/status
+      # Publish through the API: this environment cannot download step logs, and
+      # git is the only reliable channel for diagnostics.
+      - name: Publish dependency set
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          cp /tmp/job-log.txt ./vendor-log.txt
+          echo "== publish" >> ./vendor-log.txt
+          # A shallow single-branch checkout may not have `origin/main`; any base
+          # commit is a valid parent for the dependency branch.
+          base="$(git rev-parse --verify --quiet origin/main^{commit} || git rev-parse HEAD)"
+          echo "base=$base" >> ./vendor-log.txt
+          out=/tmp/publish-out.txt
+          if ! ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" >"$out" 2>&1; then
+            cat "$out" >> ./vendor-log.txt
+            echo "::error::publish failed: $(tail -c 3000 "$out" | tr '\n' ' ' | sed 's/::error:://g')"
+            exit 1
+          fi
+          cat "$out" >> ./vendor-log.txt
+
+  quality:
+    runs-on: ubuntu-latest
+    needs: vendor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      # The verifier is what makes the dependency pin meaningful, so its own
+      # adversarial tests run before anything is built with the vendor tree.
+      # A workflow that does not parse produces a run with zero jobs, which looks like
+      # an outage. This check costs seconds and catches it before the runner does.
+      - name: Install the workflow parser
+        run: python3 -m pip install --quiet pyyaml
+      - name: Workflow files parse
+        run: python3 scripts/ci/test_workflow_yaml.py
+      - name: Vendor verifier tests
+        run: python3 scripts/ci/test_verify_vendor.py
+      # The release pipeline's claims are checked here, because a release job that
+      # reports success without producing a verifiable artefact is worse than one
+      # that fails (AUD-028).
+      - name: Release workflow tests
+        run: python3 scripts/ci/test_release_workflow.py
+      # AUD-025: a live upstream check that silently degrades to a fixture test is
+      # the defect these tests exist to prevent recurring.
+      - name: Upstream verification script tests
+        run: python3 scripts/ci/test_upstream_scripts.py
+      # The audit summary is generated from the register; a stale summary is how
+      # counts drifted twice already.
+      - name: Audit summary is generated and current
+        run: python3 scripts/ci/audit-summary.py --check
+      # A zero checksum in Cargo.lock is a false statement about a crate's
+      # content. It must have been filled in by the vendoring job.
+      - name: Cargo.lock checksums are not placeholders
+        run: python3 scripts/ci/lock-digests.py --check
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      # The whole suite runs, including the acceptance gates. Running named test
+      # targets is how AT coverage silently stops being enforced: clippy checks
+      # that tests compile, never that they execute.
+      - name: Test suite
+        run: cargo test --all-targets -- --test-threads=4
+      - name: Test execution report
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p target/reports
+          # Re-run with --no-fail-fast so the artifact records every test, not just
+          # the first failing target. Failures here do not mask the suite result.
+          cargo test --all-targets --no-fail-fast 2>&1 | tee target/reports/tests.txt
+          grep -E "^test result:" target/reports/tests.txt | tee target/reports/summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report
+          path: target/reports/
+          if-no-files-found: error
+
+  # AUD-039: the Level 1 benchmark apparatus is verified as a required check.
+  #
+  # These tests were previously not run in CI at all, and the ones that existed
+  # skipped when the reference binary was absent -- so a broken benchmark reported
+  # green. The job builds the reference first, because a missing binary must fail
+  # this check rather than skip past it.
+  #
+  # This verifies the APPARATUS: that the reference behaves as its ground truth
+  # says, that the evaluator distinguishes good packages from bad ones, and that
+  # the differential harness catches real defects. It does not accept AT-19 or
+  # AT-20, which need an authorised run by a party that did not build the package.
+  benchmark-apparatus:
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the artifacts in the pinned image
+        # There is one authoritative executable-production environment, and it is the
+        # acceptance image. Every frozen binary was built there. A rebuild on this runner
+        # produces different bytes from the same source — measured, not assumed: same
+        # rustc 1.100.1, same host triple, same compiler commit, different linker,
+        # different digest.
+        #
+        # So this job does not rebuild on the runner and then demand the result match a
+        # binary built somewhere else. It builds where the candidate was built, and the
+        # frozen-candidate check below then runs in complete mode against those binaries.
+        # A mismatch there is a real finding. A rebuild on a different host is not a
+        # candidate change, and treating it as one made every run fail for a reason that
+        # had nothing to do with the commit.
+        run: |
+          set -euo pipefail
+          docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/image-build.log 2>&1 \
+            || { tail -40 /tmp/image-build.log; exit 1; }
+          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+            bash -c 'cargo build --release --locked \
+                     && cd benchmark/level1 \
+                     && ./build-reference.sh --build-only \
+                     && ./build-1.1.0.sh --build-only' 2>&1 | tee /tmp/build-artifacts.log
+          # The container writes as root; the runner user reads these next.
+          sudo chown -R "$(id -u):$(id -g)" target benchmark/level1/reference/target \
+                                              benchmark/level1/versions/1.1.0/target || true
+          # Fail here, loudly, if the build produced nothing. The suite would also fail,
+          # but a build failure and a verification failure are different diagnoses.
+          test -x target/release/application-intelligence-mcp
+          test -x benchmark/level1/reference/target/release/ledgerctl
+          test -x benchmark/level1/versions/1.1.0/target/release/ledgerctl
+          sha256sum target/release/application-intelligence-mcp \
+                    benchmark/level1/reference/target/release/ledgerctl \
+                    benchmark/level1/versions/1.1.0/target/release/ledgerctl
+          # The image identity, so the verifier can tell whether it is the producer of the
+          # frozen binaries or merely a host that built the same source.
+          docker inspect --format '{{.Id}}' ai-mcp-acceptance:ci | tee /tmp/image-digest.txt
+          echo "AI_ACCEPTANCE_IMAGE_DIGEST=$(cat /tmp/image-digest.txt)" >> "$GITHUB_ENV"
+
+      - name: Compare the build against the frozen candidate
+        # Diagnostic, printed before the gate: it answers "did this host reproduce the
+        # candidate" as a table rather than leaving it to be inferred from a later
+        # failure. It does not decide anything — the frozen-candidate check does.
+        run: python3 scripts/ci/compare-artifacts.py 2>&1 | tee /tmp/artifact-compare.txt || true
+      - name: Verify the version-change transition
+        working-directory: benchmark/level1
+        run: |
+          python3 version_change.py \
+            --from reference/target/release/ledgerctl \
+            --to versions/1.1.0/target/release/ledgerctl \
+            --report /tmp/version-change.json
+      - name: Fetch the history the candidate check needs
+        # actions/checkout fetches one commit by default. The frozen-candidate check
+        # verifies that the recorded commit is an ancestor of HEAD, which requires it to
+        # be present; without this the check reports a missing object as a wrong history.
+        run: git fetch --quiet --unshallow origin || git fetch --quiet origin
+
+      - name: Record which image produced these binaries
+        # Diagnostic and identity, not a re-freeze: this is what the candidate's
+        # build_producer must say if these binaries are ever to be compared byte for byte
+        # by another run.
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/show-producer.py
+
+      - name: Verify the frozen acceptance candidate
+        # The manifest names the ground truth, evaluator and reference sources by
+        # digest. If any of them moved without a new manifest, this fails here rather
+        # than silently invalidating evidence later. Both binaries were built above, so
+        # this checks the actual executables rather than only their sources.
+        #
+        # The environment is printed before the check so a failure states its own cause
+        # rather than requiring the log to be guessed at. Rebuilds are reproducible in
+        # the development sandbox; a GitHub runner is not the same machine, and if the
+        # reference binary hashes differently there, that is a fact about reproducibility
+        # worth surfacing here rather than discovering later.
+        run: |
+          set -uo pipefail
+          echo "runner: $(uname -srm)"
+          echo "rustc:  $(rustc --version)"
+          echo "commit: $(git rev-parse HEAD)"
+          git status --porcelain || true
+          set +e
+          # Complete mode, not --source-only: the binaries are present, built by the
+          # image that built the candidate, so their identities are checkable here. The
+          # source-only mode exists for a machine that has not built them; using it here
+          # would mean the job never checked an executable at all.
+          #
+          # 2>&1 before tee: the previous version piped stderr into the file and left the
+          # terminal with nothing, so the annotation said only "did not verify". The
+          # reason has to reach the terminal as well as the artifact.
+          python3 acceptance/freeze.py --verify acceptance/manifest.json 2>&1 \
+            | tee /tmp/freeze-verify.txt
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            reason="$(grep -vE '^(  note:|SOURCE-ONLY|frozen candidate)' /tmp/freeze-verify.txt | grep -v '^$' | head -6 | tr '\n' ' ')"
+            echo "::error title=frozen candidate::$(echo "$reason" | head -c 1800)"
+            # The job log is not always retrievable, so the diagnosis also goes to an
+            # artifact and to the run summary. A failure nobody can read is not a
+            # diagnosis, and this one has now cost two runs.
+            {
+              echo "## Frozen candidate verification failed"
+              echo '```'
+              head -40 /tmp/freeze-verify.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cp /tmp/freeze-verify.txt /tmp/acceptance-freeze-verify.txt 2>/dev/null || true
+          exit "$status"
+
+      - name: Benchmark apparatus tests
+        # The suite's own output is the diagnosis, and the job annotation only carries the
+        # exit status. Failures are emitted as annotations from the captured log so the
+        # run page names the test rather than the process.
+        run: |
+          set +e
+          python3 scripts/ci/test_level1_benchmark.py 2>&1 | tee /tmp/apparatus-tests.txt
+          status=${PIPESTATUS[0]}
+          grep -E '^(FAIL|ERROR): ' /tmp/apparatus-tests.txt | head -10 | while IFS= read -r line; do
+            echo "::error title=apparatus::${line}"
+          done
+          grep -E '^(FAILED|OK|Ran )' /tmp/apparatus-tests.txt | tail -2 | while IFS= read -r line; do
+            echo "::warning title=apparatus summary::${line}"
+          done
+          exit "$status"
+      # AUD-042: the version-change transition must be demonstrated through the
+      # production MCP, not only modelled in Python. This drives the real server and
+      # cross-checks its state against the independent oracle.
+      - name: Reference transition through the real MCP
+        run: |
+          set -euo pipefail
+          python3 scripts/acceptance/mcp_revalidation.py \
+            --binary target/release/application-intelligence-mcp \
+            --reference-old benchmark/level1/reference/target/release/ledgerctl \
+            --reference-new benchmark/level1/versions/1.1.0/target/release/ledgerctl \
+            --report /tmp/mcp-revalidation.json
+      - name: Retain apparatus reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-apparatus-report
+          path: |
+            /tmp/version-change.json
+            /tmp/mcp-revalidation.json
+            /tmp/acceptance-freeze-verify.txt
+            /tmp/apparatus-tests.txt
+          if-no-files-found: warn
+
+  # The release job only runs on a tag, so on every other run its packaging,
+  # archive handling and SBOM generation are never executed. This rehearses those
+  # steps on the host target without publishing anything, so a broken packaging
+  # script is caught on the push that breaks it rather than on release day.
+  release-rehearsal:
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      - name: Rehearse the release path without publishing
+        run: ./scripts/release/rehearse.sh
+      - name: Retain the rehearsal report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-rehearsal-report
+          path: |
+            target/rehearsal/report.txt
+            dist/*.tar.gz
+            dist/*-sbom.cdx.json
+          if-no-files-found: warn
+
+  security:
+    runs-on: ubuntu-latest
+    needs: vendor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      # Every step here fails closed. A security check that can silently not run
+      # is worse than no check, because the green tick implies it passed.
+      - name: Security tool test
+        run: python3 scripts/ci/test_install_security_tools.py
+      - name: Install security tooling
+        # Pinned version and pinned archive digest. `cargo install` resolved
+        # whatever satisfied a range, which left the audit toolchain itself
+        # unpinned and made this step fail once the range stopped resolving.
+        run: python3 scripts/ci/install-security-tools.py
+      - name: Dependency audit (advisories)
+        # A fetch failure is a failure: an audit against stale data is not an audit.
+        # The verdict is unchanged; the output is echoed so a failure says why.
+        # Step logs are not downloadable in this environment, and "exit code 1"
+        # alone cannot distinguish a found advisory from a tool failure.
+        run: |
+          set -euo pipefail
+          status=0
+          cargo audit --deny warnings 2>&1 | tee /tmp/audit.txt || status=$?
+          if [ "$status" != 0 ]; then
+            echo "--- cargo audit output ---"
+            cat /tmp/audit.txt
+            if ! grep -q "RUSTSEC-" /tmp/audit.txt; then
+              # Put the actual error on one annotation line: step logs are not
+              # retrievable in this environment, annotations are.
+              detail="$(grep -iE "error|warning|failed|denied|not found|unable" /tmp/audit.txt | head -3 | tr '\n' ' ' | cut -c1-400)"
+              echo "::error::cargo audit failed without reporting an advisory: the tool failed, nothing was audited. ${detail}"
+            else
+              echo "::error::cargo audit reported an advisory or a yanked crate"
+            fi
+          fi
+          exit "$status"
+      - name: Dependency and licence policy
+        # Same treatment as the audit: the verdict is untouched, but the reason is
+        # echoed and copied to the annotation, because step logs cannot be read.
+        run: |
+          set -euo pipefail
+          status=0
+          cargo deny --all-features check bans licenses sources advisories 2>&1 | tee /tmp/deny.txt || status=$?
+          if [ "$status" != 0 ]; then
+            echo "--- cargo deny output ---"
+            cat /tmp/deny.txt
+            detail="$(grep -iE "^error|^warning|failed|denied|not allowed" /tmp/deny.txt | head -4 | tr '\n' ' ' | cut -c1-500)"
+            echo "::error::dependency policy failed: ${detail}"
+          fi
+          exit "$status"
+      - name: Software composition inventory
+        run: |
+          set -euo pipefail
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft dir:. -o cyclonedx-json=sbom.cyclonedx.json
+          test -s sbom.cyclonedx.json
+          python3 scripts/ci/check-sbom-components.py sbom.cyclonedx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cyclonedx.json
+          if-no-files-found: error
+
+  upstream:
+    runs-on: ubuntu-latest
+    needs: vendor
+    # Phase 00 acceptance and the integration contract tests: REA operates on npm,
+    # Unwind's coverage arithmetic matches ours, and (when a JDK is available)
+    # REA drives Ghidra. Diagnostics are written as check-run annotations because
+    # this environment cannot download step logs.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+      # AUD-025: pnpm was never installed here, so verify-unwind.sh took its
+      # "pnpm unavailable" branch on every run and still reported success. Pinned to
+      # the major the pinned Unwind revision is built with.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: Swatinem/rust-cache@v2
+      - name: Clone pinned upstream revisions
+        run: ./scripts/upstream/fetch.sh
+      - name: Integration contract tests
+        run: cargo test --test upstream_contract -- --nocapture
+      - name: REA operates and exposes MCP tools
+        run: ./scripts/upstream/verify-rea.sh
+      - name: Unwind coverage parity
+        run: ./scripts/upstream/verify-unwind.sh
+
+  release:
+    # AUD-028: each target builds on the runner that can actually produce it. The
+    # matrix declared per-target `os:` values and the job ignored them, so the macOS
+    # and Windows rows ran on Ubuntu and could never have produced those binaries.
+    name: release (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    needs: [quality, security, vendor]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-apple-darwin
+            os: macos-13
+          - target: aarch64-apple-darwin
+            os: macos-14
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - name: Verify the vendored dependency set
+        shell: bash
+        run: python3 scripts/ci/verify-vendor.py --root . --strict
+
+      - name: Install the cross linker (aarch64 linux)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: Install musl tooling
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Add the target
+        shell: bash
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build release binary
+        shell: bash
+        # --locked: the vendored tree is the reviewed dependency set, and a release
+        # must not resolve anything the earlier jobs did not see.
+        # --offline: the vendor directory is the only source of crates.
+        run: cargo build --release --locked --offline --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          set -eu
+          name="application-intelligence-mcp-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp README.md LICENSE upstream.lock.json "dist/$name/"
+          case "${{ matrix.target }}" in
+            *windows*) cp "target/${{ matrix.target }}/release/application-intelligence-mcp.exe" "dist/$name/";;
+            *) cp "target/${{ matrix.target }}/release/application-intelligence-mcp" "dist/$name/";;
+          esac
+          cd dist
+          case "${{ matrix.target }}" in
+            *windows*) 7z a "$name.zip" "$name" >/dev/null;;
+            *) tar czf "$name.tar.gz" "$name";;
+          esac
+
+      - name: Produce an SBOM
+        shell: bash
+        # Generated from the lockfile and the vendored manifests, so it describes
+        # exactly what this binary was built from (AUD-028).
+        run: |
+          set -eu
+          python3 scripts/ci/sbom.py --root . --out "dist/${{ matrix.target }}-sbom.cdx.json"
+          test -s "dist/${{ matrix.target }}-sbom.cdx.json"
+
+      - name: Sign (Cosign, keyless via OIDC)
+        shell: bash
+        # AUD-028: signing fails closed. Without a configured key, or without the
+        # OIDC token this job requests, the release stops — an unsigned artefact
+        # reported as signed is the failure this step exists to prevent.
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+        run: |
+          set -eu
+          if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+            echo "::error::COSIGN_PRIVATE_KEY is not configured; refusing to publish an unsigned release" >&2
+            exit 1
+          fi
+          case "${{ matrix.target }}" in
+            *windows*) archive="dist/application-intelligence-mcp-${{ matrix.target }}.zip";;
+            *) archive="dist/application-intelligence-mcp-${{ matrix.target }}.tar.gz";;
+          esac
+          printf '%s' "$COSIGN_PRIVATE_KEY" > signing.key
+          cosign sign-blob --yes --key signing.key --output-signature "${archive}.sig" "$archive"
+          cosign sign-blob --yes --key signing.key --output-certificate "${archive}.pem" "$archive"
+          rm -f signing.key
+          test -s "${archive}.sig"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/*"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          # AUD-028: the Windows row packages a .zip; uploading only *.tar.gz
+          # silently dropped that platform's artefact.
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sig
+            dist/*.pem
+            dist/*-sbom.cdx.json
+            !dist/*/

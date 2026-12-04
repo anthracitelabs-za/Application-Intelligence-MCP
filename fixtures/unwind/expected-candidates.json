@@ -1,0 +1,47 @@
+{
+  "note": "Derived by applying Unwind's fileCandidates rules (packages/core/src/manifest/candidates.ts) to scan-manifest.json. The unexported `helper` function and the class's own methods are not candidates; every file contributes a file-level candidate.",
+  "candidates": [
+    {
+      "id": "file:package.json:package.json",
+      "kind": "file",
+      "name": "package.json",
+      "file": "package.json"
+    },
+    {
+      "id": "class:src/compress.ts:Compressor",
+      "kind": "class",
+      "name": "Compressor",
+      "file": "src/compress.ts"
+    },
+    {
+      "id": "function:src/compress.ts:compress",
+      "kind": "function",
+      "name": "compress",
+      "file": "src/compress.ts"
+    },
+    {
+      "id": "file:src/compress.ts:compress.ts",
+      "kind": "file",
+      "name": "compress.ts",
+      "file": "src/compress.ts"
+    },
+    {
+      "id": "endpoint:src/routes.ts:POST /compress",
+      "kind": "endpoint",
+      "name": "POST /compress",
+      "file": "src/routes.ts"
+    },
+    {
+      "id": "function:src/routes.ts:registerRoutes",
+      "kind": "function",
+      "name": "registerRoutes",
+      "file": "src/routes.ts"
+    },
+    {
+      "id": "file:src/routes.ts:routes.ts",
+      "kind": "file",
+      "name": "routes.ts",
+      "file": "src/routes.ts"
+    }
+  ]
+}

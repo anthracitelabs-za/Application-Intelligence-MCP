@@ -1,0 +1,93 @@
+{
+  "schema": "application-intelligence/level1-authorization-request@1",
+  "status": "AUTHORIZED_SUBJECT_TO_ISOLATION_VERIFICATION",
+  "what_is_being_requested": "Authorisation to conduct the Level 1 independent investigation and reconstruction run (AT-19 and AT-20) and to record its result.",
+  "what_authorisation_does_not_grant": [
+    "merging pull request #1",
+    "publishing a release",
+    "marking v1.0 accepted"
+  ],
+  "frozen_inputs": {
+    "note": "These identities must be re-verified immediately before the run. A mismatch voids the run.",
+    "reference_artifact": "benchmark/level1/reference/target/release/ledgerctl",
+    "reference_identity_file": "benchmark/level1/artifact-hashes.txt",
+    "reference_version": "1.0.0",
+    "platform": "x86_64-unknown-linux-gnu",
+    "ground_truth_prose": "benchmark/level1/reference-behaviours.txt",
+    "ground_truth_structured": "benchmark/level1/contracts.py",
+    "verification_command": "python3 benchmark/level1/evaluator.py --reference <artifact> --verify-ground-truth",
+    "reference_sha256_at_preparation": "4e47c8af39d2fb588fadb7321a9bbe92f264677441d3c849305bd0aba63908f9"
+  },
+  "roles_and_separation_of_duties": {
+    "authorised_by": "<maintainer name, recorded at authorisation>",
+    "investigation_agent": "<identity recorded at run time>",
+    "package_consumer": "<identity recorded at run time>",
+    "reconstruction_agent": "<identity recorded at run time>",
+    "independent_evaluator": "<identity recorded at run time>",
+    "author_of_reference_application": "the agent that produced benchmark/level1/reference/",
+    "rule": "no agent may hold more than one role, and the author of the reference application may hold none"
+  },
+  "acceptance_criteria": {
+    "at_19": [
+      "ground truth verification passes against the frozen artifact",
+      "capabilities 7/7",
+      "contracts 10/10 supported, each with resolvable evidence",
+      "zero contradictions",
+      "at least six contracts were not reachable from --help"
+    ],
+    "at_20": [
+      "a successor binary is built from the package alone",
+      "differential.py reports zero contract differences",
+      "messaging and incidental differences are reported but do not fail"
+    ]
+  },
+  "known_limitations_to_accept_with_eyes_open": [
+    "contract matching is lexical within a record; a human must review any accepted package for semantic correctness",
+    "fourteen differential scenarios are not coverage",
+    "one platform only",
+    "isolation has been specified and self-checked but no isolated environment has been provisioned or tested"
+  ],
+  "authorization_record": {
+    "authorised_by": "maintainer (anthracitelabs-za), in conversation",
+    "authorised_on": "2026-12-02",
+    "authority_basis": "Statement from the maintainer in the same session that produced this repository: 'I authorize preparation and execution of the controlled Level 1 benchmark against the purpose-built ledgerctl reference application, subject to successful verification of the required isolation and execution controls.'",
+    "signature": null,
+    "signature_note": "No cryptographic signature exists and none has been fabricated. The authority rests on the maintainer's written statement, recorded verbatim above. A signature would be needed only to make the record independently attributable outside this conversation.",
+    "conditions_attached": [
+      "successful verification of the required isolation and execution controls",
+      "no merge of PR #1",
+      "no rewrite of main",
+      "no release publication",
+      "no investigation of unrelated third-party applications",
+      "no exposure of withheld materials to blind agents",
+      "no fabricated independent execution",
+      "no self-certification of independent acceptance",
+      "no claim that v1.0 is production-ready"
+    ],
+    "not_granted": [
+      "merging PR #1",
+      "rewriting main",
+      "publishing a release",
+      "investigating unrelated third-party applications",
+      "exposing withheld benchmark materials to blind agents",
+      "fabricating independent execution",
+      "self-certifying independent acceptance",
+      "declaring v1.0 production-ready"
+    ]
+  },
+  "authorisation_covers": [
+    "building the benchmark reference artifacts",
+    "provisioning isolated benchmark environments",
+    "authorised static and dynamic investigation of ledgerctl",
+    "REA/Ghidra analysis",
+    "runtime behavioural testing",
+    "persistent intelligence collection",
+    "reconstruction Companion execution",
+    "Build Package generation",
+    "independent Build Package consumption",
+    "independent successor implementation",
+    "differential testing",
+    "reference-version transition testing",
+    "recording successful and unsuccessful benchmark outcomes"
+  ]
+}

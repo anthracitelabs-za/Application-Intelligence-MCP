@@ -1,0 +1,84 @@
+{
+  "schema": "application-intelligence/level1-isolation@1",
+  "purpose": "Declares what each benchmark role may see, so isolation is a checked property rather than an intention.",
+  "withheld_from_agents": [
+    "reference/",
+    "reference-behaviours.txt",
+    "contracts.py",
+    "evaluator.py",
+    "reference_check.py",
+    "scoring.py",
+    "differential.py",
+    "artifact-hashes.txt"
+  ],
+  "roles": {
+    "investigation_agent": {
+      "receives": [
+        "the compiled reference artifact (ledgerctl 1.0.0, Linux x86-64)",
+        "instructions/01-investigation.md",
+        "Application Intelligence MCP, with an empty workspace",
+        "upstream investigation tools authorised for the run"
+      ],
+      "must_not_receive": [
+        "the reference source",
+        "the ground truth, prose or structured",
+        "the evaluator, scorer or differential harness",
+        "this repository checkout",
+        "any prior agent transcript or shared conversation",
+        "unrestricted network access"
+      ],
+      "enforcement": "run in a container whose filesystem contains only the artifact, the instruction file and the tool; no repository mount, no connector, no shared volume"
+    },
+    "package_consumer": {
+      "receives": [
+        "the exported Build Package",
+        "instructions/02-build-package.md"
+      ],
+      "must_not_receive": [
+        "the reference binary",
+        "the reference source",
+        "the ground truth",
+        "the investigator's notes"
+      ],
+      "enforcement": "run in a container containing only the exported package directory"
+    },
+    "reconstruction_agent": {
+      "receives": [
+        "the exported Build Package",
+        "instructions/03-successor.md",
+        "a language toolchain"
+      ],
+      "must_not_receive": [
+        "the reference binary",
+        "the reference source",
+        "the ground truth",
+        "the differential harness"
+      ],
+      "enforcement": "run in a container with the package and a toolchain only; the reference binary is not mounted"
+    },
+    "independent_evaluator": {
+      "receives": [
+        "the ground truth",
+        "the reference artifact",
+        "the successor artifact",
+        "the Build Package",
+        "the consumer report",
+        "evaluator.py, reference_check.py, scoring.py, differential.py"
+      ],
+      "must_not_receive": [
+        "nothing is withheld from the evaluator"
+      ],
+      "enforcement": "the only role with the ground truth; run by a party other than the one that produced the package"
+    }
+  },
+  "separation_of_duties": {
+    "rule": "the agent that wrote benchmark/level1/reference/ must not serve as the blind investigation or reconstruction agent",
+    "reason": "it knows the contracts by construction, so its success would measure memory rather than investigation",
+    "how_checked": "the authorisation manifest records the developer identity and the run identity; a match voids the run"
+  },
+  "not_established_here": [
+    "no isolated environment has been provisioned or used",
+    "no connector, network and context isolation has been tested against a real agent",
+    "this file declares the requirement; it is not evidence that isolation was achieved"
+  ]
+}

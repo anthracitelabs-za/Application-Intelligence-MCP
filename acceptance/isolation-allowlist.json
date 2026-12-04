@@ -1,0 +1,65 @@
+{
+  "schema": "application-intelligence/role-allowlist@1",
+  "purpose": "Explicit allowlist of what each role may receive. Provisioning copies only these and then asserts nothing else is present. A deny-list of known withheld filenames cannot catch a file nobody thought to name; an allowlist can.",
+  "roles": {
+    "investigation": {
+      "files": [
+        "benchmark/level1/reference/target/release/ledgerctl",
+        "benchmark/level1/instructions/01-investigation.md",
+        "benchmark/level1/artifact-hashes.txt",
+        "target/release/application-intelligence-mcp"
+      ],
+      "required": [
+        "benchmark/level1/reference/target/release/ledgerctl",
+        "benchmark/level1/instructions/01-investigation.md"
+      ],
+      "directories": ["workspace"],
+      "note": "The MCP binary is a build product; absent on a fresh checkout, and its absence makes the role unlaunchable rather than merely incomplete."
+    },
+    "consumer": {
+      "files": [
+        "benchmark/level1/instructions/02-build-package.md",
+        "benchmark/level1/consumer_brief.py"
+      ],
+      "required": [
+        "benchmark/level1/instructions/02-build-package.md",
+        "benchmark/level1/consumer_brief.py"
+      ],
+      "directories": ["package"],
+      "note": "No binary, no ground truth. The consumer reads a package, nothing else."
+    },
+    "reconstruction": {
+      "files": ["benchmark/level1/instructions/03-successor.md"],
+      "required": ["benchmark/level1/instructions/03-successor.md"],
+      "directories": ["package", "project"],
+      "note": "No reference binary: a reconstruction agent that can run the original is not reconstructing anything."
+    },
+    "evaluator": {
+      "files": [
+        "benchmark/level1/reference-behaviours.txt",
+        "benchmark/level1/contracts.py",
+        "benchmark/level1/evaluator.py",
+        "benchmark/level1/reference_check.py",
+        "benchmark/level1/scoring.py",
+        "benchmark/level1/semantic.py",
+        "benchmark/level1/consumer_brief.py",
+        "benchmark/level1/differential.py",
+        "benchmark/level1/reference/target/release/ledgerctl",
+        "benchmark/level1/instructions/04-evaluator.md"
+      ],
+      "required": [
+        "benchmark/level1/reference-behaviours.txt",
+        "benchmark/level1/contracts.py",
+        "benchmark/level1/evaluator.py"
+      ],
+      "directories": [],
+      "note": "The only role that may hold the ground truth."
+    }
+  },
+  "not_established_by_this_file": [
+    "network isolation",
+    "connector isolation",
+    "conversation-context isolation",
+    "credential isolation"
+  ]
+}
