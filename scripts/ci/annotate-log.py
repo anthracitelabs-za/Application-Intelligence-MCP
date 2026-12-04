@@ -32,13 +32,22 @@ def main() -> int:
     if not lines:
         print(f"::error::{label} failed but produced no output")
         return 0
-    # The end of a failing build or test run is the part that names the cause.
-    window = lines[-MAX_ANNOTATIONS:]
+    # The end of a failing build or test run is the part that names the cause, but a
+    # compiler error appears BEFORE the "could not compile" summary, and a long log can
+    # push it past the window. Lines that look like a diagnosis are therefore always
+    # included, in order, in addition to the tail.
+    markers = ("error", "Error", "FAIL", "fail", "panicked", "assert", "not found",
+               "No such", "cannot", "denied", "missing", "unexpected")
+    interesting = [line for line in lines if any(marker in line for marker in markers)]
+    window: list[str] = []
+    for line in lines[-MAX_ANNOTATIONS:] + interesting[-MAX_ANNOTATIONS:]:
+        if line not in window:
+            window.append(line)
+    window = window[:MAX_ANNOTATIONS * 2]
     for line in window:
         text = line[:PER_LINE].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         print(f"::error file=.github/workflows/ci.yml,line=1::{label}: {text}")
-    if len(lines) > len(window):
-        print(f"::warning::({len(lines) - len(window)} earlier {label} lines not annotated)")
+    print(f"::warning::{label}: {len(lines)} lines total, {len(window)} annotated")
     return 0
 
 

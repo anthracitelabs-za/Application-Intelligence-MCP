@@ -544,6 +544,9 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           }
+          # --nocapture: a panicking contract test asserts into captured stdout, and a
+          # log that ends at "test failed" without the assertion is a failure that has to
+          # be rediscovered rather than read.
           run contract cargo test --test upstream_contract -- --nocapture
           run rea ./scripts/upstream/verify-rea.sh
           run unwind ./scripts/upstream/verify-unwind.sh
