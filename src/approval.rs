@@ -600,6 +600,93 @@ mod tests {
         assert_ne!(secret, new_secret().unwrap());
     }
 
+    /// REV-009: the credential lifecycle must work on the platform, not merely compile.
+    ///
+    /// The previous implementation opened `/dev/urandom`, which does not exist on
+    /// Windows: creation failed there and nothing said so, because nothing exercised it.
+    /// This test performs the whole lifecycle — create, read back, derive, verify,
+    /// rotate, confirm the old token is dead — on whatever platform runs it, so a
+    /// regression that only manifests on one of them fails there.
+    #[test]
+    fn the_credential_lifecycle_works_on_this_platform() {
+        let directory = std::env::temp_dir().join(format!(
+            "ai-mcp-lifecycle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        let (secret, created) = ensure_secret_in(&directory, "lifecycle").expect("create");
+        assert!(created, "the first call creates the key");
+        assert_eq!(secret.len(), 64);
+
+        // Read back through the same path the server uses.
+        let stored = read_secret_at(&directory.join("lifecycle.key")).expect("read back");
+        assert_eq!(
+            stored, secret,
+            "the stored secret is the one that was created"
+        );
+
+        let binding = ApprovalBinding {
+            project: "lifecycle".into(),
+            action: ApprovalAction::ScopeExclusion,
+            subject: "INV-1".into(),
+            reference_build: None,
+        };
+        let token = super::token(&stored, &binding);
+        assert!(
+            verify(&stored, &binding, &token),
+            "a token verifies on this platform"
+        );
+
+        // A second call is idempotent, not a new key.
+        let (again, created_again) = ensure_secret_in(&directory, "lifecycle").expect("again");
+        assert!(!created_again);
+        assert_eq!(again, secret, "an existing key is not replaced");
+
+        // Rotation invalidates the token that was issued against the old key.
+        std::fs::remove_file(directory.join("lifecycle.key")).expect("remove");
+        let (rotated, created_after_rotation) =
+            ensure_secret_in(&directory, "lifecycle").expect("rotate");
+        assert!(created_after_rotation);
+        assert_ne!(rotated, secret, "rotation produces a different key");
+        assert!(
+            !verify(&rotated, &binding, &token),
+            "a token issued before rotation must not verify after it"
+        );
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_is_not_readable_by_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = std::env::temp_dir().join(format!("ai-mcp-perms-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        ensure_secret_in(&directory, "perms").expect("create");
+        let mode = std::fs::metadata(directory.join("perms.key"))
+            .expect("stat")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            mode, 0o600,
+            "the key is owner-read/write only, got {mode:o}"
+        );
+        let dir_mode = std::fs::metadata(&directory)
+            .expect("stat")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            dir_mode, 0o700,
+            "the key directory is owner-only, got {dir_mode:o}"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
     #[test]
     fn actions_parse_from_their_documented_names() {
         assert_eq!(
