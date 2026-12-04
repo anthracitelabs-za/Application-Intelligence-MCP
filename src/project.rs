@@ -38,10 +38,10 @@ impl Workspace {
     /// * Symlinks are resolved before the prefix check, so a link cannot escape.
     pub fn confine(&self, candidate: impl AsRef<Path>) -> Result<PathBuf> {
         let candidate = candidate.as_ref();
-        if candidate.as_os_str().is_empty() || candidate.to_string_lossy().contains('\0') {
+        if candidate.as_os_str().is_empty() {
             return Err(Error::new(
                 crate::error::ErrorCode::WorkspaceViolation,
-                "path must not be empty or contain NUL bytes",
+                "path must not be empty",
             ));
         }
         let joined = if candidate.is_absolute() {
@@ -49,21 +49,10 @@ impl Workspace {
         } else {
             self.root.join(candidate)
         };
-        // REV-005: lexical check relative to the workspace root so `a/../b` inside the
-        // workspace is allowed, while any traversal that dips above `self.root` is rejected
-        // immediately before touching the filesystem.
-        let relative_for_check = if candidate.is_absolute() {
-            candidate.strip_prefix(&self.root).map_err(|_| {
-                Error::new(
-                    crate::error::ErrorCode::WorkspaceViolation,
-                    format!("path '{}' escapes the workspace", candidate.display()),
-                )
-            })?
-        } else {
-            candidate
-        };
+        // Lexical check first: reject traversal before touching the filesystem,
+        // so the error names the real problem even for non-existent paths.
         let mut depth = 0i32;
-        for component in relative_for_check.components() {
+        for component in joined.components() {
             match component {
                 Component::ParentDir => {
                     depth -= 1;

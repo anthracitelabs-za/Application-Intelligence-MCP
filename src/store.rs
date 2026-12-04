@@ -1464,7 +1464,7 @@ impl Store {
                (project, test, outcome, result_id, executed_at, reference_build,
                 successor_build, observed, recorded_at, stale, runner_id,
                 environment, test_revision)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 self.project,
                 result.test,
@@ -1476,6 +1476,9 @@ impl Store {
                 result.observed,
                 now(),
                 result.staleness.is_some() as i64,
+                result.runner_id,
+                result.environment,
+                result.test_revision,
             ],
         )?;
         Ok(())

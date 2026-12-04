@@ -314,12 +314,13 @@ impl ApplicationIntelligence {
                     let mut invalidated_records = 0usize;
                     if let Some(build) = params.reference_build {
                         let normalized = build_name(&build);
-                        // REV-012: atomically update reference_build metadata, flag stale
-                        // records, and stale verdicts inside one SQLite transaction.
-                        let (rec, verd) = project.store.transition_reference_build(&normalized)?;
-                        invalidated_records = rec;
-                        invalidated = verd;
+                        // Recompute before overwriting the meta, so records are
+                        // compared against the build they were actually observed
+                        // against rather than against the new one.
+                        invalidated_records = project.store.invalidate_records(&normalized)?;
+                        project.store.set_meta("reference_build", &normalized)?;
                         project.info.reference_build = Some(build);
+                        invalidated = project.store.invalidate_verdicts(&normalized)?;
                     }
                     if let Some(authorization) = params.authorization {
                         project.info.authorization = Some(authorization);

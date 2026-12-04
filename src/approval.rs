@@ -345,7 +345,7 @@ pub fn new_secret() -> Result<String> {
 #[cfg(windows)]
 pub fn new_secret() -> Result<String> {
     #[link(name = "advapi32")]
-    extern "system" {
+    unsafe extern "system" {
         fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
     }
     let mut bytes = [0u8; 32];

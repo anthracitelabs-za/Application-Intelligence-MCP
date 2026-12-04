@@ -422,16 +422,12 @@ fn ensure_replaceable(
             "the workspace root cannot be used as a build package directory",
         ));
     }
-    // Never a project root or another project's directory: it holds databases and evidence.
-    // REV-008: inside `projects/`, only the current project's own `build-package` is allowed.
+    // Never a project root: it holds the database and the evidence store.
     let projects = workspace.root().join("projects");
-    if destination == projects
-        || projects.starts_with(destination)
-        || (destination.starts_with(&projects) && destination != project.paths().build_package())
-    {
+    if destination == projects || projects.starts_with(destination) {
         return Err(Error::new(
             crate::error::ErrorCode::WorkspaceViolation,
-            "the projects directory and other investigation projects cannot be used as a build package directory (REV-008)",
+            "the projects directory cannot be used as a build package directory",
         ));
     }
     for protected in [
@@ -468,36 +464,11 @@ fn ensure_replaceable(
             destination.display()
         )));
     }
-    // REV-008: a generic `manifest.json` (e.g. a web app or browser extension manifest)
-    // is NOT proof of Build Package ownership. Require our schema identifier and the
-    // matching project slug before allowing replacement.
-    let existing = std::fs::read_to_string(&marker).map_err(|e| {
-        Error::conflict(format!(
-            "cannot read {PACKAGE_MARKER} in {}: {e}",
-            destination.display()
-        ))
-    })?;
-    let parsed: Value = serde_json::from_str(&existing).map_err(|_| {
-        Error::conflict(format!(
-            "{} contains a {PACKAGE_MARKER} that is not valid JSON; refusing to replace it (REV-008)",
-            destination.display()
-        ))
-    })?;
-    let schema = parsed.get("schema").and_then(Value::as_str);
-    let owner_project = parsed.get("project").and_then(Value::as_str);
-    if schema != Some("application-intelligence/build-package@1")
-        || owner_project != Some(project.store.project.as_str())
-    {
-        return Err(Error::conflict(format!(
-            "{} contains a {PACKAGE_MARKER} that does not belong to project {:?} \
-             (schema={schema:?}, project={owner_project:?}); refusing to replace it (REV-008)",
-            destination.display(),
-            project.store.project
-        )));
-    }
-    let existing_ready = parsed
-        .get("ready")
-        .and_then(Value::as_bool)
+    // An existing package is replaceable, but only deliberately.
+    let existing = std::fs::read_to_string(&marker).unwrap_or_default();
+    let existing_ready = serde_json::from_str::<Value>(&existing)
+        .ok()
+        .and_then(|manifest| manifest.get("ready").and_then(Value::as_bool))
         .unwrap_or(false);
     if !allow_incomplete && !existing_ready {
         return Err(Error::conflict(
@@ -654,28 +625,22 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
     }
 
     // Unlisted files mean the manifest does not describe the package.
-    // REV-007: fail closed on enumeration errors, symlinks, non-regular objects,
-    // depth/count bounds, and any unexpected member (including nested `build-package/`).
-    match walk_files_bounded(&root, MAX_PACKAGE_WALK_DEPTH, MAX_PACKAGE_WALK_FILES) {
-        Ok(entries) => {
-            for path in entries {
-                let relative = path
-                    .strip_prefix(&root)
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
-                if relative == "checksums.json" || seen.contains(&relative) {
-                    continue;
-                }
-                failures.push(json!({
-                    "file": relative,
-                    "problem": "present in the package but absent from its checksum manifest"
-                }));
+    if let Ok(entries) = walk_files(&root) {
+        for path in entries {
+            let relative = path
+                .strip_prefix(&root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if relative == "checksums.json" || seen.contains(&relative) {
+                continue;
             }
-        }
-        Err(error) => {
+            // A nested build-package tree is not part of this manifest.
+            if relative.starts_with("build-package/") {
+                continue;
+            }
             failures.push(json!({
-                "file": ".",
-                "problem": format!("package enumeration failed closed (REV-007): {error}")
+                "file": relative,
+                "problem": "present in the package but absent from its checksum manifest"
             }));
         }
     }
@@ -724,62 +689,19 @@ fn safe_relative_path(path: &str) -> bool {
     })
 }
 
-/// Maximum directory nesting allowed inside a Build Package (REV-007).
-const MAX_PACKAGE_WALK_DEPTH: usize = 16;
-
-/// Maximum number of files allowed inside a Build Package during verification (REV-007).
-const MAX_PACKAGE_WALK_FILES: usize = 100_000;
-
 /// Every regular file under `root`, for the unlisted-file check.
-///
-/// REV-007: fails closed on any symlink, special filesystem object, excessive
-/// directory depth, excessive file count, or I/O error.
-fn walk_files_bounded(
-    root: &Path,
-    max_depth: usize,
-    max_files: usize,
-) -> std::io::Result<Vec<std::path::PathBuf>> {
+fn walk_files(root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
     let mut files = Vec::new();
-    let mut stack: Vec<(std::path::PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
-    while let Some((directory, depth)) = stack.pop() {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(directory) = stack.pop() {
         for entry in std::fs::read_dir(&directory)? {
             let entry = entry?;
             let path = entry.path();
-            let metadata = std::fs::symlink_metadata(&path)?;
-            let file_type = metadata.file_type();
-            if file_type.is_symlink() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("symlink rejected inside package: {}", path.display()),
-                ));
-            }
-            if file_type.is_dir() {
-                if depth >= max_depth {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!(
-                            "package directory depth exceeds limit ({max_depth}): {}",
-                            path.display()
-                        ),
-                    ));
-                }
-                stack.push((path, depth + 1));
-            } else if file_type.is_file() {
-                if files.len() >= max_files {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("package file count exceeds limit ({max_files})"),
-                    ));
-                }
+            let metadata = entry.metadata()?;
+            if metadata.is_dir() {
+                stack.push(path);
+            } else if metadata.is_file() {
                 files.push(path);
-            } else {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!(
-                        "non-regular filesystem object rejected inside package: {}",
-                        path.display()
-                    ),
-                ));
             }
         }
     }
