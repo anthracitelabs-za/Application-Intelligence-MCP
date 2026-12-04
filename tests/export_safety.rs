@@ -448,7 +448,11 @@ fn rev006_package_identity_distinguishes_internal_consistency_from_authenticity(
         .as_str()
         .expect("export must return package_digest")
         .to_string();
-    assert_eq!(digest.len(), 64, "package_digest must be a SHA-256 hex string");
+    assert_eq!(
+        digest.len(),
+        64,
+        "package_digest must be a SHA-256 hex string"
+    );
 
     // Without an external digest, `intact` is true and `authentic` is null (unknown).
     let unauthenticated =
@@ -457,11 +461,9 @@ fn rev006_package_identity_distinguishes_internal_consistency_from_authenticity(
     assert!(unauthenticated["authentic"].is_null());
 
     // With the matching external digest, both `intact` and `authentic` are true.
-    let authenticated = application_intelligence_mcp::export::verify_package_with_identity(
-        &pkg_dir,
-        Some(&digest),
-    )
-    .unwrap();
+    let authenticated =
+        application_intelligence_mcp::export::verify_package_with_identity(&pkg_dir, Some(&digest))
+            .unwrap();
     assert_eq!(authenticated["intact"], json!(true));
     assert_eq!(authenticated["authentic"], json!(true));
 
@@ -476,4 +478,3 @@ fn rev006_package_identity_distinguishes_internal_consistency_from_authenticity(
     assert_eq!(substituted["intact"], json!(true));
     assert_eq!(substituted["authentic"], json!(false));
 }
-
