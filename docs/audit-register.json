@@ -274,24 +274,28 @@
     },
     {
       "id": "AUD-012",
-      "title": "Withheld artifacts lacked disclosure records",
+      "title": "Withheld artifacts could leave through a derived record",
       "spec_refs": [
         "§13"
       ],
       "severity": "high",
       "status": "fixed",
-      "root_cause": "A withheld artifact could vanish from the package with no record that a decision was made.",
-      "remediation": "A per-artifact disclosure decision is required; withheld hashes are recorded.",
+      "root_cause": "The artifact copy honoured the disclosure decision, but only the artifact copy. `knowledge.jsonl` carries every record's body, and an evidence record's `observation` is free text the investigating agent writes, so it can quote the withheld bytes; `raw` can carry the upstream payload that contains them verbatim. Listing a hash as withheld while shipping the content inside a neighbouring record is disclosure with extra steps. Separately, a decision could be recorded by any caller without an authority check, so neither direction of the decision was the owner's.",
+      "remediation": "A disclosure decision now requires the owner's bound token, so release and suppression are both the owner's (REV-002, shared with AUD-021). At export, every evidence record whose artifact is not released has its observation replaced with a statement that it was withheld and its `raw` payload dropped; provenance — tool, version, locator, hash, limitations — is kept so the receiving party can see the package is incomplete. The withheld set is the complement of the disclosed set, so an artifact nobody decided about is treated as withheld.",
       "implementation_refs": [
         "src/export.rs",
-        "src/ingest.rs"
+        "src/ingest.rs",
+        "src/store.rs",
+        "src/approval.rs"
       ],
       "reproduction_test": [
-        "an_explicitly_withheld_artifact_stays_out_of_the_package"
+        "tests/acceptance_at.rs::withheld_bytes_do_not_reach_a_package_through_a_derived_record",
+        "tests/acceptance_at.rs::an_artifact_is_not_exported_without_a_disclosure_decision",
+        "tests/acceptance_at.rs::an_explicitly_withheld_artifact_stays_out_of_the_package"
       ],
       "revert_check": "verified",
-      "ci_evidence": "quality job",
-      "remaining_limitations": "",
+      "ci_evidence": "ci run 47405577296 at e68662b, quality green. Locally the regression fails with knowledge.jsonl named when the redaction is reverted, and passes with it.",
+      "remaining_limitations": "Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
     },
@@ -501,10 +505,11 @@
         "tests/readiness_gates.rs::the_investigating_agent_cannot_approve_its_own_scope_exclusion",
         "tests/export_safety.rs::the_approval_key_is_outside_the_workspace_and_never_reaches_a_package",
         "tests/acceptance_at.rs::an_artifact_is_not_exported_without_a_disclosure_decision",
-        "src/approval.rs unit tests (binding, rotation, traversal, entropy)"
+        "src/approval.rs::the_credential_lifecycle_works_on_this_platform",
+        "src/approval.rs unit tests (binding, rotation, traversal, permissions)"
       ],
       "revert_check": "verified",
-      "ci_evidence": "pending: candidate commit under CI; see verification report",
+      "ci_evidence": "ci run 47405577296 at e68662b: quality job green (fmt, clippy --all-targets -D warnings, full suite), upstream and benchmark-apparatus green. Local: 148 tests passed, 0 failed.",
       "remaining_limitations": "The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
@@ -1052,7 +1057,7 @@
         "test_provisioning_refuses_an_existing_workspace"
       ],
       "revert_check": "verified by planting contracts.py in an investigation workspace",
-      "remaining_limitations": "Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.",
+      "remaining_limitations": "Filesystem separation is enforced and checked. Network, connector and conversation-context isolation are not, and no container runtime exists in this environment, so the acceptance image has never been built here and no agent has run inside one. REV-001 raises the bar further: because approval keys now live outside the workspace, isolation is what makes the separation real, and a deployment that mounts the owner's config directory into the investigation container defeats the control. That is a deployment property this repository cannot enforce and must be verified in the acceptance run. Bounded by: an independent Level 1 acceptance on isolated infrastructure.",
       "independent_acceptance": "not_independently_accepted",
       "ci_evidence": "scripts/ci/test_level1_benchmark.py RoleProvisioningTest, run by the benchmark-apparatus CI job"
     },

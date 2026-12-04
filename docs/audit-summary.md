@@ -50,7 +50,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-009 | high | fixed | not_independently_accepted | Interrupted ingestion left partial records |
 | AUD-010 | critical | fixed | not_independently_accepted | Identity derived from display name |
 | AUD-011 | medium | fixed | not_independently_accepted | Export omitted incoming relationships |
-| AUD-012 | high | fixed | not_independently_accepted | Withheld artifacts lacked disclosure records |
+| AUD-012 | high | fixed | not_independently_accepted | Withheld artifacts could leave through a derived record |
 | AUD-013 | high | fixed | not_independently_accepted | Build Package readiness conflated with successor verification |
 | AUD-014 | high | fixed | not_independently_accepted | Coverage metrics measured nothing |
 | AUD-015 | medium | fixed | not_independently_accepted | Task ordering tolerated cycles |
@@ -90,6 +90,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 
 - **AUD-004** — The per-gate measured values are structural, not a substitute for reading each gate's logic.
 - **AUD-006** — quality job
+- **AUD-012** — Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.
 - **AUD-014** — The per-domain breakdown does not enforce applicability; cross-source duplicates are carried by duplicate_identities in the integrity block, not by a coverage metric.
 - **AUD-016** — Signing a tag is only as trustworthy as the account that can push it; the tag is immutable, the credential that created it is not audited here.
 - **AUD-021** — The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.
@@ -106,7 +107,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-041** — Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.
 - **AUD-042** — The harness records a small number of records and exercises the contract and evidence kinds; it does not cover every record kind. A real investigation's transition has not been run.
 - **AUD-044** — No consumer report and no semantic assessment exist, so no package can currently be accepted, which is the correct state. The gate prevents false acceptance; it does not itself demonstrate consumption.
-- **AUD-045** — Filesystem separation is real and checked. Network, connector and conversation-context isolation are not: no container runtime is available, so the image has never been built and no agent has run inside one. A filesystem check cannot establish that an agent had no other channel.
+- **AUD-045** — Filesystem separation is enforced and checked. Network, connector and conversation-context isolation are not, and no container runtime exists in this environment, so the acceptance image has never been built here and no agent has run inside one. REV-001 raises the bar further: because approval keys now live outside the workspace, isolation is what makes the separation real, and a deployment that mounts the owner's config directory into the investigation container defeats the control. That is a deployment property this repository cannot enforce and must be verified in the acceptance run. Bounded by: an independent Level 1 acceptance on isolated infrastructure.
 - **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.
 - **AUD-047** — Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay.
 - **AUD-048** — This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role.
