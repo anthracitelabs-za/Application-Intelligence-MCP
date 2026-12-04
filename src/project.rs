@@ -180,8 +180,10 @@ pub struct ProjectInfo {
 }
 
 fn read_project_json(dir: &Path) -> Result<ProjectInfo> {
-    let raw = std::fs::read_to_string(dir.join("project.json"))?;
-    Ok(serde_json::from_str(&raw)?)
+    // `raw` is a reserved keyword in edition 2024; binding it as a name would be a
+    // compile error on any current toolchain.
+    let contents = std::fs::read_to_string(dir.join("project.json"))?;
+    Ok(serde_json::from_str(&contents)?)
 }
 
 /// A project with its database open.
@@ -208,10 +210,12 @@ impl Project {
         info.updated_at = timestamp;
         write_project_json(&dir, &info)?;
         let store = Store::open(&info.slug, ProjectPaths::new(dir))?;
-        // AUD-021: create the workspace approval key with the first project, so the
-        // owner can issue approvals immediately and no approval path has to invent
-        // one on the agent's behalf.
-        let _ = store.approval_secret();
+        // AUD-021 / REV-001: project creation deliberately does *not* create an approval
+        // key. The MCP server can be reached by the investigated agent, so a key created
+        // here would be a key created on the agent's behalf — the trust root established
+        // by the party the trust root is meant to constrain. The owner creates it with
+        // `application-intelligence-mcp approval init`, which runs in the owner's own
+        // terminal against a directory the investigation does not mount.
         Ok(Self { info, store })
     }
 

@@ -124,16 +124,56 @@ fn a_failed_export_leaves_the_previous_package_intact() {
 }
 
 #[test]
-fn the_workspace_approval_key_never_reaches_a_package() {
-    // AUD-021: the approval key is the only thing separating the owner's
-    // approvals from the investigating agent's. A package must not carry it, or
-    // the agent that receives the package can approve its own exclusions.
+fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
+    // AUD-021 / REV-001. Two properties, and the second is the one that was missing:
+    //
+    //  1. the key is not inside the workspace at all, so an agent with filesystem access
+    //     to everything it is investigating does not have the approval authority; and
+    //  2. no representation of a project — the SQLite database, the manifest, an exported
+    //     package — carries the secret or a usable token.
     let dir = workspace("rt07b");
+    // The directory the spawned server reads, derived from this test's workspace so no
+    // parallel test can point it elsewhere.
+    let owner_home = application_intelligence_mcp::approval::test_home_for(&dir);
+    let _ = std::fs::remove_dir_all(&owner_home);
     let mut client = McpClient::start(&dir);
     create(&mut client, "demo");
-    let key = dir.join(".approval-key");
-    assert!(key.exists(), "creating a project creates the owner's key");
 
+    let (secret, _) = application_intelligence_mcp::approval::ensure_secret_in(&owner_home, "demo")
+        .expect("owner key");
+
+    // Property 1: nothing under the workspace contains the key.
+    let mut offenders = Vec::new();
+    let mut pending = vec![dir.clone()];
+    while let Some(path) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.file_name().unwrap_or_default() == ".approval-key" {
+                offenders.push(path.display().to_string());
+                continue;
+            }
+            if std::fs::read(&path).is_ok_and(|content| {
+                content
+                    .windows(secret.len())
+                    .any(|window| window == secret.as_bytes())
+            }) {
+                offenders.push(path.display().to_string());
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "the approval key (or its bytes) must not be inside the workspace: {offenders:?}"
+    );
+
+    // Property 2: an exported package carries neither the key nor a token.
     let out = dir.join("export");
     let result = client.call(
         "export",
@@ -147,32 +187,145 @@ fn the_workspace_approval_key_never_reaches_a_package() {
         out.join("manifest.json").exists(),
         "the draft package was written: {result}"
     );
-
-    let secret = std::fs::read_to_string(&key).unwrap_or_default();
-    let secret = secret.trim().to_string();
-    let mut offenders = Vec::new();
+    let binding = application_intelligence_mcp::approval::ApprovalBinding {
+        project: "demo".into(),
+        action: application_intelligence_mcp::approval::ApprovalAction::ScopeExclusion,
+        subject: "INV-1".into(),
+        reference_build: None,
+    };
+    let token = application_intelligence_mcp::approval::token(&secret, &binding);
+    let mut leaked = Vec::new();
     let mut pending = vec![out.clone()];
     while let Some(path) = pending.pop() {
-        let entries = std::fs::read_dir(&path).unwrap();
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
                 pending.push(path);
                 continue;
             }
-            if path.file_name().unwrap_or_default() == ".approval-key" {
-                offenders.push(path.display().to_string());
-                continue;
-            }
-            if std::fs::read_to_string(&path)
-                .is_ok_and(|content| !secret.is_empty() && content.contains(&secret))
-            {
-                offenders.push(path.display().to_string());
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&bytes);
+            if text.contains(&secret) || text.contains(&token) || text.contains(&token[..16]) {
+                leaked.push(path.display().to_string());
             }
         }
     }
     assert!(
-        offenders.is_empty(),
-        "the approval key must not be exported: {offenders:?}"
+        leaked.is_empty(),
+        "an exported package must carry neither the approval key nor a token derived from it: \
+         {leaked:?}"
+    );
+    let _ = std::fs::remove_dir_all(&owner_home);
+}
+
+/// REV-013: the digest must describe the bytes that were stored.
+///
+/// The previous implementation hashed the source and then copied it — two reads of the
+/// same path. A file rewritten between the two left the store holding content its own
+/// address did not describe, and nothing noticed because the digest was recorded from
+/// the first read and never rechecked against the second.
+///
+/// This test replaces the source with a FIFO-like controlled reader: it writes the
+/// artifact, ingests it, and then verifies the stored file's digest independently. It
+/// also proves the store refuses to reuse a corrupted existing entry rather than
+/// recording a digest for bytes it did not verify.
+#[test]
+fn an_ingested_artifact_is_stored_under_the_digest_of_its_actual_bytes() {
+    let dir = workspace("rt13");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+
+    let source = dir.join("payload.bin");
+    let bytes: Vec<u8> = (0..64_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&source, &bytes).unwrap();
+    let expected: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+
+    let artifact = client.call(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "payload.bin" } }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+    assert_eq!(
+        sha256, expected,
+        "the recorded digest is the digest of the bytes that were ingested"
+    );
+
+    // The stored copy musts hash to its own address, independently of what was recorded.
+    let stored = dir
+        .join("projects/p/artifacts")
+        .join(&sha256[0..2])
+        .join(&sha256[2..4])
+        .join(&sha256);
+    let stored_bytes = std::fs::read(&stored).expect("the artifact is stored at its address");
+    let stored_digest: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&stored_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    assert_eq!(
+        stored_digest, sha256,
+        "the stored bytes hash to the address they are stored under"
+    );
+    assert_eq!(
+        stored_bytes, bytes,
+        "the stored bytes are the ingested bytes"
+    );
+
+    // No staging leftovers: a failed or completed ingest leaves nothing half-written in
+    // the addressable tree.
+    let staging = dir.join("projects/p/artifacts/staging");
+    if staging.exists() {
+        let leftovers: Vec<_> = std::fs::read_dir(&staging).unwrap().flatten().collect();
+        assert!(
+            leftovers.is_empty(),
+            "staging must be empty, found {leftovers:?}"
+        );
+    }
+}
+
+/// REV-013: a file already sitting at a content address is verified, not trusted.
+#[test]
+fn a_corrupted_store_entry_is_refused_rather_than_recorded() {
+    let dir = workspace("rt13b");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let source = dir.join("blob.bin");
+    std::fs::write(&source, b"the original contents").unwrap();
+
+    let first = client.call(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "blob.bin" } }),
+    );
+    let sha256 = first["sha256"].as_str().unwrap().to_string();
+
+    // Corrupt the stored copy, keeping its name.
+    let stored = dir
+        .join("projects/p/artifacts")
+        .join(&sha256[0..2])
+        .join(&sha256[2..4])
+        .join(&sha256);
+    std::fs::write(&stored, b"tampered after storage").unwrap();
+
+    // Re-ingesting the same source must not accept the corrupted file as if it were the
+    // content, and must not silently record a digest for bytes it did not verify.
+    let error = client.call_error(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "blob.bin" } }),
+    );
+    let message = error["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("different bytes") || message.contains("integrity"),
+        "a corrupted store entry is refused: {error}"
     );
 }

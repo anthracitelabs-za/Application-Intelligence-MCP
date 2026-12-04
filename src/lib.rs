@@ -5,6 +5,7 @@
 //! `store` persists it, the tool modules implement the seven MCP tools, and
 //! `mcp` binds them to the protocol.
 
+pub mod approval;
 pub mod coverage;
 pub mod deadline;
 pub mod error;

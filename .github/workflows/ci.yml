@@ -88,6 +88,7 @@ jobs:
       - name: Install the workflow parser
         run: python3 -m pip install --quiet pyyaml
       - name: Workflow files parse
+        id: wfparse
         run: python3 scripts/ci/test_workflow_yaml.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
@@ -109,29 +110,130 @@ jobs:
       - name: Cargo.lock checksums are not placeholders
         run: python3 scripts/ci/lock-digests.py --check
       - name: Formatting
-        run: cargo fmt --check
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-      # The whole suite runs, including the acceptance gates. Running named test
-      # targets is how AT coverage silently stops being enforced: clippy checks
-      # that tests compile, never that they execute.
-      - name: Test suite
-        run: cargo test --all-targets -- --test-threads=4
-      - name: Test execution report
+        id: fmt
+        # The failure has to explain itself: a "Diff in src/foo.rs:12" in a log that
+        # cannot be downloaded turns a formatting nit into a blocked release. The diff is
+        # captured and annotated per line.
+        #
+        # `continue-on-error` here is not tolerance. Formatting is independent of whether
+        # the code compiles, and a formatting nit ending the job is what made every
+        # compile error cost its own CI round trip. The verdict is preserved by the
+        # "Every check must pass" step below, which fails the job if this step did.
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          if cargo fmt --check > /tmp/fmt.diff 2>&1; then
+            echo "rustfmt is satisfied"
+            exit 0
+          fi
+          cat /tmp/fmt.diff
+          python3 scripts/ci/annotate-fmt.py < /tmp/fmt.diff || true
+          exit 1
+      # One step that runs every analyser and reports every failure at once.
+      #
+      # The previous shape was three steps in sequence, so the first failure ended the
+      # job: fixing a formatting nit revealed a clippy warning, then a compile error, then
+      # a test failure, one push at a time, each one a full CI round trip. Nothing about
+      # the tools requires that ordering. Each runs, each result is recorded, and the step
+      # fails at the end if any of them failed -- the failure semantics are unchanged, only
+      # the number of round trips.
+      #
+      # Diagnostics go to the job summary as well as to annotations, because the summary
+      # is returned verbatim by the API and the log archive may not be reachable.
+      - name: Lints, compile and tests
+        id: lints
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mkdir -p target/reports
+          status=0
+
+          echo "== clippy" | tee target/reports/summary.txt
+          if cargo clippy --all-targets --all-features -- -D warnings \
+               > target/reports/clippy.txt 2>&1; then
+            echo "clippy: clean" | tee -a target/reports/summary.txt
+          else
+            status=1
+            echo "clippy: FAILED" | tee -a target/reports/summary.txt
+            python3 scripts/ci/annotate-cargo.py < target/reports/clippy.txt || true
+          fi
+
+          # --no-fail-fast keeps going after the first failing test target, so the report
+          # holds every failing target rather than the alphabetically first one.
+          echo "== tests" | tee -a target/reports/summary.txt
+          if cargo test --all-targets --no-fail-fast -- --test-threads=4 \
+               > target/reports/tests.txt 2>&1; then
+            echo "tests: passed" | tee -a target/reports/summary.txt
+          else
+            status=1
+            echo "tests: FAILED" | tee -a target/reports/summary.txt
+            # Compile errors and assertion failures are both possible here; the annotator
+            # understands cargo diagnostics, and the failing test names are listed for
+            # the reader.
+            python3 scripts/ci/annotate-cargo.py < target/reports/tests.txt || true
+            grep -E "^test .* FAILED|^failures:$" target/reports/tests.txt \
+              | head -n 50 | tee -a target/reports/summary.txt || true
+          fi
+
+          grep -E "^test result:" target/reports/tests.txt \
+            | tee -a target/reports/summary.txt || true
+
+          {
+            echo "## Lints, compile and tests"
+            echo '```'
+            cat target/reports/summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$status" -ne 0 ]; then
+            # The first 120 lines of each tool's output is enough to diagnose a compile
+            # error in full; a truncated summary is still far better than an exit code.
+            for file in clippy tests; do
+              [ -s "target/reports/$file.txt" ] || continue
+              {
+                echo "### $file (first 120 lines)"
+                echo '```'
+                head -n 120 "target/reports/$file.txt"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            done
+            exit 1
+          fi
+      - name: Every check must pass
+        # The individual steps above are allowed to continue so that one run reports every
+        # problem. This step is the verdict: it fails the job exactly when one of them did,
+        # so nothing is weakened, only batched.
+        #
+        # The outcome is the raw result before continue-on-error is applied.
+        # A failed but tolerated step has outcome=failure and conclusion=success.
+        # Missing, skipped and unsuccessful mandatory checks must fail the job.
         if: always()
         run: |
-          set -euo pipefail
-          mkdir -p target/reports
-          # Re-run with --no-fail-fast so the artifact records every test, not just
-          # the first failing target. Failures here do not mask the suite result.
-          cargo test --all-targets --no-fail-fast 2>&1 | tee target/reports/tests.txt
-          grep -E "^test result:" target/reports/tests.txt | tee target/reports/summary.txt
+          set -uo pipefail
+          failed=""
+          declare -A results=(
+            [wfparse]="${{ steps.wfparse.outcome }}"
+            [fmt]="${{ steps.fmt.outcome }}"
+            [lints]="${{ steps.lints.outcome }}"
+          )
+          for name in wfparse fmt lints; do
+            result="${results[$name]}"
+            echo "$name: ${result:-did not run}"
+            if [ "$result" != "success" ]; then
+              failed="$failed $name(${result:-missing})"
+            fi
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::a required check did not pass:$failed"
+            exit 1
+          fi
+          echo "formatting, lints, compilation and tests all passed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-report
           path: target/reports/
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # AUD-039: the Level 1 benchmark apparatus is verified as a required check.
   #
@@ -311,7 +413,28 @@ jobs:
       - uses: ./.github/actions/checkout-vendor
       - uses: Swatinem/rust-cache@v2
       - name: Rehearse the release path without publishing
-        run: ./scripts/release/rehearse.sh
+        run: |
+          set -uo pipefail
+          if ./scripts/release/rehearse.sh > /tmp/rehearse.log 2>&1; then
+            cat /tmp/rehearse.log
+            exit 0
+          fi
+          cat /tmp/rehearse.log
+          python3 scripts/ci/annotate-log.py rehearsal < /tmp/rehearse.log || true
+          exit 1
+      - name: Verify current rehearsal artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          root=target/rehearsal
+          archives=("$root"/dist/*.tar.gz)
+          sboms=("$root"/dist/*-sbom.cdx.json)
+          [[ ${#archives[@]} -eq 1 && ${#sboms[@]} -eq 1 ]]
+          test -s "$root/report.txt"
+          test -s "${archives[0]}"
+          test -s "${sboms[0]}"
+          (cd "$root" && sha256sum dist/*.tar.gz dist/*-sbom.cdx.json > SHA256SUMS)
       - name: Retain the rehearsal report
         if: always()
         uses: actions/upload-artifact@v4
@@ -319,9 +442,10 @@ jobs:
           name: release-rehearsal-report
           path: |
             target/rehearsal/report.txt
-            dist/*.tar.gz
-            dist/*-sbom.cdx.json
-          if-no-files-found: warn
+            target/rehearsal/SHA256SUMS
+            target/rehearsal/dist/*.tar.gz
+            target/rehearsal/dist/*-sbom.cdx.json
+          if-no-files-found: error
 
   security:
     runs-on: ubuntu-latest
@@ -410,12 +534,37 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clone pinned upstream revisions
         run: ./scripts/upstream/fetch.sh
-      - name: Integration contract tests
-        run: cargo test --test upstream_contract -- --nocapture
-      - name: REA operates and exposes MCP tools
-        run: ./scripts/upstream/verify-rea.sh
-      - name: Unwind coverage parity
-        run: ./scripts/upstream/verify-unwind.sh
+      # All three run even when one fails. They are independent checks against
+      # independent upstreams, and stopping at the first turned one broken contract into
+      # three CI round trips before the second problem was visible.
+      - name: Upstream integration checks
+        run: |
+          set -uo pipefail
+          status=0
+          run() {
+            name="$1"; shift
+            if "$@" > "/tmp/$name.log" 2>&1; then
+              echo "$name: passed"
+            else
+              status=1
+              echo "::error::$name failed"
+              cat "/tmp/$name.log"
+              python3 scripts/ci/annotate-log.py "$name" < "/tmp/$name.log" || true
+              {
+                echo "### $name failed"
+                echo '```'
+                tail -n 80 "/tmp/$name.log"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          # --nocapture: a panicking contract test asserts into captured stdout, and a
+          # log that ends at "test failed" without the assertion is a failure that has to
+          # be rediscovered rather than read.
+          run contract cargo test --test upstream_contract -- --nocapture
+          run rea ./scripts/upstream/verify-rea.sh
+          run unwind ./scripts/upstream/verify-unwind.sh
+          exit "$status"
 
   release:
     # AUD-028: each target builds on the runner that can actually produce it. The
@@ -478,7 +627,30 @@ jobs:
         # --locked: the vendored tree is the reviewed dependency set, and a release
         # must not resolve anything the earlier jobs did not see.
         # --offline: the vendor directory is the only source of crates.
-        run: cargo build --release --locked --offline --target ${{ matrix.target }}
+        #
+        # The compiler's own diagnosis is surfaced as an annotation before the step
+        # fails. A release build that cannot be reproduced is the one failure whose text
+        # matters most, and it is the one most often lost to log retention.
+        run: |
+          set -uo pipefail
+          if cargo build --release --locked --offline --target ${{ matrix.target }} \
+               > /tmp/build.log 2>&1; then
+            echo "release build succeeded"
+            exit 0
+          fi
+          tail -n 60 /tmp/build.log
+          # The annotation API caps message length and drops what it cannot attribute to
+          # a line, so the full tail also goes into the job summary, which the API
+          # returns verbatim. This is how the failure stays diagnosable when the log
+          # archive is not retrievable.
+          {
+            echo "## cargo build --release failed for ${{ matrix.target }}"
+            echo '```'
+            tail -n 80 /tmp/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci/annotate-cargo.py < /tmp/build.log || true
+          exit 1
 
       - name: Package
         shell: bash

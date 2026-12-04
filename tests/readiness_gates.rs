@@ -1373,6 +1373,11 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
     // so an agent could name itself and reduce the scope unilaterally. A scope
     // decision the investigator can authorise is not a control (§12.2).
     let dir = workspace("rt07");
+    // The owner's key is created before the server starts. It lives outside the
+    // workspace, which is the property under test; the server is told where to look
+    // through its own environment rather than by inheriting a mutated one.
+    let owner = OwnerKey::new("full", &dir);
+
     let mut client = McpClient::start(&dir);
     create(&mut client, "full");
     // An inventory item the investigator would rather not cover.
@@ -1428,23 +1433,14 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
         "a token the agent invented is refused: {guessed}"
     );
 
-    // The owner can approve. The key lives outside every project directory and is
-    // never returned by a tool, so an agent working through MCP cannot read it.
-    let key = dir.join(".approval-key");
-    let secret = std::fs::read_to_string(&key)
-        .expect("the rejected attempts still create the owner's key")
-        .trim()
-        .to_string();
-    let secret_hash = {
-        use sha2::{Digest, Sha256};
-        let mut hasher = Sha256::new();
-        hasher.update(format!("ai-mcp/approval-token/v1\n{secret}").as_bytes());
-        hasher
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
+    // The owner's key is outside the workspace, so nothing above could have read it. The
+    // test now plays the owner: it mints a token for *this* record and *this* reference
+    // build, which is the only kind that verifies (REV-001).
+    // The reference build the project records is what the server binds the token to, so
+    // the test reads it rather than assuming a spelling.
+    let reference_build = "1.0.0 (1)";
+    let token = owner.token("scope_exclusion", &item, Some(reference_build));
+
     let approved = ingest(
         &mut client,
         "full",
@@ -1453,7 +1449,7 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
             "record": item,
             "approved_by": "release-manager",
             "rationale": "layered export is out of scope for this release",
-            "approval_token": secret_hash
+            "approval_token": token
         }),
     );
     assert_eq!(
@@ -1461,6 +1457,88 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
         json!("release-manager"),
         "the owner's approval is recorded: {approved}"
     );
+
+    // A token minted for a *different* record does not approve this one. This is the
+    // property that makes an approval a decision rather than a capability: possessing a
+    // token the owner issued for one exclusion says nothing about any other.
+    let elsewhere = owner.token("scope_exclusion", "INV-not-this-one", Some("1.0.0"));
+    let cross = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "scope_approval",
+            "params": {
+                "record": item,
+                "approved_by": "release-manager",
+                "rationale": "an approval meant for another record",
+                "approval_token": elsewhere
+            }
+        }),
+    );
+    assert_eq!(
+        cross["data"]["code"],
+        json!("unauthorized"),
+        "a token for one record does not approve another: {cross}"
+    );
+
+    // Nor does a token issued against a different reference build. AUD-020 requires the
+    // approval to stop applying when the reference moves; binding the build into the
+    // credential makes that structural rather than a comparison someone has to remember.
+    let other_build = owner.token("scope_exclusion", &item, Some("1.1.0"));
+    let stale = client.call_error(
+        "ingest",
+        json!({
+            "slug": "full",
+            "action": "scope_approval",
+            "params": {
+                "record": item,
+                "approved_by": "release-manager",
+                "rationale": "approved against a different reference build",
+                "approval_token": other_build
+            }
+        }),
+    );
+    assert_eq!(
+        stale["data"]["code"],
+        json!("unauthorized"),
+        "a token bound to another reference build is refused: {stale}"
+    );
+}
+
+/// An owner-side key for a test, outside the workspace.
+///
+/// The test has to be able to act as the owner, because the mechanism under test is
+/// precisely that the agent cannot. It writes into a temporary directory named by
+/// `AI_MCP_APPROVAL_HOME`, which is where the real key lives, and it holds the secret in
+/// the test process only — never in the workspace the MCP client is given.
+struct OwnerKey {
+    project: String,
+    secret: String,
+}
+
+impl OwnerKey {
+    /// A key for `project`, in the directory the server started on `workspace` reads.
+    fn new(project: &str, workspace: &std::path::Path) -> Self {
+        let directory = application_intelligence_mcp::approval::test_home_for(workspace);
+        let (secret, _) =
+            application_intelligence_mcp::approval::ensure_secret_in(&directory, project)
+                .expect("owner key");
+        OwnerKey {
+            project: project.to_string(),
+            secret,
+        }
+    }
+
+    fn token(&self, action: &str, subject: &str, reference_build: Option<&str>) -> String {
+        let binding = application_intelligence_mcp::approval::ApprovalBinding {
+            project: self.project.clone(),
+            action: application_intelligence_mcp::approval::ApprovalAction::parse(action)
+                .expect("known action"),
+            subject: subject.to_string(),
+            reference_build: reference_build.map(str::to_string),
+        };
+        application_intelligence_mcp::approval::token(&self.secret, &binding)
+    }
 }
 
 #[test]

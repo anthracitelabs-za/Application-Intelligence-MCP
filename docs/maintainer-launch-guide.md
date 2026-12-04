@@ -116,6 +116,43 @@ produces an empty package, and an empty package is indistinguishable from an age
 did nothing. Check `workspace/projects/` after the first few operations: if it is empty,
 the server is not being used.
 
+### Approving a scope exclusion or an artifact decision
+
+Two decisions belong to the owner and cannot be made by the agent: excluding an
+inventory item from scope, and releasing a withheld artifact into a package. Both
+need a token bound to one project, one action, one subject and one reference build.
+
+The key lives in **your** per-user configuration directory, not in the workspace:
+`$XDG_CONFIG_HOME/application-intelligence/approvals/` (or
+`%APPDATA%\application-intelligence\approvals`), 0600 and owner-only. Nothing under
+the investigation workspace can read it, which is what makes the approval yours.
+Set `AI_MCP_APPROVAL_HOME` to an absolute path if you want it somewhere else — but
+that directory is the one thing the investigation container must **not** mount.
+
+```bash
+# Once per project. Prints a fingerprint, never the key.
+application-intelligence-mcp approval init --project <slug>
+
+# One token, for one decision. --subject is the record id or artifact sha256.
+application-intelligence-mcp approval token \
+    --project <slug> --action scope_exclusion \
+    --subject INV-000007 --reference-build "1.0.0 (1)"
+
+application-intelligence-mcp approval token \
+    --project <slug> --action artifact_disclosure \
+    --subject <sha256>
+
+# Invalidates every token ever issued for this project.
+application-intelligence-mcp approval rotate --project <slug>
+```
+
+Give the token to the agent, which passes it as `approval_token` to `ingest`
+`action=scope_approval` or `action=disclosure`. A token issued for one record will
+not verify for another, and one issued against `1.0.0 (1)` stops verifying when the
+reference moves, so re-issue after a reference change. If `approval token` reports
+no key, the agent has not been given the approval directory — that is the intended
+failure, not a misconfiguration to work around.
+
 ## 5. Which channels must stay closed
 
 Each role runs in its own environment. Filesystem separation is **not** agent isolation:

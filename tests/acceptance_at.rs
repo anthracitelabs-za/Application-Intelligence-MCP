@@ -33,6 +33,44 @@ fn ingest(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Va
     )
 }
 
+/// An owner-side key, held outside the workspace the client is given.
+///
+/// `AI_MCP_APPROVAL_HOME` names a per-test temporary directory, which is where the real
+/// key lives; nothing in the workspace can read it. The test plays the owner because the
+/// property under test is that the agent cannot.
+struct OwnerKey {
+    project: String,
+    secret: String,
+}
+
+impl OwnerKey {
+    /// A key for `project`, readable by the server started on `workspace`.
+    ///
+    /// The directory is derived from the workspace, which `workspace()` makes unique per
+    /// test, so parallel tests cannot point each other at the wrong key.
+    fn new(project: &str, workspace: &std::path::Path) -> Self {
+        let directory = application_intelligence_mcp::approval::test_home_for(workspace);
+        let (secret, _) =
+            application_intelligence_mcp::approval::ensure_secret_in(&directory, project)
+                .expect("the owner can create a key");
+        OwnerKey {
+            project: project.to_string(),
+            secret,
+        }
+    }
+
+    fn token(&self, action: &str, subject: &str, reference_build: Option<&str>) -> String {
+        let binding = application_intelligence_mcp::approval::ApprovalBinding {
+            project: self.project.clone(),
+            action: application_intelligence_mcp::approval::ApprovalAction::parse(action)
+                .expect("known action"),
+            subject: subject.to_string(),
+            reference_build: reference_build.map(str::to_string),
+        };
+        application_intelligence_mcp::approval::token(&self.secret, &binding)
+    }
+}
+
 fn call_error(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Value {
     client.call_error(
         "ingest",
@@ -846,8 +884,10 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
         "an unattributed disclosure must be rejected: {error}"
     );
 
-    // An explicit approval does release the bytes.
-    let approved = ingest(
+    // REV-002: a decision recorded without the owner's token is refused. The agent can
+    // name itself, give a good rationale and still not release the bytes — authority is
+    // checked, not asserted.
+    let unauthorized = call_error(
         &mut client,
         "p",
         "disclosure",
@@ -856,6 +896,58 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
             "decision": "disclose",
             "decided_by": "product owner",
             "rationale": "this blob is a public sample and may ship with the package"
+        }),
+    );
+    assert_eq!(
+        unauthorized["data"]["code"],
+        json!("unauthorized"),
+        "a disclosure without the owner's token is refused: {unauthorized}"
+    );
+    let still_withheld = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let still_dir = std::path::PathBuf::from(still_withheld["package_dir"].as_str().unwrap());
+    assert!(
+        !still_dir.join("evidence").join(&sha256).exists(),
+        "an unauthorized disclosure must not release bytes"
+    );
+
+    // A token minted for a different artifact does not release this one.
+    let owner = OwnerKey::new("p", &dir);
+    let reference_build = "1.0.0 (1)";
+    let other = owner.token(
+        "artifact_disclosure",
+        &"0".repeat(64),
+        Some(reference_build),
+    );
+    let cross = call_error(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "disclose",
+            "decided_by": "product owner",
+            "rationale": "a token that was issued for another artifact entirely",
+            "approval_token": other
+        }),
+    );
+    assert_eq!(
+        cross["data"]["code"],
+        json!("unauthorized"),
+        "a token bound to another artifact must not release this one: {cross}"
+    );
+
+    // An explicit approval does release the bytes.
+    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
+    let approved = ingest(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "disclose",
+            "decided_by": "product owner",
+            "rationale": "this blob is a public sample and may ship with the package",
+            "approval_token": token
         }),
     );
     assert_eq!(approved["decision"], "disclose");
@@ -882,6 +974,13 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
         json!({ "path": "secret.bin" }),
     );
     let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+    // Withholding needs the owner's token too. Withholding is the default, so this cannot
+    // leak — but a decision is a decision, and letting an agent write "withhold" freely
+    // while refusing "disclose" would leave an agent able to suppress an artifact and then
+    // claim it had done nothing (REV-002).
+    let owner = OwnerKey::new("p", &dir);
+    let reference_build = "1.0.0 (1)";
+    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
     ingest(
         &mut client,
         "p",
@@ -890,7 +989,8 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
             "sha256": sha256,
             "decision": "withhold",
             "decided_by": "security lead",
-            "rationale": "the blob contains customer data and must not be redistributed"
+            "rationale": "the blob contains customer data and must not be redistributed",
+            "approval_token": token
         }),
     );
     let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
@@ -898,6 +998,88 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
     assert!(
         !package_dir.join("evidence").join(&sha256).exists(),
         "a withheld artifact is never copied"
+    );
+}
+
+/// REV-002: withheld bytes must not reach a package by any route.
+///
+/// The artifact copy is the obvious route and was already closed. The subtle one is the
+/// evidence record: `observation` is free text written by the investigating agent, so it
+/// can quote the withheld content, and `knowledge.jsonl` carried every record's body into
+/// the package. Listing only the hash while shipping the bytes in a neighbouring record is
+/// disclosure with extra steps.
+#[test]
+fn withheld_bytes_do_not_reach_a_package_through_a_derived_record() {
+    let dir = workspace("at12c");
+    let secret_text = "CUSTOMER-SECRET-MARKER-7f3a9b";
+    std::fs::write(dir.join("secret.bin"), secret_text.as_bytes()).unwrap();
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let artifact = ingest(
+        &mut client,
+        "p",
+        "artifact",
+        json!({ "path": "secret.bin" }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+
+    // The investigator records what it saw, quoting the bytes. This is exactly what an
+    // agent does, and it is not malicious: the work has to be described somewhere.
+    ingest(
+        &mut client,
+        "p",
+        "evidence",
+        json!({
+            "name": "Observed configuration blob",
+            "source": "binary",
+            "source_locator": "secret.bin",
+            "artifact_hash": sha256,
+            "collection_method": "read by hand",
+            "confidence": "observed",
+            "limitations": ["quoted by hand from the blob"],
+            "observation": format!("the blob contains {secret_text}"),
+            "raw": { "blob": secret_text }
+        }),
+    );
+
+    let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let package_dir = std::path::PathBuf::from(package["package_dir"].as_str().unwrap());
+
+    // Nothing in the package contains the withheld bytes.
+    let mut offenders = Vec::new();
+    let mut pending = vec![package_dir.clone()];
+    while let Some(path) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if std::fs::read(&path)
+                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(secret_text))
+            {
+                offenders.push(path.display().to_string());
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "withheld bytes must not reach the package through any file: {offenders:?}"
+    );
+
+    // The evidence record still exists, still names the artifact and is still redacted:
+    // completeness is reported honestly rather than by pretending the analysis is absent.
+    let knowledge = std::fs::read_to_string(package_dir.join("knowledge.jsonl")).unwrap();
+    assert!(
+        knowledge.contains(&sha256),
+        "the redacted record still names the withheld artifact"
+    );
+    assert!(
+        knowledge.contains("withheld"),
+        "the redaction is stated in the package rather than silent"
     );
 }
 

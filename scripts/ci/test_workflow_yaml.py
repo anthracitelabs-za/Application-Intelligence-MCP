@@ -7,6 +7,8 @@ diagnose. This check is cheap and catches it locally.
 """
 import glob
 import os
+import re
+import subprocess
 import sys
 
 try:
@@ -46,6 +48,54 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
                       f"put the body in a script file")
                 failures += 1
     print(f"OK   {name}: {len(document['jobs'])} jobs")
+
+# Exercise the actual verdict shell script with simulated GitHub step contexts.
+# In particular, a tolerated failure has conclusion=success but outcome=failure.
+ci_path = os.path.join(root, ".github", "workflows", "ci.yml")
+with open(ci_path, encoding="utf-8") as handle:
+    ci = yaml.safe_load(handle)
+quality = ci["jobs"]["quality"]["steps"]
+gate = next(step for step in quality if step.get("name") == "Every check must pass")
+required = ("wfparse", "fmt", "lints")
+expression = re.compile(r"\$\{\{\s*steps\.(\w+)\.(outcome|conclusion)\s*\}\}")
+
+def gate_passes(outcomes):
+    def value(match):
+        step, field = match.groups()
+        outcome = outcomes.get(step, "")
+        if field == "conclusion" and step in ("fmt", "lints") and outcome == "failure":
+            return "success"
+        return outcome
+    rendered = expression.sub(value, gate["run"])
+    result = subprocess.run(["bash", "-c", rendered], capture_output=True, text=True)
+    return result.returncode == 0
+
+positive = dict.fromkeys(required, "success")
+cases = [("all mandatory checks succeed", positive, True)]
+for step in required:
+    for result in ("failure", "skipped", "cancelled", "", "unexpected"):
+        outcomes = dict(positive)
+        outcomes[step] = result
+        cases.append((f"{step}={result or 'missing'}", outcomes, False))
+for label, outcomes, expected in cases:
+    if gate_passes(outcomes) != expected:
+        print(f"FAIL quality gate: {label}")
+        failures += 1
+
+rehearsal = ci["jobs"]["release-rehearsal"]["steps"]
+upload = next(step for step in rehearsal if step.get("name") == "Retain the rehearsal report")
+expected_paths = {
+    "target/rehearsal/report.txt",
+    "target/rehearsal/SHA256SUMS",
+    "target/rehearsal/dist/*.tar.gz",
+    "target/rehearsal/dist/*-sbom.cdx.json",
+}
+if set(upload["with"]["path"].split()) != expected_paths or upload["with"].get("if-no-files-found") != "error":
+    print("FAIL rehearsal: must retain the current run's required artifacts")
+    failures += 1
+if not any(step.get("name") == "Verify current rehearsal artifacts" for step in rehearsal):
+    print("FAIL rehearsal: required-artifact validation missing")
+    failures += 1
 
 if failures:
     print(f"\n{failures} workflow file(s) would fail to load")

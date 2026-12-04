@@ -3,8 +3,19 @@ target/
 projects/
 .cargo/config.toml
 vendor-log.txt
-upstream/
+# The root directory that scripts/upstream/fetch.sh clones pinned revisions into.
+# Anchored: a bare `upstream/` matches at any depth, so it also matched
+# scripts/upstream/ and docs/upstream/ — real source, silently ignored. A fresh
+# clone then could not see them, and `git add -A` proposed deleting them.
+/upstream/
 vendor-log.txt
+
+# Release artefacts. scripts/release/rehearse.sh writes these and did not clean up, so
+# a rehearsal's output was committed: a 6.7 MB binary and a 3 MB tarball that do not
+# reproduce — a clean build of the same source hashes differently — and that no script
+# reads. The rehearsal now cleans up after itself, and this keeps a stray `dist/` from
+# being staged again.
+/dist/
 
 # Python bytecode from CI helper scripts
 __pycache__/

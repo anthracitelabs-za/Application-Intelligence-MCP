@@ -246,7 +246,77 @@ const MIGRATIONS: &[(&str, &str)] = &[
             ON relationships(project, target, type, source);
         "#,
     ),
+    (
+        // AUD-021 / REV-001: an approval is a decision about a specific subject, not a
+        // capability for the whole workspace. The table already keyed on
+        // (project, record_id), which bound the *scope* approval. The artifact-decision
+        // table keyed on (project, sha256) with no notion of authority at all, so anyone
+        // who could reach the tool could record a release decision.
+        //
+        // `action` records what was authorized and `binding` the canonical string the
+        // token committed to, so a verification can be reproduced from the database
+        // without re-reading the workspace. `token_verified` distinguishes a decision
+        // the owner signed from one that was merely recorded; the latter is kept for
+        // history and must never count towards readiness.
+        "0012_bound_approvals",
+        r#"
+        ALTER TABLE scope_approvals ADD COLUMN action TEXT NOT NULL DEFAULT 'scope_exclusion';
+        ALTER TABLE scope_approvals ADD COLUMN binding TEXT;
+        ALTER TABLE scope_approvals ADD COLUMN token_verified INTEGER NOT NULL DEFAULT 0;
+
+        ALTER TABLE artifact_disclosure ADD COLUMN action TEXT NOT NULL DEFAULT 'artifact_disclosure';
+        ALTER TABLE artifact_disclosure ADD COLUMN binding TEXT;
+        ALTER TABLE artifact_disclosure ADD COLUMN token_verified INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE artifact_disclosure ADD COLUMN scope TEXT;
+
+        -- A row written before this migration was never checked against a token,
+        -- because no token existed. Saying so is better than assuming it was signed.
+        UPDATE scope_approvals SET token_verified = 0;
+        UPDATE artifact_disclosure SET token_verified = 0;
+        "#,
+    ),
 ];
+
+/// Copies `source` to `destination`, hashing the bytes as they are written.
+///
+/// One read of the source. The digest therefore describes exactly the bytes on disk at
+/// `destination`, which is the property REV-013 requires and which hashing and then
+/// copying cannot provide.
+fn copy_and_hash(source: &Path, destination: &Path) -> Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let mut input = std::fs::File::open(source)
+        .map_err(|e| Error::invalid(format!("cannot read artifact {}: {e}", source.display())))?;
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|e| {
+            Error::integrity(format!(
+                "cannot stage artifact at {}: {e}",
+                destination.display()
+            ))
+        })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        output.write_all(&buffer[..read])?;
+        total += read as u64;
+    }
+    output.sync_all()?;
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok((digest, total))
+}
 
 /// Reads a `COUNT(*)` result as `usize`.
 ///
@@ -781,40 +851,18 @@ impl Store {
         Ok(builds)
     }
 
-    /// A secret only the workspace owner can read, for approving privileged
-    /// decisions (AUD-021).
+    /// The approval secret for this project, from outside the workspace.
     ///
-    /// Separation of duties cannot be enforced by asking the investigating agent
-    /// who approved something: the agent writes its own answer. It needs a value
-    /// the investigation cannot see. This is generated once per workspace, lives
-    /// outside every project directory (`<workspace>/.approval-key`, 0600), and is
-    /// never returned by a tool, so an agent working through the tools cannot
-    /// produce an approval that verifies. The owner — the human with filesystem
-    /// access — can.
+    /// AUD-021 / REV-001. The key is not in the workspace. An agent that has the
+    /// workspace — mounted read-write, backed up, tarred, `cat`-ed by a shell tool —
+    /// does not have the authority to approve anything, because the key lives in the
+    /// owner's per-user configuration directory.
     ///
-    /// This is deliberately the smallest thing that works: no service, no PKI, no
-    /// accounts. It proves the approver had access the agent under investigation
-    /// does not, which is the property §12.2 asks for.
+    /// This accessor exists so that verification code has one place to ask. It returns
+    /// an error when no key exists, rather than creating one: creating a key on demand
+    /// would let the first caller — possibly the agent — establish the trust root.
     pub fn approval_secret(&self) -> Result<String> {
-        let project_dir = self.paths.root.clone();
-        let key = project_dir
-            .parent()
-            .and_then(|projects| projects.parent())
-            .map(|workspace| workspace.join(".approval-key"))
-            .ok_or_else(|| Error::integrity("project is not inside a workspace"))?;
-        if let Some(existing) = std::fs::read_to_string(&key)
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            return Ok(existing.trim().to_string());
-        }
-        let secret = crate::store::new_secret()?;
-        if let Some(parent) = key.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&key, &secret)?;
-        restrict_to_owner(&key)?;
-        Ok(secret)
+        crate::approval::read_secret(&self.project)
     }
 
     /// Records that an upstream tool ran, and how (AUD-025).
@@ -1278,37 +1326,86 @@ impl Store {
     // -----------------------------------------------------------------------
 
     /// Copies `source` into the content-addressed artifact store and records it.
+    /// Ingests an artifact, hashing exactly the bytes that are stored.
+    ///
+    /// REV-013. The previous implementation hashed the source and then *copied* it:
+    /// two reads of the same path, so a file rewritten in between left the store
+    /// holding bytes whose digest never described them. Nothing detected it, because
+    /// the digest was recorded before the copy and never rechecked.
+    ///
+    /// The source is now read once. Its bytes are streamed into a staging file in the
+    /// destination directory, the digest is computed over that stream, and the staging
+    /// file is renamed into place. `rename` within a directory is atomic on the
+    /// platforms this runs on, so a reader either sees no artifact or sees the complete
+    /// one — never a partial file that happens to be addressable.
+    ///
+    /// If the stream fails, the staging file is removed rather than left behind. If an
+    /// artifact already exists under the digest, its stored bytes are re-verified before
+    /// it is reused: a pre-existing file at the content address is not evidence that it
+    /// holds the content.
     pub fn add_artifact(&mut self, source: &Path, original_name: Option<&str>) -> Result<Artifact> {
-        let (sha256, byte_size) = sha256_file(source)?;
-        let relative = format!("{}/{}", &sha256[..2], &sha256[2..4]);
-        let directory = self.paths.artifacts().join(&relative);
+        let metadata = std::fs::metadata(source).map_err(|e| {
+            Error::invalid(format!("cannot read artifact {}: {e}", source.display()))
+        })?;
+        if !metadata.is_file() {
+            return Err(Error::invalid(format!(
+                "artifact {} is not a regular file",
+                source.display()
+            )));
+        }
+
+        // Stage beside the destination so the promotion is a same-directory rename.
+        let staging_dir = self.paths.artifacts().join("staging");
+        std::fs::create_dir_all(&staging_dir)?;
+        let staging = staging_dir.join(format!(
+            "{}-{}",
+            std::process::id(),
+            crate::ids::sha256_hex(
+                format!("{:?}{}", source, crate::store::now_public()).as_bytes()
+            )
+        ));
+
+        let (sha256, byte_size) = match copy_and_hash(source, &staging) {
+            Ok(result) => result,
+            Err(error) => {
+                let _ = std::fs::remove_file(&staging);
+                return Err(error);
+            }
+        };
+
+        let directory = self
+            .paths
+            .artifacts()
+            .join(&sha256[0..2])
+            .join(&sha256[2..4]);
         std::fs::create_dir_all(&directory)?;
         let stored = directory.join(&sha256);
-        let existing: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT stored_path FROM artifacts WHERE project = ?1 AND sha256 = ?2",
-                params![self.project, sha256],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let stored_path = if existing.is_some() && stored.exists() {
-            stored
-        } else {
-            if stored.exists() {
-                // Never trust a pre-existing file with the same name blindly.
-                let (existing_hash, _) = sha256_file(&stored)?;
-                if existing_hash != sha256 {
-                    return Err(Error::integrity(format!(
-                        "artifact store collision at {}; refusing to overwrite",
-                        stored.display()
-                    )));
-                }
-            } else {
-                std::fs::copy(source, &stored)?;
+
+        if stored.exists() {
+            // The address already holds a file. Verify it rather than trusting it: the
+            // digest is a claim about the bytes, and a stale or substituted file at the
+            // content address is exactly what the address exists to prevent.
+            let (existing_hash, existing_size) = sha256_file(&stored)?;
+            if existing_hash != sha256 || existing_size != byte_size {
+                let _ = std::fs::remove_file(&staging);
+                return Err(Error::integrity(format!(
+                    "artifact store already holds different bytes at {}; refusing to \
+                     overwrite or to record the digest",
+                    stored.display()
+                )));
             }
-            stored
-        };
+            let _ = std::fs::remove_file(&staging);
+        } else {
+            // Atomic promotion: a reader sees the whole artifact or nothing.
+            std::fs::rename(&staging, &stored).map_err(|error| {
+                let _ = std::fs::remove_file(&staging);
+                Error::integrity(format!(
+                    "cannot promote staged artifact into {}: {error}",
+                    stored.display()
+                ))
+            })?;
+        }
+
         self.conn.execute(
             "INSERT INTO artifacts(project, sha256, byte_size, original_name, stored_path, media_type, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -1318,7 +1415,7 @@ impl Store {
                 sha256,
                 byte_size as i64,
                 original_name,
-                stored_path.display().to_string(),
+                stored.display().to_string(),
                 media_type_for(source),
                 now()
             ],
@@ -1326,7 +1423,7 @@ impl Store {
         Ok(Artifact {
             sha256,
             byte_size,
-            stored_path,
+            stored_path: stored,
             original_name: original_name.map(str::to_string),
         })
     }
@@ -1590,11 +1687,19 @@ impl Store {
         Ok(found.is_some())
     }
 
+    /// Record a scope exclusion the owner signed.
+    ///
+    /// The caller has already verified the token; `binding` is recorded beside the
+    /// decision so the verification can be reproduced later without the key, and so an
+    /// auditor can see exactly what was authorized rather than being told that
+    /// *something* was.
     pub fn approve_scope(
         &mut self,
         record_id: &str,
         approved_by: &str,
         rationale: &str,
+        reference_build: Option<&str>,
+        binding: &str,
     ) -> Result<()> {
         let record = self.get(record_id)?;
         if record.kind != RecordKind::Inventory {
@@ -1602,15 +1707,18 @@ impl Store {
         }
         self.conn.execute(
             "INSERT OR REPLACE INTO scope_approvals
-               (project, record_id, approved_by, rationale, approved_at, reference_build)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+               (project, record_id, approved_by, rationale, approved_at, reference_build,
+                action, binding, token_verified)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
             params![
                 self.project,
                 record_id,
                 approved_by,
                 rationale,
                 now(),
-                self.meta("reference_build")?
+                reference_build,
+                crate::approval::ApprovalAction::ScopeExclusion.as_str(),
+                binding,
             ],
         )?;
         Ok(())
@@ -1625,6 +1733,11 @@ impl Store {
                AND NOT EXISTS (
                    SELECT 1 FROM scope_approvals a
                    WHERE a.project = r.project AND a.record_id = r.id
+                     -- token_verified = 1: a row recorded before approvals were signed, or
+                     -- written by anything that bypassed verification, must not count
+                     -- towards readiness. History is kept; authority is not implied.
+                     AND a.token_verified = 1
+                     AND a.action = 'scope_exclusion'
                      AND (a.reference_build IS NULL OR a.reference_build = '' OR a.reference_build = ?2)
                )
              ORDER BY r.id",
@@ -1637,12 +1750,18 @@ impl Store {
 
     /// Records who decided whether an artifact may leave the project in an
     /// exported package. Collection is not disclosure (§12.4, AUD-012).
+    /// Record a disclosure decision the owner signed (REV-002).
+    ///
+    /// `binding` is the canonical string the token committed to, stored so the decision
+    /// can be audited without the key. `token_verified` distinguishes a signed decision
+    /// from a row that predates signing: history is kept, authority is not implied.
     pub fn record_artifact_disclosure(
         &mut self,
         sha256: &str,
         decision: &str,
         decided_by: &str,
         rationale: &str,
+        binding: &str,
     ) -> Result<()> {
         if !matches!(decision, "disclose" | "withhold") {
             return Err(Error::invalid(
@@ -1668,24 +1787,42 @@ impl Store {
             )));
         }
         self.conn.execute(
-            "INSERT INTO artifact_disclosure (project, sha256, decision, decided_by, rationale, decided_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO artifact_disclosure
+               (project, sha256, decision, decided_by, rationale, decided_at, action,
+                binding, token_verified)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'artifact_disclosure', ?7, 1)
              ON CONFLICT(project, sha256) DO UPDATE SET
                 decision = excluded.decision,
                 decided_by = excluded.decided_by,
                 rationale = excluded.rationale,
-                decided_at = excluded.decided_at",
-            params![self.project, sha256, decision, decided_by, rationale, now()],
+                decided_at = excluded.decided_at,
+                binding = excluded.binding,
+                token_verified = excluded.token_verified",
+            params![
+                self.project,
+                sha256,
+                decision,
+                decided_by,
+                rationale,
+                now(),
+                binding
+            ],
         )?;
         Ok(())
     }
 
-    /// The disclosure decision for one artifact, if any has been recorded.
+    /// The signed disclosure decision for one artifact, if any has been recorded.
+    ///
+    /// An unsigned row is reported as `None` rather than as its recorded decision. That is
+    /// the difference between "the owner released this" and "somebody wrote release into
+    /// the table", and only the first may release bytes (REV-002).
     pub fn artifact_disclosure(&self, sha256: &str) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT decision FROM artifact_disclosure WHERE project = ?1 AND sha256 = ?2",
+                "SELECT decision FROM artifact_disclosure
+                 WHERE project = ?1 AND sha256 = ?2 AND token_verified = 1
+                   AND action = 'artifact_disclosure'",
                 params![self.project, sha256],
                 |row| row.get(0),
             )
@@ -1693,6 +1830,10 @@ impl Store {
     }
 
     /// Artifacts an export may copy out of the project.
+    ///
+    /// Only a verified `disclose` decision releases bytes (REV-002). A row that was never
+    /// signed, or a decision recorded by anything that bypassed verification, leaves the
+    /// artifact withheld — which is the default and the safe direction.
     pub fn disclosable_artifacts(&self) -> Result<Vec<Artifact>> {
         let mut withheld = Vec::new();
         let mut disclosed = Vec::new();
@@ -1799,50 +1940,8 @@ impl Artifact {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// RFC 3339 UTC timestamp, second precision.
-/// The approval token for a workspace, derived from its `.approval-key`.
-///
-/// Derived rather than stored so that possession of the file is the only thing
-/// needed, and so a copied database does not carry an approval capability with it.
-/// The derivation is SHA-256 over a domain separator and the secret; this is not
-/// a password, it is a capability, and the secret is 256 bits of OS entropy.
-pub fn approval_token_for(store: &Store) -> Result<String> {
-    Ok(approval_token_for_secret(&store.approval_secret()?))
-}
-
-/// The same derivation, from a secret already in hand.
-///
-/// The owner-facing `approval-token` command reads the key file directly rather
-/// than opening a project, so it needs the derivation without a store.
-pub fn approval_token_for_secret(secret: &str) -> String {
-    crate::ids::sha256_hex(format!("ai-mcp/approval-token/v1\n{secret}").as_bytes())
-}
-
-/// A random 32-byte hex secret, from the OS entropy source.
-///
-/// `rand` is not a dependency of this crate and adding one for a single token
-/// would not pay for itself; `/dev/urandom` is the platform's own answer.
-pub fn new_secret() -> Result<String> {
-    use std::io::Read;
-    let mut bytes = [0u8; 32];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| Error::integrity(format!("cannot read OS entropy: {e}")))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Makes a file readable only by its owner.
-#[cfg(unix)]
-fn restrict_to_owner(path: &std::path::Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn restrict_to_owner(_path: &std::path::Path) -> Result<()> {
-    Ok(())
-}
+/// Re-exported so existing call sites keep one entropy source (REV-009).
+pub use crate::approval::new_secret;
 
 pub fn now_public() -> String {
     now()

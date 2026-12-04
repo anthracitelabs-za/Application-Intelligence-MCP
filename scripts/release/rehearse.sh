@@ -29,9 +29,15 @@ if [ -z "$target" ]; then
     target="$(rustc -vV | sed -n 's/^host: //p')"
 fi
 
+# Artefacts go under target/, which is already ignored. They were previously written to
+# `dist/`, which is not: a rehearsal left a binary, a tarball and an SBOM in the tree, and
+# they were committed. Beyond the size, they do not reproduce — a clean build of the same
+# source hashes differently — so a committed copy asserts an identity the build does not
+# have. The rehearsal is evidence that the path runs, not a source of release artefacts.
 out="target/rehearsal"
+dist="$out/dist"
 rm -rf "$out"
-mkdir -p "$out"
+mkdir -p "$dist"
 report="$out/report.txt"
 : > "$report"
 say() { echo "$@" | tee -a "$report"; }
@@ -50,11 +56,11 @@ say "   sha256: $(sha256sum "$binary" | cut -d' ' -f1)"
 
 say "-- step 2: package"
 name="application-intelligence-mcp-$target"
-mkdir -p "dist/$name"
-cp README.md LICENSE upstream.lock.json "dist/$name/"
-cp "$binary" "dist/$name/"
-( cd dist && tar czf "$name.tar.gz" "$name" ) || fail "tar"
-archive="dist/$name.tar.gz"
+mkdir -p "$dist/$name"
+cp README.md LICENSE upstream.lock.json "$dist/$name/"
+cp "$binary" "$dist/$name/"
+( cd "$dist" && tar czf "$name.tar.gz" "$name" ) || fail "tar"
+archive="$dist/$name.tar.gz"
 say "   archive: $archive ($(stat -c%s "$archive") bytes)"
 
 say "-- step 3: archive integrity"
@@ -76,10 +82,10 @@ done
 say "   all $(echo "$expected" | wc -w) expected entries present"
 
 say "-- step 5: SBOM"
-python3 scripts/ci/sbom.py --root . --out "dist/$target-sbom.cdx.json" >>"$report" 2>&1 \
+python3 scripts/ci/sbom.py --root . --out "$dist/$target-sbom.cdx.json" >>"$report" 2>&1 \
     || fail "sbom generation"
-[ -s "dist/$target-sbom.cdx.json" ] || fail "sbom is empty"
-say "   sbom: dist/$target-sbom.cdx.json ($(stat -c%s "dist/$target-sbom.cdx.json") bytes)"
+[ -s "$dist/$target-sbom.cdx.json" ] || fail "sbom is empty"
+say "   sbom: $dist/$target-sbom.cdx.json ($(stat -c%s "$dist/$target-sbom.cdx.json") bytes)"
 
 say "-- step 6: signing prerequisites"
 if [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
@@ -99,3 +105,5 @@ say "   it does not sign, attest, upload or create a release"
 say "   provenance attestation needs GitHub's OIDC token, which exists only in CI"
 say "   Windows and macOS targets cannot be built on this host"
 say "== rehearsal complete; nothing was published"
+say "   artefacts and report: $out (ignored by git)"
+say "   the working tree was not touched"

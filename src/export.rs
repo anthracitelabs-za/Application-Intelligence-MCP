@@ -92,11 +92,21 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
 
     // knowledge.jsonl — every record, in stable identifier order (AT-18).
     let records = all_records(store)?;
+    // REV-002: a withheld artifact must not travel in the package by another route.
+    // `evidence.observation` is free text about the artifact, and it is written by the
+    // investigating agent, so it can quote the very bytes the owner withheld. Copying
+    // "only the hash" of the artifact while shipping its contents inside a neighbouring
+    // record is disclosure with extra steps. Redaction is applied here, at the point
+    // where knowledge leaves the project, so every derived representation gets it.
+    let withheld = withheld_artifacts(store)?;
     let mut knowledge = String::new();
     for record in &records {
         let (outgoing, incoming) = store.relationships_of(&record.id)?;
+        let redacted = redact_withheld(record, &withheld);
         knowledge.push_str(&serde_json::to_string(&knowledge_line(
-            record, &outgoing, &incoming,
+            redacted.as_ref().unwrap_or(record),
+            &outgoing,
+            &incoming,
         ))?);
         knowledge.push('\n');
     }
@@ -533,9 +543,9 @@ fn commit_package(staging: &Path, destination: &Path) -> Result<()> {
 /// a manifest that verifies nothing is a failure rather than an empty success.
 pub fn verify_package(package_dir: &Path) -> Result<Value> {
     let checksum_path = package_dir.join("checksums.json");
-    let raw = std::fs::read_to_string(&checksum_path)
+    let checksums = std::fs::read_to_string(&checksum_path)
         .map_err(|e| Error::invalid(format!("cannot read {}: {e}", checksum_path.display())))?;
-    let parsed: Value = serde_json::from_str(&raw)?;
+    let parsed: Value = serde_json::from_str(&checksums)?;
     let files = parsed
         .get("files")
         .and_then(Value::as_object)
@@ -709,6 +719,56 @@ fn write(
     files.push(relative.to_string());
     contents.insert(relative.to_string(), content.len());
     Ok(())
+}
+
+/// The hashes of every artifact the owner has not released.
+///
+/// The safe direction: an artifact with no decision is withheld, so this is the complement
+/// of `disclosable_artifacts` rather than a list of explicit "withhold" rows. An artifact
+/// nobody has decided about is not disclosed, and must be treated exactly like one that was
+/// explicitly withheld.
+fn withheld_artifacts(store: &crate::store::Store) -> Result<std::collections::BTreeSet<String>> {
+    let released: std::collections::BTreeSet<String> = store
+        .disclosable_artifacts()?
+        .into_iter()
+        .map(|artifact| artifact.sha256)
+        .collect();
+    let mut withheld = std::collections::BTreeSet::new();
+    for artifact in store.artifacts()? {
+        if !released.contains(&artifact.sha256) {
+            withheld.insert(artifact.sha256);
+        }
+    }
+    Ok(withheld)
+}
+
+/// A copy of `record` with withheld content removed, or `None` if nothing is withheld.
+///
+/// Only the observation is redacted. Provenance — the tool, the version, the locator, the
+/// artifact hash and the limitations — stays, because the receiving party needs to know
+/// that evidence exists and where it came from in order to know the package is
+/// incomplete. What does not stay is the text that could contain the withheld bytes.
+fn redact_withheld(
+    record: &Record,
+    withheld: &std::collections::BTreeSet<String>,
+) -> Option<Record> {
+    let crate::model::Body::Evidence(evidence) = &record.body else {
+        return None;
+    };
+    let hash = evidence.artifact_hash.as_ref()?;
+    if !withheld.contains(hash) {
+        return None;
+    }
+    let mut redacted = record.clone();
+    if let crate::model::Body::Evidence(body) = &mut redacted.body {
+        body.observation = format!(
+            "[withheld: the owner has not authorized disclosure of artifact {hash}; the \
+             observation was removed from this package]"
+        );
+        // `raw` is upstream tool output and may embed the artifact verbatim.
+        body.raw = None;
+    }
+    Some(redacted)
 }
 
 fn all_records(store: &crate::store::Store) -> Result<Vec<Record>> {
