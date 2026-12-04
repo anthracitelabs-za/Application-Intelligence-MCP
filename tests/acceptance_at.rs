@@ -33,6 +33,58 @@ fn ingest(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Va
     )
 }
 
+/// Point the approval directory at a temporary path for this test process.
+///
+/// `set_var` is unsafe in edition 2024 because a concurrent reader can see a torn
+/// environment. This binary's tests run in parallel, so the variable is set once and to
+/// a path that only ever gains per-project files; every key is read through
+/// `approval::read_secret`, which names the project explicitly. The unsafe block documents
+/// that the mutation happens before any MCP client is spawned.
+fn install_approval_home(path: &std::path::Path) {
+    // SAFETY: set during setup, before the client for this test is started.
+    unsafe {
+        std::env::set_var(application_intelligence_mcp::approval::APPROVAL_HOME_ENV, path);
+    }
+}
+
+/// An owner-side key, held outside the workspace the client is given.
+///
+/// `AI_MCP_APPROVAL_HOME` names a per-test temporary directory, which is where the real
+/// key lives; nothing in the workspace can read it. The test plays the owner because the
+/// property under test is that the agent cannot.
+struct OwnerKey {
+    project: String,
+    secret: String,
+}
+
+impl OwnerKey {
+    fn new(project: &str) -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "ai-mcp-owner-at-{}-{}",
+            std::process::id(),
+            project
+        ));
+        install_approval_home(&directory);
+        let (secret, _) = application_intelligence_mcp::approval::ensure_secret(project)
+            .expect("the owner can create a key");
+        OwnerKey {
+            project: project.to_string(),
+            secret,
+        }
+    }
+
+    fn token(&self, action: &str, subject: &str, reference_build: Option<&str>) -> String {
+        let binding = application_intelligence_mcp::approval::ApprovalBinding {
+            project: self.project.clone(),
+            action: application_intelligence_mcp::approval::ApprovalAction::parse(action)
+                .expect("known action"),
+            subject: subject.to_string(),
+            reference_build: reference_build.map(str::to_string),
+        };
+        application_intelligence_mcp::approval::token(&self.secret, &binding)
+    }
+}
+
 fn call_error(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Value {
     client.call_error(
         "ingest",
@@ -846,8 +898,10 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
         "an unattributed disclosure must be rejected: {error}"
     );
 
-    // An explicit approval does release the bytes.
-    let approved = ingest(
+    // REV-002: a decision recorded without the owner's token is refused. The agent can
+    // name itself, give a good rationale and still not release the bytes — authority is
+    // checked, not asserted.
+    let unauthorized = call_error(
         &mut client,
         "p",
         "disclosure",
@@ -856,6 +910,53 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
             "decision": "disclose",
             "decided_by": "product owner",
             "rationale": "this blob is a public sample and may ship with the package"
+        }),
+    );
+    assert_eq!(
+        unauthorized["data"]["code"],
+        json!("unauthorized"),
+        "a disclosure without the owner's token is refused: {unauthorized}"
+    );
+    let still_withheld = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let still_dir = std::path::PathBuf::from(still_withheld["package_dir"].as_str().unwrap());
+    assert!(
+        !still_dir.join("evidence").join(&sha256).exists(),
+        "an unauthorized disclosure must not release bytes"
+    );
+
+    // A token minted for a different artifact does not release this one.
+    let owner = OwnerKey::new("p");
+    let other = owner.token("artifact_disclosure", &"0".repeat(64), None);
+    let cross = call_error(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "disclose",
+            "decided_by": "product owner",
+            "rationale": "a token that was issued for another artifact entirely",
+            "approval_token": other
+        }),
+    );
+    assert_eq!(
+        cross["data"]["code"],
+        json!("unauthorized"),
+        "a token bound to another artifact must not release this one: {cross}"
+    );
+
+    // An explicit approval does release the bytes.
+    let token = owner.token("artifact_disclosure", &sha256, None);
+    let approved = ingest(
+        &mut client,
+        "p",
+        "disclosure",
+        json!({
+            "sha256": sha256,
+            "decision": "disclose",
+            "decided_by": "product owner",
+            "rationale": "this blob is a public sample and may ship with the package",
+            "approval_token": token
         }),
     );
     assert_eq!(approved["decision"], "disclose");
@@ -882,6 +983,12 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
         json!({ "path": "secret.bin" }),
     );
     let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+    // Withholding needs the owner's token too. Withholding is the default, so this cannot
+    // leak — but a decision is a decision, and letting an agent write "withhold" freely
+    // while refusing "disclose" would leave an agent able to suppress an artifact and then
+    // claim it had done nothing (REV-002).
+    let owner = OwnerKey::new("p");
+    let token = owner.token("artifact_disclosure", &sha256, None);
     ingest(
         &mut client,
         "p",
@@ -890,7 +997,8 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
             "sha256": sha256,
             "decision": "withhold",
             "decided_by": "security lead",
-            "rationale": "the blob contains customer data and must not be redistributed"
+            "rationale": "the blob contains customer data and must not be redistributed",
+            "approval_token": token
         }),
     );
     let package = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));

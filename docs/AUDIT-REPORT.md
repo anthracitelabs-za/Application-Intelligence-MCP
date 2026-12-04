@@ -345,11 +345,31 @@ Reproduced first: an agent recorded a scope approval with
 a free-text string the agent wrote, so an agent could reduce the scope of its own
 audit — the control §12.2 requires, exercised by the party it is meant to constrain.
 
-Approving an exclusion now requires a token derived from the workspace's
-`.approval-key`: 256 bits from the OS entropy source, created with the first
-project, readable only by its owner, living outside every project directory, never
-returned by a tool, and issued from a terminal by `app-intel-mcp approval-token`.
-An agent speaking MCP can read neither the key nor the command.
+The first correction put the key at `<workspace>/.approval-key` and argued that no
+tool returns it. That argument is about the tool surface, not about access: the key
+sat inside the directory the investigated agent is given, so an agent with a shell, a
+file-reading connector or a backup of its own workspace held the approval authority.
+A later review (REV-001) rejected it on exactly that ground.
+
+Approving now requires a token derived from a key that lives in the owner's per-user
+configuration directory (`$XDG_CONFIG_HOME/application-intelligence/approvals/` or
+`%APPDATA%\application-intelligence\approvals`), 0600 on Unix and restricted by
+`icacls` on Windows, created only by `application-intelligence-mcp approval init`.
+The workspace can be mounted read-write into an investigation container and the key
+is still absent.
+
+The token is not a workspace-wide capability. It commits to the project, the action,
+the subject (a record id, an artifact hash) and the reference build, so a token issued
+to exclude one item cannot exclude another and an approval recorded against 1.0.0 stops
+verifying when the reference moves to 1.1.0. `approval rotate` replaces the key and
+invalidates every outstanding token at once, which is the revocation primitive: a token
+is a function of the secret, so there is no list to walk. Every decision records the
+canonical binding it was verified against, and readiness counts only decisions whose
+`token_verified` flag is set — a row written before signing is history, not authority.
+
+The MCP surface can verify a token and cannot mint one. That is enforced by process
+boundary rather than by instruction: minting reads a file the investigation container
+does not mount.
 
 This is the minimum that provides the property — no accounts, no service, no PKI, no
 new dependency. `/dev/urandom` supplies the entropy and the SHA-256 already used for
@@ -357,8 +377,10 @@ content addressing supplies the derivation. The token comparison is constant-tim
 so a wrong token does not leak how wrong it was.
 
 Regressions: `the_investigating_agent_cannot_approve_its_own_scope_exclusion`
-(RT-07, covering self-approval, a guessed token and the owner's approval) and
-`the_workspace_approval_key_never_reaches_a_package`.
+(RT-07, covering self-approval, a guessed token, the owner's approval, a token bound to
+another record and a token bound to another reference build),
+`the_approval_key_is_outside_the_workspace_and_never_reaches_a_package`, and the
+unit tests in `src/approval.rs` for binding, rotation and path traversal.
 
 ### P1 findings — FIXED
 

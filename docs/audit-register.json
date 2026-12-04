@@ -24,8 +24,8 @@
       "id": "AUD-001",
       "title": "Security steps fail open",
       "spec_refs": [
-        "\u00a711",
-        "\u00a713"
+        "§11",
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -48,8 +48,8 @@
       "id": "AUD-002",
       "title": "An unexecuted test can be marked passed",
       "spec_refs": [
-        "\u00a712.3",
-        "\u00a719"
+        "§12.3",
+        "§19"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -73,7 +73,7 @@
       "id": "AUD-003",
       "title": "Export path traversal and unverified members",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -95,12 +95,12 @@
       "id": "AUD-004",
       "title": "Readiness gate corrections",
       "spec_refs": [
-        "\u00a712.3"
+        "§12.3"
       ],
       "severity": "high",
       "status": "fixed",
-      "root_cause": "A three-capability floor substituted for real gate logic; gates reported booleans without measured values; AT labels did not match \u00a719. Residual: G01 accepted one inventory source, G02 accepted agent-assigned sufficiency.",
-      "remediation": "Floor removed; empty project fails; gates report measured values; AT labels renamed to \u00a719. G01 now requires all applicable discovery methods (AUD-004/022) and G02 rejects a status without substance (AUD-004/030).",
+      "root_cause": "A three-capability floor substituted for real gate logic; gates reported booleans without measured values; AT labels did not match §19. Residual: G01 accepted one inventory source, G02 accepted agent-assigned sufficiency.",
+      "remediation": "Floor removed; empty project fails; gates report measured values; AT labels renamed to §19. G01 now requires all applicable discovery methods (AUD-004/022) and G02 rejects a status without substance (AUD-004/030).",
       "implementation_refs": [
         "src/validate.rs"
       ],
@@ -118,7 +118,7 @@
       "id": "AUD-005",
       "title": "Unexplained exclusions pass as disclosure decisions",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -141,7 +141,7 @@
       "id": "AUD-006",
       "title": "Quality job did not run all targets",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -163,8 +163,8 @@
       "id": "AUD-007",
       "title": "REA evidence identity not recomputed",
       "spec_refs": [
-        "\u00a76",
-        "\u00a719"
+        "§6",
+        "§19"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -186,7 +186,7 @@
       "id": "AUD-008",
       "title": "Reference change invalidated nothing",
       "spec_refs": [
-        "\u00a711"
+        "§11"
       ],
       "severity": "high",
       "status": "fixed",
@@ -209,7 +209,7 @@
       "id": "AUD-009",
       "title": "Interrupted ingestion left partial records",
       "spec_refs": [
-        "\u00a75"
+        "§5"
       ],
       "severity": "high",
       "status": "fixed",
@@ -231,7 +231,7 @@
       "id": "AUD-010",
       "title": "Identity derived from display name",
       "spec_refs": [
-        "\u00a75"
+        "§5"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -254,7 +254,7 @@
       "id": "AUD-011",
       "title": "Export omitted incoming relationships",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -276,7 +276,7 @@
       "id": "AUD-012",
       "title": "Withheld artifacts lacked disclosure records",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -299,8 +299,8 @@
       "id": "AUD-013",
       "title": "Build Package readiness conflated with successor verification",
       "spec_refs": [
-        "\u00a711",
-        "\u00a712.3"
+        "§11",
+        "§12.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -322,7 +322,7 @@
       "id": "AUD-014",
       "title": "Coverage metrics measured nothing",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -345,7 +345,7 @@
       "id": "AUD-015",
       "title": "Task ordering tolerated cycles",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -367,11 +367,11 @@
       "id": "AUD-016",
       "title": "Vendor archive reproducibility",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "critical",
       "status": "fixed",
-      "root_cause": "The archive came from the tip of a mutable `vendor-deps` branch, and the verifier read Cargo.lock for names and versions while discarding the `checksum` field \u2014 so the register, the vendor tree and each crate's own checksum manifest could all agree with each other while disagreeing with what crates.io published.",
+      "root_cause": "The archive came from the tip of a mutable `vendor-deps` branch, and the verifier read Cargo.lock for names and versions while discarding the `checksum` field — so the register, the vendor tree and each crate's own checksum manifest could all agree with each other while disagreeing with what crates.io published.",
       "remediation": "Archive addressed by content: `refs/tags/vendor-deps-<lockfile digest>`, fetched by checkout-vendor, with the digest comparison retained as an independent second check. The verifier now compares the lockfile checksum to the registered archive digest and refuses a registry entry with no checksum.",
       "implementation_refs": [
         "scripts/ci/verify-vendor.py",
@@ -392,11 +392,11 @@
       "id": "AUD-017",
       "title": "Readiness answered by history, not by the current verdict",
       "spec_refs": [
-        "\u00a712.3"
+        "§12.3"
       ],
       "severity": "critical",
       "status": "fixed",
-      "root_cause": "Gates asked `EXISTS (... outcome = 'passed')` \u2014 'was this ever passed'. A test that passed at 10:00 and failed at 12:00 still yielded successor_verified. A correct query, `governing_verdict`, existed and was read by nothing but the ingest response.",
+      "root_cause": "Gates asked `EXISTS (... outcome = 'passed')` — 'was this ever passed'. A test that passed at 10:00 and failed at 12:00 still yielded successor_verified. A correct query, `governing_verdict`, existed and was read by nothing but the ingest response.",
       "remediation": "`mandatory_test_verdicts` is the single source for every 'is this test passing' question. G08, the successor block and the failure text all read it; verification requires one build and cross-build evidence is rejected.",
       "implementation_refs": [
         "src/validate.rs",
@@ -416,7 +416,7 @@
       "id": "AUD-018",
       "title": "Passes without execution provenance",
       "spec_refs": [
-        "\u00a712.3"
+        "§12.3"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -439,7 +439,7 @@
       "id": "AUD-019",
       "title": "Export destroyed the previous package",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -461,7 +461,7 @@
       "id": "AUD-020",
       "title": "Staleness measured against the wrong thing",
       "spec_refs": [
-        "\u00a711"
+        "§11"
       ],
       "severity": "high",
       "status": "fixed",
@@ -484,22 +484,28 @@
       "id": "AUD-021",
       "title": "Approvals obtainable by the investigator",
       "spec_refs": [
-        "\u00a712"
+        "§12"
       ],
       "severity": "critical",
       "status": "fixed",
-      "root_cause": "The investigator could mint the token that approved its own work.",
-      "remediation": "An approval requires a token the investigator cannot obtain.",
+      "root_cause": "The approver was a free-text string the investigating agent wrote, so an agent could approve the reduction of its own audit scope. The first correction required a token derived from `<workspace>/.approval-key`, but that key lived inside the directory the investigated agent is given: the separation rested on no tool returning the file, which constrains the tool surface and not access. An agent with a shell, a file-reading connector or a workspace backup held the authority. The token was also workspace-wide, so one signed approval covered every future exclusion, and artifact disclosure had no authority check at all.",
+      "remediation": "Approval keys live in the owner's per-user configuration directory, outside any workspace ($AI_MCP_APPROVAL_HOME, else XDG_CONFIG_HOME or APPDATA), 0600 on Unix and icacls-restricted on Windows, created only by `approval init` in the owner's terminal. A token is SHA-256 over a domain-separated, length-prefixed canonical binding of project, action, subject and reference build, compared in constant time. `approval rotate` is the revocation primitive. Scope approvals and artifact disclosure both require a bound token; readiness and export accept only rows whose token_verified flag is set, so a row written before signing is history rather than authority. Project creation no longer mints a key: the trust root is not established by the party it constrains.",
       "implementation_refs": [
-        "src/validate.rs",
-        "src/ingest.rs"
+        "src/approval.rs",
+        "src/store.rs",
+        "src/ingest.rs",
+        "src/main.rs",
+        "src/project.rs"
       ],
       "reproduction_test": [
-        "tests/readiness_gates.rs approval tests"
+        "tests/readiness_gates.rs::the_investigating_agent_cannot_approve_its_own_scope_exclusion",
+        "tests/export_safety.rs::the_approval_key_is_outside_the_workspace_and_never_reaches_a_package",
+        "tests/acceptance_at.rs::an_artifact_is_not_exported_without_a_disclosure_decision",
+        "src/approval.rs unit tests (binding, rotation, traversal, entropy)"
       ],
       "revert_check": "verified",
-      "ci_evidence": "quality job",
-      "remaining_limitations": "The token's distribution is an operational control; this repository enforces that the investigator cannot mint one, not how a maintainer stores it.",
+      "ci_evidence": "pending: candidate commit under CI; see verification report",
+      "remaining_limitations": "The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
     },
@@ -507,7 +513,7 @@
       "id": "AUD-022",
       "title": "Discovery collapsed to one method",
       "spec_refs": [
-        "\u00a78"
+        "§8"
       ],
       "severity": "high",
       "status": "fixed",
@@ -530,7 +536,7 @@
       "id": "AUD-023",
       "title": "G03 numerator counted optional evidence",
       "spec_refs": [
-        "\u00a712.3"
+        "§12.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -552,8 +558,8 @@
       "id": "AUD-024",
       "title": "G05 discarded its own failures",
       "spec_refs": [
-        "\u00a712.3",
-        "\u00a713"
+        "§12.3",
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -576,8 +582,8 @@
       "id": "AUD-025",
       "title": "Upstream evidence did not record how it was produced",
       "spec_refs": [
-        "\u00a78",
-        "\u00a710"
+        "§8",
+        "§10"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -606,7 +612,7 @@
       "id": "AUD-026",
       "title": "Revalidation could not complete",
       "spec_refs": [
-        "\u00a711"
+        "§11"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -629,7 +635,7 @@
       "id": "AUD-027",
       "title": "Evidence existence conflated with validity",
       "spec_refs": [
-        "\u00a79"
+        "§9"
       ],
       "severity": "high",
       "status": "fixed",
@@ -652,7 +658,7 @@
       "id": "AUD-028",
       "title": "Release produced nothing it claimed",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "high",
       "status": "fixed",
@@ -675,7 +681,7 @@
       "id": "AUD-029",
       "title": "Dependency pinning not anchored to the registry",
       "spec_refs": [
-        "\u00a713"
+        "§13"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -697,7 +703,7 @@
       "id": "AUD-030",
       "title": "Blocked test counts as insufficient, not as absent",
       "spec_refs": [
-        "\u00a712.3"
+        "§12.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -719,7 +725,7 @@
       "id": "AUD-031",
       "title": "Duplicate ingestion discarded its relationships",
       "spec_refs": [
-        "\u00a75"
+        "§5"
       ],
       "severity": "high",
       "status": "fixed",
@@ -742,11 +748,11 @@
       "id": "AUD-032",
       "title": "Traceability matrix cited tests that do not exist",
       "spec_refs": [
-        "\u00a719"
+        "§19"
       ],
       "severity": "medium",
       "status": "fixed",
-      "root_cause": "The gate table cited '`tests/readiness_gates.rs` evidence tests' and 'specification tests' \u2014 prose naming no function. Twelve `at_\u2026` citations were checked by a test; the gate rows were checked by nothing.",
+      "root_cause": "The gate table cited '`tests/readiness_gates.rs` evidence tests' and 'specification tests' — prose naming no function. Twelve `at_…` citations were checked by a test; the gate rows were checked by nothing.",
       "remediation": "Every gate row names real functions; a test enforces that each row cites at least one existing test function.",
       "implementation_refs": [
         "docs/acceptance-traceability.md"
@@ -764,7 +770,7 @@
       "id": "AUD-034",
       "title": "Branch consolidation premise was false",
       "spec_refs": [
-        "\u00a73"
+        "§3"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -787,8 +793,8 @@
       "id": "AUD-035",
       "title": "Entity identity ignored the name when no description was supplied",
       "spec_refs": [
-        "\u00a75",
-        "\u00a719"
+        "§5",
+        "§19"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -811,7 +817,7 @@
       "id": "AUD-036",
       "title": "Benchmark evaluator scored by global keyword matching",
       "spec_refs": [
-        "\u00a719",
+        "§19",
         "AT-19",
         "AT-20"
       ],
@@ -842,7 +848,7 @@
       "id": "AUD-037",
       "title": "Evaluator exited successfully regardless of package score",
       "spec_refs": [
-        "\u00a719"
+        "§19"
       ],
       "severity": "high",
       "status": "fixed",
@@ -869,12 +875,12 @@
       "title": "Differential harness did not cover every contract and treated message changes as cosmetic",
       "spec_refs": [
         "AT-20",
-        "\u00a719"
+        "§19"
       ],
       "severity": "high",
       "status": "fixed",
       "verification": "regression_verified",
-      "root_cause": "Twelve scenarios covered the contracts loosely with no mapping from contract to scenario, so a contract could be added to the ground truth with nothing testing it. Every difference in an error message was classified as `messaging` and did not fail the run, although behaviour 5 is defined by the asymmetry of two messages and behaviour 4 requires a refusal that discloses no balance \u2014 for those, the wording IS the requirement.",
+      "root_cause": "Twelve scenarios covered the contracts loosely with no mapping from contract to scenario, so a contract could be added to the ground truth with nothing testing it. Every difference in an error message was classified as `messaging` and did not fail the run, although behaviour 5 is defined by the asymmetry of two messages and behaviour 4 requires a refusal that discloses no balance — for those, the wording IS the requirement.",
       "remediation": "Every ground-truth contract maps to at least one scenario, checked before any comparison runs, and the harness refuses to execute if one is uncovered. Scenarios were added for boundary values, state transitions, error recovery and cross-capability interaction. Message differences are contract differences for the contracts whose requirement is the wording. Subprocess timeout, output bound and throwaway directory on every run.",
       "implementation_refs": [
         "benchmark/level1/differential.py"
@@ -893,7 +899,7 @@
       "id": "AUD-039",
       "title": "Benchmark apparatus tests skipped when the reference binary was absent",
       "spec_refs": [
-        "\u00a719",
+        "§19",
         "AT-19",
         "AT-20"
       ],
@@ -918,7 +924,7 @@
       "id": "AUD-040",
       "title": "Benchmark isolation was declared but never specified",
       "spec_refs": [
-        "\u00a719",
+        "§19",
         "AT-19"
       ],
       "severity": "high",
@@ -943,7 +949,7 @@
       "id": "AUD-041",
       "title": "Operation deadline was configured and reported but not enforced",
       "spec_refs": [
-        "\u00a711",
+        "§11",
         "P11-05"
       ],
       "severity": "high",
@@ -998,12 +1004,12 @@
       "title": "AT-19 acceptance substituted investigator scoring for independent consumption",
       "spec_refs": [
         "AT-19",
-        "\u00a719"
+        "§19"
       ],
       "severity": "high",
       "status": "fixed",
       "verification": "regression_verified",
-      "root_cause": "AT-19 in the specification is 'Independent agent consumes package \u2014 Implementation scope correctly established'. The apparatus scored the investigator's own package and called that AT-19, which tests authoring rather than consumption. Separately, formal acceptance followed from lexical scoring, which cannot establish that any statement is true.",
+      "root_cause": "AT-19 in the specification is 'Independent agent consumes package — Implementation scope correctly established'. The apparatus scored the investigator's own package and called that AT-19, which tests authoring rather than consumption. Separately, formal acceptance followed from lexical scoring, which cannot establish that any statement is true.",
       "remediation": "consumer_brief.py defines a structured implementation brief with ten required sections where every factual claim must cite a package record that exists; 'unknowns' may cite nothing because 'the package does not say' is a correct answer. semantic.py requires a recorded independent assessment across six criteria with a named assessor and per-criterion justification. Both are mandatory acceptance criteria in evaluator.py.",
       "implementation_refs": [
         "benchmark/level1/consumer_brief.py",
@@ -1026,7 +1032,7 @@
       "title": "Benchmark isolation was declared in JSON rather than enforced",
       "spec_refs": [
         "AT-19",
-        "\u00a719"
+        "§19"
       ],
       "severity": "high",
       "status": "partially_fixed",
@@ -1056,7 +1062,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "\u00a719"
+        "§19"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -1081,7 +1087,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "\u00a719"
+        "§19"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -1112,7 +1118,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "\u00a719"
+        "§19"
       ],
       "severity": "high",
       "status": "fixed",

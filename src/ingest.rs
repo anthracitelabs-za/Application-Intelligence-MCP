@@ -625,21 +625,6 @@ fn revalidate(project: &mut Project, params: &Value) -> Result<Value> {
     }))
 }
 
-/// Compares two byte strings without leaking where they first differ.
-///
-/// The token is a secret; a comparison that returns early on the first mismatched
-/// byte turns "is this the right token" into an oracle. This is the standard
-/// constant-time compare, and it is the whole of the primitive needed here.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut difference = 0u8;
-    for (left, right) in a.iter().zip(b) {
-        difference |= left ^ right;
-    }
-    difference == 0
-}
 
 /// Records an approved scope decision for an inventory item.
 ///
@@ -655,34 +640,48 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
             "a scope approval must name the approver and give a substantive rationale (at least 12 characters)",
         ));
     }
-    // AUD-021: an approval the investigating agent can write is not an approval.
+    // AUD-021 / REV-001: an approval the investigating agent can write is not an
+    // approval, and a workspace-wide token is not much better — it would let one signed
+    // decision authorize every future exclusion in the project.
     //
-    // The token is derived from the workspace's `.approval-key`, which lives
-    // outside every project directory, is never returned by any tool, and is
-    // created by `app-intel-mcp approval-token` — a terminal command the agent
-    // cannot invoke, because an MCP tool call only reaches the tools it is given.
-    // Naming itself as approver no longer suffices, and neither does guessing.
-    let expected = crate::store::approval_token_for(&project.store)?;
+    // The token commits to this project, this action, this record and the reference build
+    // the exclusion is being made against. A token minted to approve item A cannot approve
+    // item B, and one issued against 1.0.0 stops working when the reference moves to
+    // 1.1.0 — which is the behaviour AUD-020 asked for, now enforced by the credential
+    // rather than by a column comparison.
+    let reference_build = project.store.meta("reference_build")?;
+    let binding = crate::approval::ApprovalBinding {
+        project: project.store.project.clone(),
+        action: crate::approval::ApprovalAction::ScopeExclusion,
+        subject: record.clone(),
+        reference_build: reference_build.clone(),
+    };
+    let secret = project.store.approval_secret()?;
     let supplied = params.get("approval_token").and_then(Value::as_str);
     match supplied {
-        Some(token) if constant_time_eq(token.trim().as_bytes(), expected.as_bytes()) => {}
+        Some(token) if crate::approval::verify(&secret, &binding, token) => {}
         Some(_) => {
             return Err(Error::unauthorized(
-                "the approval_token does not authorise this workspace; an exclusion must be \
-                 approved by the workspace owner, not by the agent requesting it (AUD-021)",
+                "the approval_token does not authorise this exclusion. A token is bound to \
+                 one project, action, record and reference build; a token issued for another \
+                 subject or another reference will not verify here (AUD-021).",
             ));
         }
         None => {
             return Err(Error::unauthorized(
-                "approving an exclusion requires the workspace owner's approval_token from \
-                 `app-intel-mcp approval-token`; the investigating agent cannot obtain one, \
-                 which is the point (AUD-021)",
+                "approving an exclusion requires an approval_token issued by the owner from \
+                 outside the investigation workspace. The investigating agent cannot obtain \
+                 one, which is the point (AUD-021).",
             ));
         }
     }
-    project
-        .store
-        .approve_scope(&record, &approved_by, &rationale)?;
+    project.store.approve_scope(
+        &record,
+        &approved_by,
+        &rationale,
+        reference_build.as_deref(),
+        &binding.canonical(),
+    )?;
     Ok(json!({
         "record": record,
         "approved_by": approved_by,
@@ -701,14 +700,66 @@ fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
     let decision = require_str(params, "decision")?;
     let decided_by = require_str(params, "decided_by")?;
     let rationale = require_str(params, "rationale")?;
-    project
-        .store
-        .record_artifact_disclosure(&sha256, &decision, &decided_by, &rationale)?;
+    if !matches!(decision.as_str(), "disclose" | "withhold") {
+        return Err(Error::invalid(
+            "an artifact decision must be 'disclose' or 'withhold'",
+        ));
+    }
+    if decided_by.trim().is_empty() || rationale.trim().len() < 12 {
+        return Err(Error::invalid(
+            "a disclosure decision must name the decision-maker and give a substantive \
+             rationale (at least 12 characters)",
+        ));
+    }
+
+    // REV-002. Collection is not disclosure (§12.4), and a caller naming itself as the
+    // decision-maker is not a decision. Both directions require the owner's token, because
+    // *changing* a decision is itself an act of authority: an agent that could withhold
+    // freely could suppress an inconvenient artifact and then "disclose" it on its own
+    // say-so, and an agent that could disclose freely could exfiltrate one.
+    //
+    // The token binds to the exact artifact hash, so a decision about one artifact cannot
+    // be replayed against another. A withheld artifact therefore stays withheld through
+    // every export representation — the export copies only what this table marks
+    // disclosed, and nothing in an export can promote it.
+    let binding = crate::approval::ApprovalBinding {
+        project: project.store.project.clone(),
+        action: crate::approval::ApprovalAction::ArtifactDisclosure,
+        subject: sha256.clone(),
+        reference_build: project.store.meta("reference_build")?,
+    };
+    let secret = project.store.approval_secret()?;
+    match params.get("approval_token").and_then(Value::as_str) {
+        Some(token) if crate::approval::verify(&secret, &binding, token) => {}
+        Some(_) => {
+            return Err(Error::unauthorized(
+                "the approval_token does not authorise a decision about this artifact. A \
+                 token is bound to one artifact hash; a token for another artifact will not \
+                 verify here (REV-002).",
+            ));
+        }
+        None => {
+            return Err(Error::unauthorized(
+                "recording a disclosure decision requires the owner's approval_token, bound \
+                 to this artifact hash. An investigating agent cannot authorize the release \
+                 of the artifacts it is analysing (REV-002).",
+            ));
+        }
+    }
+
+    project.store.record_artifact_disclosure(
+        &sha256,
+        &decision,
+        &decided_by,
+        &rationale,
+        &binding.canonical(),
+    )?;
     Ok(json!({
         "sha256": sha256,
         "decision": decision,
         "decided_by": decided_by,
         "rationale": rationale,
+        "token_verified": true,
         "effect": if decision == "disclose" {
             "the artifact will be copied into future Build Packages"
         } else {

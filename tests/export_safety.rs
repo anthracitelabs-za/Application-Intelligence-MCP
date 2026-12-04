@@ -124,16 +124,59 @@ fn a_failed_export_leaves_the_previous_package_intact() {
 }
 
 #[test]
-fn the_workspace_approval_key_never_reaches_a_package() {
-    // AUD-021: the approval key is the only thing separating the owner's
-    // approvals from the investigating agent's. A package must not carry it, or
-    // the agent that receives the package can approve its own exclusions.
+fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
+    // AUD-021 / REV-001. Two properties, and the second is the one that was missing:
+    //
+    //  1. the key is not inside the workspace at all, so an agent with filesystem access
+    //     to everything it is investigating does not have the approval authority; and
+    //  2. no representation of a project — the SQLite database, the manifest, an exported
+    //     package — carries the secret or a usable token.
     let dir = workspace("rt07b");
+    let owner_home = std::env::temp_dir().join(format!("ai-mcp-owner-rt07b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&owner_home);
+    // SAFETY: set before the MCP client is started, so no concurrent reader exists yet.
+    unsafe {
+        std::env::set_var(
+            application_intelligence_mcp::approval::APPROVAL_HOME_ENV,
+            &owner_home,
+        );
+    }
     let mut client = McpClient::start(&dir);
     create(&mut client, "demo");
-    let key = dir.join(".approval-key");
-    assert!(key.exists(), "creating a project creates the owner's key");
 
+    let (secret, _) =
+        application_intelligence_mcp::approval::ensure_secret("demo").expect("owner key");
+
+    // Property 1: nothing under the workspace contains the key.
+    let mut offenders = Vec::new();
+    let mut pending = vec![dir.clone()];
+    while let Some(path) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.file_name().unwrap_or_default() == ".approval-key" {
+                offenders.push(path.display().to_string());
+                continue;
+            }
+            if std::fs::read(&path).is_ok_and(|content| {
+                content
+                    .windows(secret.len())
+                    .any(|window| window == secret.as_bytes())
+            }) {
+                offenders.push(path.display().to_string());
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "the approval key (or its bytes) must not be inside the workspace: {offenders:?}"
+    );
+
+    // Property 2: an exported package carries neither the key nor a token.
     let out = dir.join("export");
     let result = client.call(
         "export",
@@ -147,32 +190,34 @@ fn the_workspace_approval_key_never_reaches_a_package() {
         out.join("manifest.json").exists(),
         "the draft package was written: {result}"
     );
-
-    let secret = std::fs::read_to_string(&key).unwrap_or_default();
-    let secret = secret.trim().to_string();
-    let mut offenders = Vec::new();
+    let binding = application_intelligence_mcp::approval::ApprovalBinding {
+        project: "demo".into(),
+        action: application_intelligence_mcp::approval::ApprovalAction::ScopeExclusion,
+        subject: "INV-1".into(),
+        reference_build: None,
+    };
+    let token = application_intelligence_mcp::approval::token(&secret, &binding);
+    let mut leaked = Vec::new();
     let mut pending = vec![out.clone()];
     while let Some(path) = pending.pop() {
-        let entries = std::fs::read_dir(&path).unwrap();
+        let Ok(entries) = std::fs::read_dir(&path) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
                 pending.push(path);
                 continue;
             }
-            if path.file_name().unwrap_or_default() == ".approval-key" {
-                offenders.push(path.display().to_string());
-                continue;
-            }
-            if std::fs::read_to_string(&path)
-                .is_ok_and(|content| !secret.is_empty() && content.contains(&secret))
-            {
-                offenders.push(path.display().to_string());
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&bytes);
+            if text.contains(&secret) || text.contains(&token) || text.contains(&token[..16]) {
+                leaked.push(path.display().to_string());
             }
         }
     }
     assert!(
-        offenders.is_empty(),
-        "the approval key must not be exported: {offenders:?}"
+        leaked.is_empty(),
+        "an exported package must carry neither the approval key nor a token derived from it: \
+         {leaked:?}"
     );
+    let _ = std::fs::remove_dir_all(&owner_home);
 }
