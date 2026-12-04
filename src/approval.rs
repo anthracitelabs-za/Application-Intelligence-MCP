@@ -141,7 +141,9 @@ pub fn approval_root() -> Result<PathBuf> {
                      directory",
                 )
             })?;
-        return Ok(PathBuf::from(base).join("application-intelligence").join("approvals"));
+        return Ok(PathBuf::from(base)
+            .join("application-intelligence")
+            .join("approvals"));
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -162,7 +164,10 @@ pub fn approval_root() -> Result<PathBuf> {
                     "HOME is unset; set it, or set AI_MCP_APPROVAL_HOME to an absolute path",
                 )
             })?;
-        Ok(home.join(".config").join("application-intelligence").join("approvals"))
+        Ok(home
+            .join(".config")
+            .join("application-intelligence")
+            .join("approvals"))
     }
 }
 
@@ -246,7 +251,11 @@ pub fn ensure_secret(project: &str) -> Result<(String, bool)> {
 /// does not have.
 pub fn token(secret: &str, binding: &ApprovalBinding) -> String {
     crate::ids::sha256_hex(
-        format!("ai-mcp/approval-token/v2\n{}\n{secret}", binding.canonical()).as_bytes(),
+        format!(
+            "ai-mcp/approval-token/v2\n{}\n{secret}",
+            binding.canonical()
+        )
+        .as_bytes(),
     )
 }
 
@@ -501,7 +510,10 @@ mod tests {
             subject: "s".into(),
             reference_build: None,
         };
-        let empty = ApprovalBinding { reference_build: Some(String::new()), ..none.clone() };
+        let empty = ApprovalBinding {
+            reference_build: Some(String::new()),
+            ..none.clone()
+        };
         // The canonical form maps both to "", which is intentional: "no build recorded"
         // and "empty build" are the same claim, and treating them as different would
         // reject valid tokens after a metadata round-trip through an empty column.

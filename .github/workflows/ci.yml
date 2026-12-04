@@ -88,6 +88,7 @@ jobs:
       - name: Install the workflow parser
         run: python3 -m pip install --quiet pyyaml
       - name: Workflow files parse
+        id: wfparse
         run: python3 scripts/ci/test_workflow_yaml.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
@@ -109,9 +110,16 @@ jobs:
       - name: Cargo.lock checksums are not placeholders
         run: python3 scripts/ci/lock-digests.py --check
       - name: Formatting
+        id: fmt
         # The failure has to explain itself: a "Diff in src/foo.rs:12" in a log that
         # cannot be downloaded turns a formatting nit into a blocked release. The diff is
-        # captured, annotated per line, and still fails the job.
+        # captured and annotated per line.
+        #
+        # `continue-on-error` here is not tolerance. Formatting is independent of whether
+        # the code compiles, and a formatting nit ending the job is what made every
+        # compile error cost its own CI round trip. The verdict is preserved by the
+        # "Every check must pass" step below, which fails the job if this step did.
+        continue-on-error: true
         run: |
           set -uo pipefail
           if cargo fmt --check > /tmp/fmt.diff 2>&1; then
@@ -133,6 +141,8 @@ jobs:
       # Diagnostics go to the job summary as well as to annotations, because the summary
       # is returned verbatim by the API and the log archive may not be reachable.
       - name: Lints, compile and tests
+        id: lints
+        continue-on-error: true
         run: |
           set -uo pipefail
           mkdir -p target/reports
@@ -189,6 +199,28 @@ jobs:
             done
             exit 1
           fi
+      - name: Every check must pass
+        # The individual steps above are allowed to continue so that one run reports every
+        # problem. This step is the verdict: it fails the job exactly when one of them did,
+        # so nothing is weakened, only batched.
+        if: always()
+        run: |
+          set -uo pipefail
+          failed=""
+          for outcome in \
+            "${{ steps.fmt.outcome }}" \
+            "${{ steps.lints.outcome }}" \
+            "${{ steps.wfparse.outcome }}"; do
+            case "$outcome" in
+              success) ;;
+              *) failed="$failed $outcome" ;;
+            esac
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::a required check did not pass:$failed"
+            exit 1
+          fi
+          echo "formatting, lints, compilation and tests all passed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

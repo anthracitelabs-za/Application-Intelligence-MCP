@@ -132,7 +132,8 @@ fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
     //  2. no representation of a project — the SQLite database, the manifest, an exported
     //     package — carries the secret or a usable token.
     let dir = workspace("rt07b");
-    let owner_home = std::env::temp_dir().join(format!("ai-mcp-owner-rt07b-{}", std::process::id()));
+    let owner_home =
+        std::env::temp_dir().join(format!("ai-mcp-owner-rt07b-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&owner_home);
     // SAFETY: set before the MCP client is started, so no concurrent reader exists yet.
     unsafe {
@@ -151,7 +152,9 @@ fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
     let mut offenders = Vec::new();
     let mut pending = vec![dir.clone()];
     while let Some(path) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -200,7 +203,9 @@ fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
     let mut leaked = Vec::new();
     let mut pending = vec![out.clone()];
     while let Some(path) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {

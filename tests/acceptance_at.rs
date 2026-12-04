@@ -1055,7 +1055,9 @@ fn withheld_bytes_do_not_reach_a_package_through_a_derived_record() {
     let mut offenders = Vec::new();
     let mut pending = vec![package_dir.clone()];
     while let Some(path) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&path) else { continue };
+        let Ok(entries) = std::fs::read_dir(&path) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {

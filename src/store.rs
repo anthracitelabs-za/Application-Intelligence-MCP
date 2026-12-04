@@ -1708,7 +1708,15 @@ impl Store {
                 decided_at = excluded.decided_at,
                 binding = excluded.binding,
                 token_verified = excluded.token_verified",
-            params![self.project, sha256, decision, decided_by, rationale, now(), binding],
+            params![
+                self.project,
+                sha256,
+                decision,
+                decided_by,
+                rationale,
+                now(),
+                binding
+            ],
         )?;
         Ok(())
     }

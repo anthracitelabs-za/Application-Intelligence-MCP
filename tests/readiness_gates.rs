@@ -1506,7 +1506,10 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
 fn install_approval_home(path: &std::path::Path) {
     // SAFETY: called during single-threaded test setup, before any client is started.
     unsafe {
-        std::env::set_var(application_intelligence_mcp::approval::APPROVAL_HOME_ENV, path);
+        std::env::set_var(
+            application_intelligence_mcp::approval::APPROVAL_HOME_ENV,
+            path,
+        );
     }
 }
 
