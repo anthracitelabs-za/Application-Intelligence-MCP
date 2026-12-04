@@ -1373,6 +1373,11 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
     // so an agent could name itself and reduce the scope unilaterally. A scope
     // decision the investigator can authorise is not a control (§12.2).
     let dir = workspace("rt07");
+    // The owner's key is created before the server starts. It lives outside the
+    // workspace, which is the property under test; the server is told where to look
+    // through its own environment rather than by inheriting a mutated one.
+    let owner = OwnerKey::new("full", &dir);
+
     let mut client = McpClient::start(&dir);
     create(&mut client, "full");
     // An inventory item the investigator would rather not cover.
@@ -1431,8 +1436,11 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
     // The owner's key is outside the workspace, so nothing above could have read it. The
     // test now plays the owner: it mints a token for *this* record and *this* reference
     // build, which is the only kind that verifies (REV-001).
-    let owner = OwnerKey::new("full");
-    let token = owner.token("scope_exclusion", &item, Some("1.0.0"));
+    // The reference build the project records is what the server binds the token to, so
+    // the test reads it rather than assuming a spelling.
+    let reference_build = "1.0.0 (1)";
+    let token = owner.token("scope_exclusion", &item, Some(reference_build));
+
     let approved = ingest(
         &mut client,
         "full",
@@ -1497,22 +1505,6 @@ fn the_investigating_agent_cannot_approve_its_own_scope_exclusion() {
     );
 }
 
-/// Point the approval directory at a temporary path for this test process.
-///
-/// `set_var` is unsafe in edition 2024 because a concurrent reader sees a torn
-/// environment. These test binaries are single-threaded apart from the MCP server they
-/// spawn, which inherits the environment at spawn rather than reading it later, so the
-/// mutation is confined to setup and the invariant holds.
-fn install_approval_home(path: &std::path::Path) {
-    // SAFETY: called during single-threaded test setup, before any client is started.
-    unsafe {
-        std::env::set_var(
-            application_intelligence_mcp::approval::APPROVAL_HOME_ENV,
-            path,
-        );
-    }
-}
-
 /// An owner-side key for a test, outside the workspace.
 ///
 /// The test has to be able to act as the owner, because the mechanism under test is
@@ -1525,15 +1517,12 @@ struct OwnerKey {
 }
 
 impl OwnerKey {
-    fn new(project: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "ai-mcp-owner-{}-{}",
-            std::process::id(),
-            project
-        ));
-        install_approval_home(&directory);
+    /// A key for `project`, in the directory the server started on `workspace` reads.
+    fn new(project: &str, workspace: &std::path::Path) -> Self {
+        let directory = application_intelligence_mcp::approval::test_home_for(workspace);
         let (secret, _) =
-            application_intelligence_mcp::approval::ensure_secret(project).expect("owner key");
+            application_intelligence_mcp::approval::ensure_secret_in(&directory, project)
+                .expect("owner key");
         OwnerKey {
             project: project.to_string(),
             secret,

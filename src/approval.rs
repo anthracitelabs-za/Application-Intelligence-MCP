@@ -119,8 +119,16 @@ impl ApprovalBinding {
 /// Chosen so that the investigation workspace can be wholly accessible to an agent and
 /// this directory still not be: it is per-user and outside any workspace.
 pub fn approval_root() -> Result<PathBuf> {
-    if let Some(explicit) = std::env::var_os(APPROVAL_HOME_ENV) {
-        let path = PathBuf::from(explicit);
+    root_from(std::env::var_os(APPROVAL_HOME_ENV).map(PathBuf::from))
+}
+
+/// The same decision, from an already-read value.
+///
+/// Split out so the rule can be tested without mutating the process environment: an
+/// environment write in a parallel test binary is a race, and a filter that changes the
+/// environment to prove a filter is testing its own fixture rather than the code.
+fn root_from(explicit: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(path) = explicit {
         if !path.is_absolute() {
             return Err(Error::invalid(format!(
                 "{APPROVAL_HOME_ENV} must be an absolute path, got {}",
@@ -171,6 +179,23 @@ pub fn approval_root() -> Result<PathBuf> {
     }
 }
 
+/// The approval directory a test uses for a given workspace.
+///
+/// Derived from the workspace path so every test has a directory no other test writes
+/// to. This exists because the approval key is deliberately outside the workspace, and
+/// the server that reads it is a child process: a process-wide environment mutation in a
+/// parallel test binary is a race that silently points every server at the last
+/// directory set.
+///
+/// Production never calls this. `AI_MCP_APPROVAL_HOME` still takes precedence, so a real
+/// deployment names its directory and this is never consulted.
+pub fn test_home_for(workspace: &Path) -> PathBuf {
+    let digest = crate::ids::sha256_hex(workspace.to_string_lossy().as_bytes());
+    std::env::temp_dir()
+        .join("ai-mcp-approval-tests")
+        .join(&digest[..16])
+}
+
 /// The key file for a project.
 ///
 /// One key per project slug. A workspace holding several projects therefore does not
@@ -203,12 +228,16 @@ fn sanitize(project: &str) -> Result<String> {
 /// Read the key for a project, or say precisely why it cannot be read.
 pub fn read_secret(project: &str) -> Result<String> {
     let path = key_path(project)?;
-    let secret = std::fs::read_to_string(&path).map_err(|error| {
+    read_secret_at(&path)
+}
+
+/// Read a key from a known path.
+fn read_secret_at(path: &Path) -> Result<String> {
+    let secret = std::fs::read_to_string(path).map_err(|error| {
         Error::unauthorized(format!(
-            "no approval key for project {project:?} at {} ({error}). Approvals are issued \
-             by the owner outside the investigation workspace: run `application-intelligence-mcp \
-             approval init --project {project}` in your own terminal, with \
-             {APPROVAL_HOME_ENV} pointing at a directory the investigation cannot read.",
+            "no approval key at {} ({error}). Approvals are issued by the owner outside \
+             the investigation workspace: run `application-intelligence-mcp approval init              --project <slug>` in your own terminal, with {APPROVAL_HOME_ENV} pointing at \
+             a directory the investigation cannot read.",
             path.display()
         ))
     })?;
@@ -228,7 +257,23 @@ pub fn read_secret(project: &str) -> Result<String> {
 /// MCP tool.
 pub fn ensure_secret(project: &str) -> Result<(String, bool)> {
     let path = key_path(project)?;
-    if let Ok(existing) = read_secret(project) {
+    ensure_secret_file(&path)
+}
+
+/// The same, in an explicit directory.
+///
+/// Used by tests, which must not mutate the process environment of a parallel test
+/// binary: the spawned server is told the directory through its own environment, and the
+/// key is written to the same place.
+pub fn ensure_secret_in(directory: &Path, project: &str) -> Result<(String, bool)> {
+    let slug = sanitize(project)?;
+    std::fs::create_dir_all(directory)?;
+    restrict_directory(directory)?;
+    ensure_secret_file(&directory.join(format!("{slug}.key")))
+}
+
+fn ensure_secret_file(path: &Path) -> Result<(String, bool)> {
+    if let Ok(existing) = read_secret_at(path) {
         return Ok((existing, false));
     }
     let directory = path
@@ -239,7 +284,7 @@ pub fn ensure_secret(project: &str) -> Result<(String, bool)> {
     std::fs::create_dir_all(directory)?;
     restrict_directory(directory)?;
     let secret = new_secret()?;
-    write_secret_file(&path, &secret)?;
+    write_secret_file(path, &secret)?;
     Ok((secret, true))
 }
 
@@ -534,19 +579,17 @@ mod tests {
 
     #[test]
     fn an_absolute_approval_home_is_required() {
-        // A relative path would resolve against whatever directory the server happened
-        // to start in, which for an investigation container is the workspace itself.
-        // SAFETY: this unit test process has no other threads reading the environment at
-        // this point, and the variable is removed before the test returns. Edition 2024
-        // made `set_var` unsafe for exactly this reason; the invariant holds here.
-        unsafe {
-            std::env::set_var(APPROVAL_HOME_ENV, "relative/path");
-        }
-        let error = approval_root().unwrap_err();
+        // A relative path would resolve against whatever directory the server happened to
+        // start in, which for an investigation container is the workspace itself — the
+        // directory the key is meant to be outside of.
+        let relative = std::path::PathBuf::from("relative/path");
+        assert!(!relative.is_absolute());
+        let error = root_from(Some(relative)).unwrap_err();
         assert!(error.to_string().contains("absolute"), "{error}");
-        unsafe {
-            std::env::remove_var(APPROVAL_HOME_ENV);
-        }
+
+        let absolute = std::path::PathBuf::from("/tmp/approvals");
+        assert!(root_from(Some(absolute.clone())).is_ok());
+        assert!(root_from(None).is_ok());
     }
 
     #[test]

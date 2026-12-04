@@ -18,7 +18,7 @@ use rmcp::transport::stdio;
 ///
 /// `init` creates the key. `token` prints a token bound to one project, action, subject and
 /// reference build. `rotate` replaces the key, invalidating every outstanding token.
-fn approval_command(args: &[String]) -> Result<()> {
+fn approval_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     use application_intelligence_mcp::approval;
     let usage = "usage: application-intelligence-mcp approval <init|token|rotate> \
                  --project <slug> [--action scope_exclusion|artifact_disclosure|package_acceptance] \

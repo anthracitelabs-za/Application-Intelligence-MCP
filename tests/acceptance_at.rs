@@ -33,20 +33,6 @@ fn ingest(client: &mut McpClient, slug: &str, action: &str, params: Value) -> Va
     )
 }
 
-/// Point the approval directory at a temporary path for this test process.
-///
-/// `set_var` is unsafe in edition 2024 because a concurrent reader can see a torn
-/// environment. This binary's tests run in parallel, so the variable is set once and to
-/// a path that only ever gains per-project files; every key is read through
-/// `approval::read_secret`, which names the project explicitly. The unsafe block documents
-/// that the mutation happens before any MCP client is spawned.
-fn install_approval_home(path: &std::path::Path) {
-    // SAFETY: set during setup, before the client for this test is started.
-    unsafe {
-        std::env::set_var(application_intelligence_mcp::approval::APPROVAL_HOME_ENV, path);
-    }
-}
-
 /// An owner-side key, held outside the workspace the client is given.
 ///
 /// `AI_MCP_APPROVAL_HOME` names a per-test temporary directory, which is where the real
@@ -58,15 +44,15 @@ struct OwnerKey {
 }
 
 impl OwnerKey {
-    fn new(project: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "ai-mcp-owner-at-{}-{}",
-            std::process::id(),
-            project
-        ));
-        install_approval_home(&directory);
-        let (secret, _) = application_intelligence_mcp::approval::ensure_secret(project)
-            .expect("the owner can create a key");
+    /// A key for `project`, readable by the server started on `workspace`.
+    ///
+    /// The directory is derived from the workspace, which `workspace()` makes unique per
+    /// test, so parallel tests cannot point each other at the wrong key.
+    fn new(project: &str, workspace: &std::path::Path) -> Self {
+        let directory = application_intelligence_mcp::approval::test_home_for(workspace);
+        let (secret, _) =
+            application_intelligence_mcp::approval::ensure_secret_in(&directory, project)
+                .expect("the owner can create a key");
         OwnerKey {
             project: project.to_string(),
             secret,
@@ -925,8 +911,13 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
     );
 
     // A token minted for a different artifact does not release this one.
-    let owner = OwnerKey::new("p");
-    let other = owner.token("artifact_disclosure", &"0".repeat(64), None);
+    let owner = OwnerKey::new("p", &dir);
+    let reference_build = "1.0.0 (1)";
+    let other = owner.token(
+        "artifact_disclosure",
+        &"0".repeat(64),
+        Some(reference_build),
+    );
     let cross = call_error(
         &mut client,
         "p",
@@ -946,7 +937,7 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
     );
 
     // An explicit approval does release the bytes.
-    let token = owner.token("artifact_disclosure", &sha256, None);
+    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
     let approved = ingest(
         &mut client,
         "p",
@@ -987,8 +978,9 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
     // leak — but a decision is a decision, and letting an agent write "withhold" freely
     // while refusing "disclose" would leave an agent able to suppress an artifact and then
     // claim it had done nothing (REV-002).
-    let owner = OwnerKey::new("p");
-    let token = owner.token("artifact_disclosure", &sha256, None);
+    let owner = OwnerKey::new("p", &dir);
+    let reference_build = "1.0.0 (1)";
+    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
     ingest(
         &mut client,
         "p",
@@ -1038,12 +1030,14 @@ fn withheld_bytes_do_not_reach_a_package_through_a_derived_record() {
         "p",
         "evidence",
         json!({
-            "title": "Observed configuration blob",
+            "name": "Observed configuration blob",
             "source": "binary",
             "source_locator": "secret.bin",
             "artifact_hash": sha256,
             "collection_method": "read by hand",
-            "summary": format!("the blob contains {secret_text}"),
+            "confidence": "observed",
+            "limitations": ["quoted by hand from the blob"],
+            "observation": format!("the blob contains {secret_text}"),
             "raw": { "blob": secret_text }
         }),
     );

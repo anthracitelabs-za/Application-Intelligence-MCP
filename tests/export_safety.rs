@@ -132,21 +132,15 @@ fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
     //  2. no representation of a project — the SQLite database, the manifest, an exported
     //     package — carries the secret or a usable token.
     let dir = workspace("rt07b");
-    let owner_home =
-        std::env::temp_dir().join(format!("ai-mcp-owner-rt07b-{}", std::process::id()));
+    // The directory the spawned server reads, derived from this test's workspace so no
+    // parallel test can point it elsewhere.
+    let owner_home = application_intelligence_mcp::approval::test_home_for(&dir);
     let _ = std::fs::remove_dir_all(&owner_home);
-    // SAFETY: set before the MCP client is started, so no concurrent reader exists yet.
-    unsafe {
-        std::env::set_var(
-            application_intelligence_mcp::approval::APPROVAL_HOME_ENV,
-            &owner_home,
-        );
-    }
     let mut client = McpClient::start(&dir);
     create(&mut client, "demo");
 
-    let (secret, _) =
-        application_intelligence_mcp::approval::ensure_secret("demo").expect("owner key");
+    let (secret, _) = application_intelligence_mcp::approval::ensure_secret_in(&owner_home, "demo")
+        .expect("owner key");
 
     // Property 1: nothing under the workspace contains the key.
     let mut offenders = Vec::new();

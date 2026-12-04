@@ -625,7 +625,6 @@ fn revalidate(project: &mut Project, params: &Value) -> Result<Value> {
     }))
 }
 
-
 /// Records an approved scope decision for an inventory item.
 ///
 /// The specification requires that exclusions are approved rather than asserted

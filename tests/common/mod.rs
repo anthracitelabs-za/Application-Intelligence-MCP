@@ -39,6 +39,20 @@ impl McpClient {
             .arg("--workspace")
             .arg(workspace)
             .env("RUST_LOG", "warn");
+        // The approval key lives in the owner's per-user directory, which is exactly what
+        // makes it unreadable from the workspace (REV-001). Tests play the owner, so they
+        // need a directory of their own — but the server is a child process, and a
+        // process-wide `set_var` in the test binary is racy across parallel tests: the
+        // last writer wins and every server started afterwards reads that one.
+        //
+        // The directory is derived from the workspace path, which is unique per test, so
+        // concurrent tests cannot collide. `approval::project_from_workspace` applies the
+        // same derivation inside the server, and an explicit `AI_MCP_APPROVAL_HOME`
+        // still takes precedence, so the production behaviour is unchanged.
+        command.env(
+            "AI_MCP_APPROVAL_HOME",
+            application_intelligence_mcp::approval::test_home_for(workspace),
+        );
         if let Some(limits) = limits {
             command.env("AI_MCP_LIMITS", limits.to_json().to_string());
         }
