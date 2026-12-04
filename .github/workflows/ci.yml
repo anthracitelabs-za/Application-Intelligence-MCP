@@ -501,6 +501,16 @@ jobs:
             exit 0
           fi
           tail -n 60 /tmp/build.log
+          # The annotation API caps message length and drops what it cannot attribute to
+          # a line, so the full tail also goes into the job summary, which the API
+          # returns verbatim. This is how the failure stays diagnosable when the log
+          # archive is not retrievable.
+          {
+            echo "## cargo build --release failed for ${{ matrix.target }}"
+            echo '```'
+            tail -n 80 /tmp/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           python3 scripts/ci/annotate-cargo.py < /tmp/build.log || true
           exit 1
 
