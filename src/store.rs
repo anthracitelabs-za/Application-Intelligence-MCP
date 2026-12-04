@@ -1344,6 +1344,16 @@ impl Store {
     /// it is reused: a pre-existing file at the content address is not evidence that it
     /// holds the content.
     pub fn add_artifact(&mut self, source: &Path, original_name: Option<&str>) -> Result<Artifact> {
+        // REV-001: never allow approval credentials to be ingested into the artifact store.
+        if let (Ok(canon_src), Ok(approval_dir)) = (
+            std::fs::canonicalize(source),
+            crate::approval::approval_root().map(|p| std::fs::canonicalize(&p).unwrap_or(p)),
+        ) && canon_src.starts_with(&approval_dir)
+        {
+            return Err(Error::unauthorized(
+                "refusing to ingest a file from the approval credential directory (REV-001)",
+            ));
+        }
         let metadata = std::fs::metadata(source).map_err(|e| {
             Error::invalid(format!("cannot read artifact {}: {e}", source.display()))
         })?;
@@ -1817,16 +1827,30 @@ impl Store {
     /// the difference between "the owner released this" and "somebody wrote release into
     /// the table", and only the first may release bytes (REV-002).
     pub fn artifact_disclosure(&self, sha256: &str) -> Result<Option<String>> {
-        Ok(self
+        let row: Option<(String, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT decision FROM artifact_disclosure
+                "SELECT decision, binding FROM artifact_disclosure
                  WHERE project = ?1 AND sha256 = ?2 AND token_verified = 1
                    AND action = 'artifact_disclosure'",
                 params![self.project, sha256],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .optional()?)
+            .optional()?;
+        match row {
+            Some((decision, Some(binding))) => {
+                // REV-002: verify that the stored binding actually committed to this
+                // exact decision (`disclose:<sha256>` or `withhold:<sha256>`).
+                let expected_subject = format!("{decision}:{sha256}");
+                let expected_line = format!("{}:{expected_subject}\n", expected_subject.len());
+                if binding.contains(&expected_line) {
+                    Ok(Some(decision))
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Artifacts an export may copy out of the project.
