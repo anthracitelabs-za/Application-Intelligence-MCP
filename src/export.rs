@@ -543,9 +543,9 @@ fn commit_package(staging: &Path, destination: &Path) -> Result<()> {
 /// a manifest that verifies nothing is a failure rather than an empty success.
 pub fn verify_package(package_dir: &Path) -> Result<Value> {
     let checksum_path = package_dir.join("checksums.json");
-    let raw = std::fs::read_to_string(&checksum_path)
+    let checksums = std::fs::read_to_string(&checksum_path)
         .map_err(|e| Error::invalid(format!("cannot read {}: {e}", checksum_path.display())))?;
-    let parsed: Value = serde_json::from_str(&raw)?;
+    let parsed: Value = serde_json::from_str(&checksums)?;
     let files = parsed
         .get("files")
         .and_then(Value::as_object)

@@ -180,8 +180,10 @@ pub struct ProjectInfo {
 }
 
 fn read_project_json(dir: &Path) -> Result<ProjectInfo> {
-    let raw = std::fs::read_to_string(dir.join("project.json"))?;
-    Ok(serde_json::from_str(&raw)?)
+    // `raw` is a reserved keyword in edition 2024; binding it as a name would be a
+    // compile error on any current toolchain.
+    let contents = std::fs::read_to_string(dir.join("project.json"))?;
+    Ok(serde_json::from_str(&contents)?)
 }
 
 /// A project with its database open.

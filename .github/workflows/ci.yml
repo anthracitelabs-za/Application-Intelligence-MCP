@@ -489,7 +489,20 @@ jobs:
         # --locked: the vendored tree is the reviewed dependency set, and a release
         # must not resolve anything the earlier jobs did not see.
         # --offline: the vendor directory is the only source of crates.
-        run: cargo build --release --locked --offline --target ${{ matrix.target }}
+        #
+        # The compiler's own diagnosis is surfaced as an annotation before the step
+        # fails. A release build that cannot be reproduced is the one failure whose text
+        # matters most, and it is the one most often lost to log retention.
+        run: |
+          set -uo pipefail
+          if cargo build --release --locked --offline --target ${{ matrix.target }} \
+               > /tmp/build.log 2>&1; then
+            echo "release build succeeded"
+            exit 0
+          fi
+          tail -n 60 /tmp/build.log
+          python3 scripts/ci/annotate-cargo.py < /tmp/build.log || true
+          exit 1
 
       - name: Package
         shell: bash
