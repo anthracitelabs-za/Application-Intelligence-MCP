@@ -204,17 +204,17 @@ jobs:
         # problem. This step is the verdict: it fails the job exactly when one of them did,
         # so nothing is weakened, only batched.
         #
-        # `.conclusion`, not `.outcome`: for a step with `continue-on-error`, `outcome` is
-        # the raw result and reads "failure" even where the step passed and was tolerated.
-        # Reading `outcome` made this gate fail on a fully green run.
+        # The outcome is the raw result before continue-on-error is applied.
+        # A failed but tolerated step has outcome=failure and conclusion=success.
+        # Missing, skipped and unsuccessful mandatory checks must fail the job.
         if: always()
         run: |
           set -uo pipefail
           failed=""
           declare -A results=(
-            [wfparse]="${{ steps.wfparse.conclusion }}"
-            [fmt]="${{ steps.fmt.conclusion }}"
-            [lints]="${{ steps.lints.conclusion }}"
+            [wfparse]="${{ steps.wfparse.outcome }}"
+            [fmt]="${{ steps.fmt.outcome }}"
+            [lints]="${{ steps.lints.outcome }}"
           )
           for name in wfparse fmt lints; do
             result="${results[$name]}"
@@ -422,6 +422,19 @@ jobs:
           cat /tmp/rehearse.log
           python3 scripts/ci/annotate-log.py rehearsal < /tmp/rehearse.log || true
           exit 1
+      - name: Verify current rehearsal artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          root=target/rehearsal
+          archives=("$root"/dist/*.tar.gz)
+          sboms=("$root"/dist/*-sbom.cdx.json)
+          [[ ${#archives[@]} -eq 1 && ${#sboms[@]} -eq 1 ]]
+          test -s "$root/report.txt"
+          test -s "${archives[0]}"
+          test -s "${sboms[0]}"
+          (cd "$root" && sha256sum dist/*.tar.gz dist/*-sbom.cdx.json > SHA256SUMS)
       - name: Retain the rehearsal report
         if: always()
         uses: actions/upload-artifact@v4
@@ -429,9 +442,10 @@ jobs:
           name: release-rehearsal-report
           path: |
             target/rehearsal/report.txt
-            dist/*.tar.gz
-            dist/*-sbom.cdx.json
-          if-no-files-found: warn
+            target/rehearsal/SHA256SUMS
+            target/rehearsal/dist/*.tar.gz
+            target/rehearsal/dist/*-sbom.cdx.json
+          if-no-files-found: error
 
   security:
     runs-on: ubuntu-latest
