@@ -277,6 +277,47 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Copies `source` to `destination`, hashing the bytes as they are written.
+///
+/// One read of the source. The digest therefore describes exactly the bytes on disk at
+/// `destination`, which is the property REV-013 requires and which hashing and then
+/// copying cannot provide.
+fn copy_and_hash(source: &Path, destination: &Path) -> Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let mut input = std::fs::File::open(source)
+        .map_err(|e| Error::invalid(format!("cannot read artifact {}: {e}", source.display())))?;
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|e| {
+            Error::integrity(format!(
+                "cannot stage artifact at {}: {e}",
+                destination.display()
+            ))
+        })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        output.write_all(&buffer[..read])?;
+        total += read as u64;
+    }
+    output.sync_all()?;
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok((digest, total))
+}
+
 /// Reads a `COUNT(*)` result as `usize`.
 ///
 /// `rusqlite` no longer maps integers to `usize` directly (a negative count
@@ -1285,37 +1326,86 @@ impl Store {
     // -----------------------------------------------------------------------
 
     /// Copies `source` into the content-addressed artifact store and records it.
+    /// Ingests an artifact, hashing exactly the bytes that are stored.
+    ///
+    /// REV-013. The previous implementation hashed the source and then *copied* it:
+    /// two reads of the same path, so a file rewritten in between left the store
+    /// holding bytes whose digest never described them. Nothing detected it, because
+    /// the digest was recorded before the copy and never rechecked.
+    ///
+    /// The source is now read once. Its bytes are streamed into a staging file in the
+    /// destination directory, the digest is computed over that stream, and the staging
+    /// file is renamed into place. `rename` within a directory is atomic on the
+    /// platforms this runs on, so a reader either sees no artifact or sees the complete
+    /// one — never a partial file that happens to be addressable.
+    ///
+    /// If the stream fails, the staging file is removed rather than left behind. If an
+    /// artifact already exists under the digest, its stored bytes are re-verified before
+    /// it is reused: a pre-existing file at the content address is not evidence that it
+    /// holds the content.
     pub fn add_artifact(&mut self, source: &Path, original_name: Option<&str>) -> Result<Artifact> {
-        let (sha256, byte_size) = sha256_file(source)?;
-        let relative = format!("{}/{}", &sha256[..2], &sha256[2..4]);
-        let directory = self.paths.artifacts().join(&relative);
+        let metadata = std::fs::metadata(source).map_err(|e| {
+            Error::invalid(format!("cannot read artifact {}: {e}", source.display()))
+        })?;
+        if !metadata.is_file() {
+            return Err(Error::invalid(format!(
+                "artifact {} is not a regular file",
+                source.display()
+            )));
+        }
+
+        // Stage beside the destination so the promotion is a same-directory rename.
+        let staging_dir = self.paths.artifacts().join("staging");
+        std::fs::create_dir_all(&staging_dir)?;
+        let staging = staging_dir.join(format!(
+            "{}-{}",
+            std::process::id(),
+            crate::ids::sha256_hex(
+                format!("{:?}{}", source, crate::store::now_public()).as_bytes()
+            )
+        ));
+
+        let (sha256, byte_size) = match copy_and_hash(source, &staging) {
+            Ok(result) => result,
+            Err(error) => {
+                let _ = std::fs::remove_file(&staging);
+                return Err(error);
+            }
+        };
+
+        let directory = self
+            .paths
+            .artifacts()
+            .join(&sha256[0..2])
+            .join(&sha256[2..4]);
         std::fs::create_dir_all(&directory)?;
         let stored = directory.join(&sha256);
-        let existing: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT stored_path FROM artifacts WHERE project = ?1 AND sha256 = ?2",
-                params![self.project, sha256],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let stored_path = if existing.is_some() && stored.exists() {
-            stored
-        } else {
-            if stored.exists() {
-                // Never trust a pre-existing file with the same name blindly.
-                let (existing_hash, _) = sha256_file(&stored)?;
-                if existing_hash != sha256 {
-                    return Err(Error::integrity(format!(
-                        "artifact store collision at {}; refusing to overwrite",
-                        stored.display()
-                    )));
-                }
-            } else {
-                std::fs::copy(source, &stored)?;
+
+        if stored.exists() {
+            // The address already holds a file. Verify it rather than trusting it: the
+            // digest is a claim about the bytes, and a stale or substituted file at the
+            // content address is exactly what the address exists to prevent.
+            let (existing_hash, existing_size) = sha256_file(&stored)?;
+            if existing_hash != sha256 || existing_size != byte_size {
+                let _ = std::fs::remove_file(&staging);
+                return Err(Error::integrity(format!(
+                    "artifact store already holds different bytes at {}; refusing to \
+                     overwrite or to record the digest",
+                    stored.display()
+                )));
             }
-            stored
-        };
+            let _ = std::fs::remove_file(&staging);
+        } else {
+            // Atomic promotion: a reader sees the whole artifact or nothing.
+            std::fs::rename(&staging, &stored).map_err(|error| {
+                let _ = std::fs::remove_file(&staging);
+                Error::integrity(format!(
+                    "cannot promote staged artifact into {}: {error}",
+                    stored.display()
+                ))
+            })?;
+        }
+
         self.conn.execute(
             "INSERT INTO artifacts(project, sha256, byte_size, original_name, stored_path, media_type, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -1325,7 +1415,7 @@ impl Store {
                 sha256,
                 byte_size as i64,
                 original_name,
-                stored_path.display().to_string(),
+                stored.display().to_string(),
                 media_type_for(source),
                 now()
             ],
@@ -1333,7 +1423,7 @@ impl Store {
         Ok(Artifact {
             sha256,
             byte_size,
-            stored_path,
+            stored_path: stored,
             original_name: original_name.map(str::to_string),
         })
     }

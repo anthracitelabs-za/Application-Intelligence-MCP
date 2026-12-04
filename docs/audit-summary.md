@@ -51,7 +51,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-010 | critical | fixed | not_independently_accepted | Identity derived from display name |
 | AUD-011 | medium | fixed | not_independently_accepted | Export omitted incoming relationships |
 | AUD-012 | high | fixed | not_independently_accepted | Withheld artifacts could leave through a derived record |
-| AUD-013 | high | fixed | not_independently_accepted | Build Package readiness conflated with successor verification |
+| AUD-013 | high | fixed | not_independently_accepted | Artifact ingestion hashed bytes it did not store |
 | AUD-014 | high | fixed | not_independently_accepted | Coverage metrics measured nothing |
 | AUD-015 | medium | fixed | not_independently_accepted | Task ordering tolerated cycles |
 | AUD-016 | critical | fixed | not_independently_accepted | Vendor archive reproducibility |
@@ -91,6 +91,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-004** — The per-gate measured values are structural, not a substitute for reading each gate's logic.
 - **AUD-006** — quality job
 - **AUD-012** — Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.
+- **AUD-013** — The stream is single-pass, so the window between hash and copy is closed, but the source is read while it can still be written by another process; the digest describes what was read, which is the strongest claim available without an exclusive lock. Staging files from a killed process are removed on failure but not swept by a later run; they live under artifacts/staging and are never addressable. Concurrent ingestion of the same artifact by two processes is not tested.
 - **AUD-014** — The per-domain breakdown does not enforce applicability; cross-source duplicates are carried by duplicate_identities in the integrity block, not by a coverage metric.
 - **AUD-016** — Signing a tag is only as trustworthy as the account that can push it; the tag is immutable, the credential that created it is not audited here.
 - **AUD-021** — The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.

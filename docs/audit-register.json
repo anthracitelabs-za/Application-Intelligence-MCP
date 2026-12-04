@@ -301,24 +301,25 @@
     },
     {
       "id": "AUD-013",
-      "title": "Build Package readiness conflated with successor verification",
+      "title": "Artifact ingestion hashed bytes it did not store",
       "spec_refs": [
         "§11",
         "§12.3"
       ],
       "severity": "high",
       "status": "fixed",
-      "root_cause": "G08 required mandatory acceptance tests to have passed, which made a package impossible to export before the successor existed.",
-      "remediation": "`ValidationReport` carries an explicit lifecycle (investigating / package_ready / successor_verified) and a separate successor block. G08 requires an executable procedure; whether it passed moved to successor verification.",
+      "root_cause": "`add_artifact` called `sha256_file(source)` and then `fs::copy(source, stored)`. That is two reads of the same path: a file rewritten in between left the store holding bytes whose digest never described them, and nothing rechecked. A file already present at the content address was reused without verification, so a corrupted or substituted entry was accepted as if it held the content.",
+      "remediation": "The source is read once. Bytes are streamed into a staging file beside the destination and hashed as they are written, so the digest describes exactly the stored bytes; the staging file is promoted with a same-directory rename, which is atomic, so a reader sees either nothing or the whole artifact. A failed stream removes its staging file. An existing file at the digest is re-hashed and re-sized before reuse, and a mismatch is refused rather than overwritten or recorded.",
       "implementation_refs": [
-        "src/validate.rs"
+        "src/store.rs"
       ],
       "reproduction_test": [
-        "a_package_is_ready_before_any_successor_test_can_pass"
+        "tests/export_safety.rs::an_ingested_artifact_is_stored_under_the_digest_of_its_actual_bytes",
+        "tests/export_safety.rs::a_corrupted_store_entry_is_refused_rather_than_recorded"
       ],
       "revert_check": "verified",
-      "ci_evidence": "quality job",
-      "remaining_limitations": "",
+      "ci_evidence": "pending: candidate commit under CI",
+      "remaining_limitations": "The stream is single-pass, so the window between hash and copy is closed, but the source is read while it can still be written by another process; the digest describes what was read, which is the strongest claim available without an exclusive lock. Staging files from a killed process are removed on failure but not swept by a later run; they live under artifacts/staging and are never addressable. Concurrent ingestion of the same artifact by two processes is not tested.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
     },

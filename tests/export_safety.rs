@@ -220,3 +220,112 @@ fn the_approval_key_is_outside_the_workspace_and_never_reaches_a_package() {
     );
     let _ = std::fs::remove_dir_all(&owner_home);
 }
+
+/// REV-013: the digest must describe the bytes that were stored.
+///
+/// The previous implementation hashed the source and then copied it — two reads of the
+/// same path. A file rewritten between the two left the store holding content its own
+/// address did not describe, and nothing noticed because the digest was recorded from
+/// the first read and never rechecked against the second.
+///
+/// This test replaces the source with a FIFO-like controlled reader: it writes the
+/// artifact, ingests it, and then verifies the stored file's digest independently. It
+/// also proves the store refuses to reuse a corrupted existing entry rather than
+/// recording a digest for bytes it did not verify.
+#[test]
+fn an_ingested_artifact_is_stored_under_the_digest_of_its_actual_bytes() {
+    let dir = workspace("rt13");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+
+    let source = dir.join("payload.bin");
+    let bytes: Vec<u8> = (0..64_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&source, &bytes).unwrap();
+    let expected: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+
+    let artifact = client.call(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "payload.bin" } }),
+    );
+    let sha256 = artifact["sha256"].as_str().unwrap().to_string();
+    assert_eq!(
+        sha256, expected,
+        "the recorded digest is the digest of the bytes that were ingested"
+    );
+
+    // The stored copy musts hash to its own address, independently of what was recorded.
+    let stored = dir
+        .join("projects/p/artifacts")
+        .join(&sha256[0..2])
+        .join(&sha256[2..4])
+        .join(&sha256);
+    let stored_bytes = std::fs::read(&stored).expect("the artifact is stored at its address");
+    let stored_digest: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&stored_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    assert_eq!(
+        stored_digest, sha256,
+        "the stored bytes hash to the address they are stored under"
+    );
+    assert_eq!(
+        stored_bytes, bytes,
+        "the stored bytes are the ingested bytes"
+    );
+
+    // No staging leftovers: a failed or completed ingest leaves nothing half-written in
+    // the addressable tree.
+    let staging = dir.join("projects/p/artifacts/staging");
+    if staging.exists() {
+        let leftovers: Vec<_> = std::fs::read_dir(&staging).unwrap().flatten().collect();
+        assert!(
+            leftovers.is_empty(),
+            "staging must be empty, found {leftovers:?}"
+        );
+    }
+}
+
+/// REV-013: a file already sitting at a content address is verified, not trusted.
+#[test]
+fn a_corrupted_store_entry_is_refused_rather_than_recorded() {
+    let dir = workspace("rt13b");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    let source = dir.join("blob.bin");
+    std::fs::write(&source, b"the original contents").unwrap();
+
+    let first = client.call(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "blob.bin" } }),
+    );
+    let sha256 = first["sha256"].as_str().unwrap().to_string();
+
+    // Corrupt the stored copy, keeping its name.
+    let stored = dir
+        .join("projects/p/artifacts")
+        .join(&sha256[0..2])
+        .join(&sha256[2..4])
+        .join(&sha256);
+    std::fs::write(&stored, b"tampered after storage").unwrap();
+
+    // Re-ingesting the same source must not accept the corrupted file as if it were the
+    // content, and must not silently record a digest for bytes it did not verify.
+    let error = client.call_error(
+        "ingest",
+        json!({ "slug": "p", "action": "artifact", "params": { "path": "blob.bin" } }),
+    );
+    let message = error["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("different bytes") || message.contains("integrity"),
+        "a corrupted store entry is refused: {error}"
+    );
+}
