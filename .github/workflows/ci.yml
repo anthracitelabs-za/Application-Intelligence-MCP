@@ -413,7 +413,15 @@ jobs:
       - uses: ./.github/actions/checkout-vendor
       - uses: Swatinem/rust-cache@v2
       - name: Rehearse the release path without publishing
-        run: ./scripts/release/rehearse.sh
+        run: |
+          set -uo pipefail
+          if ./scripts/release/rehearse.sh > /tmp/rehearse.log 2>&1; then
+            cat /tmp/rehearse.log
+            exit 0
+          fi
+          cat /tmp/rehearse.log
+          python3 scripts/ci/annotate-log.py rehearsal < /tmp/rehearse.log || true
+          exit 1
       - name: Retain the rehearsal report
         if: always()
         uses: actions/upload-artifact@v4
@@ -527,6 +535,7 @@ jobs:
               status=1
               echo "::error::$name failed"
               cat "/tmp/$name.log"
+              python3 scripts/ci/annotate-log.py "$name" < "/tmp/$name.log" || true
               {
                 echo "### $name failed"
                 echo '```'
