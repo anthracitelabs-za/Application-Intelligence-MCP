@@ -1,16 +1,16 @@
 """Adversarial tests for the role-bundle recipient extraction command."""
 import hashlib
 import os
-import struct
-from pathlib import Path
-from unittest.mock import patch
-import stat
 import shutil
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRACT = ROOT / "acceptance" / "extract-bundle.py"
@@ -202,6 +202,27 @@ class RoleExtractionTest(unittest.TestCase):
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertFalse(self.destination.exists())
+
+    def test_archive_replaced_between_lstat_and_open_is_refused(self):
+        self.write([("file", stat.S_IFREG | 0o600)])
+        replacement = self.root / "replacement.zip"
+        replacement.write_bytes(b"different regular file")
+        original_open = os.open
+        replaced = False
+
+        def replace_then_open(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if Path(path) == self.archive and not replaced:
+                replaced = True
+                self.archive.unlink()
+                replacement.rename(self.archive)
+            return original_open(path, flags, *args, **kwargs)
+
+        with patch.object(extract_bundle.os, "open", side_effect=replace_then_open):
+            with self.assertRaisesRegex(ValueError, "archive changed"):
+                extract_bundle.open_regular_archive(self.archive)
+        self.assertTrue(replaced)
+        self.assertEqual(self.archive.read_bytes(), b"different regular file")
 
     @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
     def test_symlink_destination_rejected(self):

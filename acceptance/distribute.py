@@ -580,6 +580,8 @@ def build(out: str, recording_host_flag: bool = False) -> dict:
     pinned = {key: value["sha256"] for key, value in manifest["artifacts"].items()
               if isinstance(value, dict) and "sha256" in value}
 
+    # `--out` is an operator-selected publication root, never a path derived from
+    # archive content. Validate every existing ancestor without following symlinks.
     output = Path(os.path.abspath(out))
     for parent in reversed(output.parents):
         plain_directory(parent)
@@ -856,6 +858,8 @@ def main() -> int:
         report["problems"].append("proof skipped by request: bundles are UNPROVEN")
 
     report["complete"] = not report["problems"]
+    # The leaf name is fixed and exclusive creation refuses an existing file or
+    # symlink instead of following it or replacing an earlier report.
     report_path = os.path.join(out, "distribution.json")
     with open(report_path, "x", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
