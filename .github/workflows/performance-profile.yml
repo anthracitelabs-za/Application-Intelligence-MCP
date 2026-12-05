@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/performance-profile.yml
       - scripts/performance/**
+      - src/bin/benchmark.rs
   workflow_dispatch:
 
 permissions:

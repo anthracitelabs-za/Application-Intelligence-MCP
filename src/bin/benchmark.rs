@@ -258,7 +258,6 @@ fn main() {
     let root = std::env::temp_dir().join(format!("ai-mcp-benchmark-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("benchmark workspace");
-    let workspace = Workspace::open(&root).expect("workspace");
 
     println!("environment:");
     println!("  os: {}", std::env::consts::OS);
@@ -288,9 +287,15 @@ fn main() {
 
     let mut results = Vec::new();
     for size in sizes {
+        // Each measurement publishes a build-package/ at its workspace root. Keep
+        // scales in separate workspaces: sharing one root makes the second export
+        // correctly refuse to replace the first project's package (REV-008).
+        let workspace_root = root.join(format!("records-{size}"));
+        std::fs::create_dir_all(&workspace_root).expect("size-specific benchmark workspace");
+        let workspace = Workspace::open(&workspace_root).expect("workspace");
         let slug = format!("bench-{size}");
         let (project, measurements) = build(&workspace, &slug, size, seed);
-        let measurements = measure(&project, &workspace, measurements, &root);
+        let measurements = measure(&project, &workspace, measurements, &workspace_root);
         println!(
             "{:>8} {:>9} {:>9.0}ms {:>9.0}ms {:>8.0}ms {:>8.0}ms {:>9.0}ms {:>9.0}ms {:>9.0}ms",
             measurements.records,
