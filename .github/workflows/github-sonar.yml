@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test export behaviour
-        run: python3 .github/scripts/test_sonarcloud_export.py
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Download existing SonarCloud analysis
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
