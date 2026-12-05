@@ -2530,3 +2530,110 @@ fn failed_or_unattributed_upstream_runs_do_not_satisfy_discovery() {
         "{report}"
     );
 }
+
+fn package_approval_params(owner: &OwnerKey, digest: &str) -> Value {
+    json!({
+        "package_digest": digest,
+        "accepted_by": "fixture-reviewer",
+        "rationale": "Reviewed this exact package for handoff",
+        "approval_token": owner.token("package_acceptance", digest, Some("1.0.0 (1)"))
+    })
+}
+
+#[test]
+fn package_acceptance_rejects_a_signed_but_never_exported_digest() {
+    let dir = workspace("acceptance-unknown");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+    let params = package_approval_params(&owner, &"a".repeat(64));
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false,
+        "{report}"
+    );
+}
+
+#[test]
+fn package_acceptance_is_revoked_by_a_same_reference_rename() {
+    let dir = workspace("acceptance-rename");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let test = complete_investigation(&mut client);
+    let first = client.call("export", json!({"slug": "full"}));
+    let digest = first["package_digest"].as_str().unwrap();
+    let params = package_approval_params(&owner, digest);
+    ingest(&mut client, "full", "package_acceptance", params.clone());
+    let before = validate(&mut client, "full");
+    assert_eq!(
+        before["acceptance_states"]["independent_package_accepted"],
+        true,
+        "{before}"
+    );
+    assert_eq!(before["acceptance_states"]["successor_verified"], false);
+    ingest(
+        &mut client,
+        "full",
+        "rename",
+        json!({"id": test, "name": "Updated parity test display name"}),
+    );
+    let after = validate(&mut client, "full");
+    assert_eq!(
+        after["acceptance_states"]["independent_package_accepted"],
+        false,
+        "{after}"
+    );
+    assert_eq!(after["acceptance_states"]["release_accepted"], false);
+    let stale = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(stale["data"]["code"], "conflict", "{stale}");
+}
+
+#[test]
+fn package_acceptance_rechecks_published_bytes_and_rejects_drafts() {
+    let dir = workspace("acceptance-bytes");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let draft = client.call(
+        "export",
+        json!({"slug": "full", "allow_incomplete": true}),
+    );
+    let params = package_approval_params(&owner, draft["package_digest"].as_str().unwrap());
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+    complete_investigation(&mut client);
+    let exported = client.call("export", json!({"slug": "full", "package_dir": "accepted"}));
+    let params = package_approval_params(&owner, exported["package_digest"].as_str().unwrap());
+    ingest(&mut client, "full", "package_acceptance", params.clone());
+    let report = validate(&mut client, "full");
+    assert_eq!(report["acceptance_states"]["independent_package_accepted"], true);
+    let package = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
+    std::fs::write(package.join("MASTER.md"), "changed after acceptance").unwrap();
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false,
+        "{report}"
+    );
+    assert_eq!(report["acceptance_states"]["package_integrity"], false);
+    assert_eq!(report["acceptance_states"]["release_accepted"], false);
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+}
