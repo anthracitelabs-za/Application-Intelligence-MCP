@@ -90,6 +90,8 @@ jobs:
       - name: Workflow files parse
         id: wfparse
         run: python3 scripts/ci/test_workflow_yaml.py
+      - name: Role-bundle extraction adversarial tests
+        run: python3 scripts/ci/test_role_extraction.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
       # The release pipeline's claims are checked here, because a release job that

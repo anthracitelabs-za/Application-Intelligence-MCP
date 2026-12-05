@@ -771,23 +771,11 @@ ROLE_PROBES = {
 
 
 def extract(archive: str, destination: str) -> None:
-    """Extract the way a recipient's unzip would, preserving the executable bit.
-
-    zipfile.extractall does not restore file modes — it is a deliberate Python choice,
-    documented in the library — so a binary extracted by it arrives non-executable and
-    the bundle appears broken when the archive is fine. Proving the bundle with a
-    different extraction rule than the recipient uses would test the wrong thing, so
-    the modes recorded in the archive are applied here.
-    """
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(destination)
-        for info in bundle.infolist():
-            mode = info.external_attr >> 16
-            if not mode:
-                continue
-            target = os.path.join(destination, info.filename)
-            if os.path.exists(target):
-                os.chmod(target, mode & 0o777)
+    """Use the same extraction policy as the recipient workflow."""
+    subprocess.run(
+        [sys.executable, os.path.join(ROOT, "acceptance", "extract-bundle.py"),
+         archive, destination], check=True, timeout=120,
+    )
 
 
 def prove(out: str, report: dict) -> None:
