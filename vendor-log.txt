@@ -1,0 +1,269 @@
++ rm -f .cargo/config.toml
++ status=0
++ for attempt in 1 2 3 4 5
++ cargo fetch
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 5 components
+warn: the missing active toolchain `1.100.1-x86_64-unknown-linux-gnu` has been auto-installed
+warn: this might cause rustup commands to take longer time to finish than expected
+info: you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded once_cell v1.21.4
+  Downloaded tokio-macros v2.7.2
+  Downloaded crypto-common v0.1.7
+  Downloaded windows-link v0.2.1
+  Downloaded thread_local v1.1.10
+  Downloaded tracing-log v0.2.0
+  Downloaded errno v0.3.15
+  Downloaded cfg-if v1.0.5
+  Downloaded const-oid v0.10.3
+  Downloaded futures-core v0.3.34
+  Downloaded nu-ansi-term v0.50.3
+  Downloaded valuable v0.1.1
+  Downloaded digest v0.11.3
+  Downloaded wasm-bindgen-macro v0.2.130
+  Downloaded lazy_static v1.5.1
+  Downloaded futures-task v0.3.34
+  Downloaded block-buffer v0.10.4
+  Downloaded cpufeatures v0.2.17
+  Downloaded version_check v0.9.5
+  Downloaded futures-io v0.3.34
+  Downloaded crypto-common v0.2.2
+  Downloaded futures-sink v0.3.34
+  Downloaded ref-cast-impl v1.0.27
+  Downloaded futures-macro v0.3.34
+  Downloaded darling_macro v0.24.1
+  Downloaded ident_case v1.0.1
+  Downloaded equivalent v1.0.3
+  Downloaded generic-array v0.14.7
+  Downloaded itoa v1.0.19
+  Downloaded ref-cast v1.0.27
+  Downloaded fallible-streaming-iterator v0.1.9
+  Downloaded dyn-clone v1.0.20
+  Downloaded matchers v0.2.0
+  Downloaded signal-hook-registry v1.4.8
+  Downloaded thiserror-impl v2.0.21
+  Downloaded hybrid-array v0.4.15
+  Downloaded pkg-config v0.3.34
+  Downloaded wasi v0.11.1+wasi-snapshot-preview1
+  Downloaded digest v0.10.7
+  Downloaded tracing-attributes v0.1.31
+  Downloaded smallvec v1.16.6
+  Downloaded quote v1.0.47
+  Downloaded serde_derive_internals v0.30.0
+  Downloaded fallible-iterator v0.3.0
+  Downloaded rustversion v1.0.23
+  Downloaded fastrand v2.5.0
+  Downloaded shlex v2.0.1
+  Downloaded wasm-bindgen-shared v0.2.130
+  Downloaded thiserror v2.0.21
+  Downloaded sha2 v0.10.9
+  Downloaded schemars_derive v1.2.3
+  Downloaded slab v0.4.12
+  Downloaded block-buffer v0.12.1
+  Downloaded percent-encoding v2.3.2
+  Downloaded pin-project-lite v0.2.19
+  Downloaded strsim v0.11.1
+  Downloaded cpufeatures v0.3.1
+  Downloaded zmij v1.0.23
+  Downloaded tracing-core v0.1.36
+  Downloaded log v0.4.35
+  Downloaded rsqlite-vfs v0.2.0
+  Downloaded hashlink v0.12.2
+  Downloaded unicode-general-category v1.1.0
+  Downloaded rmcp-macros v3.12.0
+  Downloaded jiff-static v1.1.0
+  Downloaded futures-executor v0.3.34
+  Downloaded unicode-ident v1.0.27
+  Downloaded futures-channel v0.3.34
+  Downloaded foldhash v0.2.0
+  Downloaded socket2 v0.6.5
+  Downloaded sharded-slab v0.1.7
+  Downloaded bitflags v2.13.2
+  Downloaded tinyvec v1.13.3
+  Downloaded proc-macro2 v1.0.107
+  Downloaded tempfile v3.27.0
+  Downloaded getrandom v0.4.3
+  Downloaded r-efi v6.0.0
+  Downloaded serde_core v1.0.229
+  Downloaded serde_derive v1.0.229
+  Downloaded tracing-subscriber v0.3.23
+  Downloaded find-msvc-tools v0.1.16
+  Downloaded bytes v1.12.2
+  Downloaded wasm-bindgen v0.2.130
+  Downloaded uuid v1.26.1
+  Downloaded serde v1.0.229
+  Downloaded memchr v2.8.3
+  Downloaded mio v1.2.5
+  Downloaded bumpalo v3.20.4
+  Downloaded schemars v1.2.3
+  Downloaded sha2 v0.11.3
+  Downloaded pastey v0.2.3
+  Downloaded unicode-normalization v0.1.26
+  Downloaded typenum v1.20.1
+  Downloaded wasm-bindgen-macro-support v0.2.130
+  Downloaded js-sys v0.3.107
+  Downloaded tokio-util v0.7.20
+  Downloaded portable-atomic-util v0.2.8
+  Downloaded darling v0.24.1
+  Downloaded futures v0.3.34
+  Downloaded aho-corasick v1.1.5
+  Downloaded serde_json v1.0.154
+  Downloaded rusqlite v0.41.1
+  Downloaded futures-util v0.3.34
+  Downloaded cc v1.12.0
+  Downloaded hashbrown v0.17.2
+  Downloaded vcpkg v0.2.15
+  Downloaded base64 v0.23.1
+  Downloaded darling_core v0.24.1
+  Downloaded syn v3.0.10
+  Downloaded syn v2.0.119
+  Downloaded regex-syntax v0.8.12
+  Downloaded jiff-core v1.1.0
+  Downloaded indexmap v2.14.2
+  Downloaded tracing v0.1.44
+  Downloaded rustix v1.1.6
+  Downloaded portable-atomic v1.15.0
+  Downloaded regex-automata v0.4.19
+  Downloaded rmcp v3.12.0
+  Downloaded libc v0.2.191
+  Downloaded jiff v1.1.0
+  Downloaded tokio v1.54.1
+  Downloaded windows-sys v0.61.2
+  Downloaded libsqlite3-sys v0.39.0
+  Downloaded sqlite-wasm-rs v0.6.3
+  Downloaded linux-raw-sys v0.12.1
++ break
++ '[' 0 '!=' 0 ']'
++ rm -rf vendor
++ cargo vendor --versioned-dirs vendor
+   Vendoring aho-corasick v1.1.5 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aho-corasick-1.1.5) to vendor/aho-corasick-1.1.5
+   Vendoring base64 v0.23.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/base64-0.23.1) to vendor/base64-0.23.1
+   Vendoring bitflags v2.13.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bitflags-2.13.2) to vendor/bitflags-2.13.2
+   Vendoring block-buffer v0.10.4 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4) to vendor/block-buffer-0.10.4
+   Vendoring block-buffer v0.12.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.12.1) to vendor/block-buffer-0.12.1
+   Vendoring bumpalo v3.20.4 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bumpalo-3.20.4) to vendor/bumpalo-3.20.4
+   Vendoring bytes v1.12.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bytes-1.12.2) to vendor/bytes-1.12.2
+   Vendoring cc v1.12.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cc-1.12.0) to vendor/cc-1.12.0
+   Vendoring cfg-if v1.0.5 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cfg-if-1.0.5) to vendor/cfg-if-1.0.5
+   Vendoring const-oid v0.10.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/const-oid-0.10.3) to vendor/const-oid-0.10.3
+   Vendoring cpufeatures v0.2.17 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.2.17) to vendor/cpufeatures-0.2.17
+   Vendoring cpufeatures v0.3.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.3.1) to vendor/cpufeatures-0.3.1
+   Vendoring crypto-common v0.1.7 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crypto-common-0.1.7) to vendor/crypto-common-0.1.7
+   Vendoring crypto-common v0.2.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crypto-common-0.2.2) to vendor/crypto-common-0.2.2
+   Vendoring darling v0.24.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/darling-0.24.1) to vendor/darling-0.24.1
+   Vendoring darling_core v0.24.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/darling_core-0.24.1) to vendor/darling_core-0.24.1
+   Vendoring darling_macro v0.24.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/darling_macro-0.24.1) to vendor/darling_macro-0.24.1
+   Vendoring digest v0.10.7 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7) to vendor/digest-0.10.7
+   Vendoring digest v0.11.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3) to vendor/digest-0.11.3
+   Vendoring dyn-clone v1.0.20 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/dyn-clone-1.0.20) to vendor/dyn-clone-1.0.20
+   Vendoring equivalent v1.0.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/equivalent-1.0.3) to vendor/equivalent-1.0.3
+   Vendoring errno v0.3.15 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/errno-0.3.15) to vendor/errno-0.3.15
+   Vendoring fallible-iterator v0.3.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fallible-iterator-0.3.0) to vendor/fallible-iterator-0.3.0
+   Vendoring fallible-streaming-iterator v0.1.9 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fallible-streaming-iterator-0.1.9) to vendor/fallible-streaming-iterator-0.1.9
+   Vendoring fastrand v2.5.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fastrand-2.5.0) to vendor/fastrand-2.5.0
+   Vendoring find-msvc-tools v0.1.16 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/find-msvc-tools-0.1.16) to vendor/find-msvc-tools-0.1.16
+   Vendoring foldhash v0.2.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/foldhash-0.2.0) to vendor/foldhash-0.2.0
+   Vendoring futures v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-0.3.34) to vendor/futures-0.3.34
+   Vendoring futures-channel v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-channel-0.3.34) to vendor/futures-channel-0.3.34
+   Vendoring futures-core v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-core-0.3.34) to vendor/futures-core-0.3.34
+   Vendoring futures-executor v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-executor-0.3.34) to vendor/futures-executor-0.3.34
+   Vendoring futures-io v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-io-0.3.34) to vendor/futures-io-0.3.34
+   Vendoring futures-macro v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-macro-0.3.34) to vendor/futures-macro-0.3.34
+   Vendoring futures-sink v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-sink-0.3.34) to vendor/futures-sink-0.3.34
+   Vendoring futures-task v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-task-0.3.34) to vendor/futures-task-0.3.34
+   Vendoring futures-util v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/futures-util-0.3.34) to vendor/futures-util-0.3.34
+   Vendoring generic-array v0.14.7 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/generic-array-0.14.7) to vendor/generic-array-0.14.7
+   Vendoring getrandom v0.4.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3) to vendor/getrandom-0.4.3
+   Vendoring hashbrown v0.17.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.17.2) to vendor/hashbrown-0.17.2
+   Vendoring hashlink v0.12.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashlink-0.12.2) to vendor/hashlink-0.12.2
+   Vendoring hybrid-array v0.4.15 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hybrid-array-0.4.15) to vendor/hybrid-array-0.4.15
+   Vendoring ident_case v1.0.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ident_case-1.0.1) to vendor/ident_case-1.0.1
+   Vendoring indexmap v2.14.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/indexmap-2.14.2) to vendor/indexmap-2.14.2
+   Vendoring itoa v1.0.19 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/itoa-1.0.19) to vendor/itoa-1.0.19
+   Vendoring jiff v1.1.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jiff-1.1.0) to vendor/jiff-1.1.0
+   Vendoring jiff-core v1.1.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jiff-core-1.1.0) to vendor/jiff-core-1.1.0
+   Vendoring jiff-static v1.1.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/jiff-static-1.1.0) to vendor/jiff-static-1.1.0
+   Vendoring js-sys v0.3.107 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/js-sys-0.3.107) to vendor/js-sys-0.3.107
+   Vendoring lazy_static v1.5.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lazy_static-1.5.1) to vendor/lazy_static-1.5.1
+   Vendoring libc v0.2.191 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.191) to vendor/libc-0.2.191
+   Vendoring libsqlite3-sys v0.39.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libsqlite3-sys-0.39.0) to vendor/libsqlite3-sys-0.39.0
+   Vendoring linux-raw-sys v0.12.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/linux-raw-sys-0.12.1) to vendor/linux-raw-sys-0.12.1
+   Vendoring log v0.4.35 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35) to vendor/log-0.4.35
+   Vendoring matchers v0.2.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/matchers-0.2.0) to vendor/matchers-0.2.0
+   Vendoring memchr v2.8.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3) to vendor/memchr-2.8.3
+   Vendoring mio v1.2.5 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/mio-1.2.5) to vendor/mio-1.2.5
+   Vendoring nu-ansi-term v0.50.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/nu-ansi-term-0.50.3) to vendor/nu-ansi-term-0.50.3
+   Vendoring once_cell v1.21.4 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/once_cell-1.21.4) to vendor/once_cell-1.21.4
+   Vendoring pastey v0.2.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pastey-0.2.3) to vendor/pastey-0.2.3
+   Vendoring percent-encoding v2.3.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/percent-encoding-2.3.2) to vendor/percent-encoding-2.3.2
+   Vendoring pin-project-lite v0.2.19 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19) to vendor/pin-project-lite-0.2.19
+   Vendoring pkg-config v0.3.34 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pkg-config-0.3.34) to vendor/pkg-config-0.3.34
+   Vendoring portable-atomic v1.15.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/portable-atomic-1.15.0) to vendor/portable-atomic-1.15.0
+   Vendoring portable-atomic-util v0.2.8 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/portable-atomic-util-0.2.8) to vendor/portable-atomic-util-0.2.8
+   Vendoring proc-macro2 v1.0.107 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107) to vendor/proc-macro2-1.0.107
+   Vendoring quote v1.0.47 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47) to vendor/quote-1.0.47
+   Vendoring r-efi v6.0.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/r-efi-6.0.0) to vendor/r-efi-6.0.0
+   Vendoring ref-cast v1.0.27 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ref-cast-1.0.27) to vendor/ref-cast-1.0.27
+   Vendoring ref-cast-impl v1.0.27 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ref-cast-impl-1.0.27) to vendor/ref-cast-impl-1.0.27
+   Vendoring regex-automata v0.4.19 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/regex-automata-0.4.19) to vendor/regex-automata-0.4.19
+   Vendoring regex-syntax v0.8.12 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/regex-syntax-0.8.12) to vendor/regex-syntax-0.8.12
+   Vendoring rmcp v3.12.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rmcp-3.12.0) to vendor/rmcp-3.12.0
+   Vendoring rmcp-macros v3.12.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rmcp-macros-3.12.0) to vendor/rmcp-macros-3.12.0
+   Vendoring rsqlite-vfs v0.2.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsqlite-vfs-0.2.0) to vendor/rsqlite-vfs-0.2.0
+   Vendoring rusqlite v0.41.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rusqlite-0.41.1) to vendor/rusqlite-0.41.1
+   Vendoring rustix v1.1.6 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustix-1.1.6) to vendor/rustix-1.1.6
+   Vendoring rustversion v1.0.23 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustversion-1.0.23) to vendor/rustversion-1.0.23
+   Vendoring schemars v1.2.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/schemars-1.2.3) to vendor/schemars-1.2.3
+   Vendoring schemars_derive v1.2.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/schemars_derive-1.2.3) to vendor/schemars_derive-1.2.3
+   Vendoring serde v1.0.229 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229) to vendor/serde-1.0.229
+   Vendoring serde_core v1.0.229 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229) to vendor/serde_core-1.0.229
+   Vendoring serde_derive v1.0.229 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive-1.0.229) to vendor/serde_derive-1.0.229
+   Vendoring serde_derive_internals v0.30.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive_internals-0.30.0) to vendor/serde_derive_internals-0.30.0
+   Vendoring serde_json v1.0.154 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154) to vendor/serde_json-1.0.154
+   Vendoring sha2 v0.10.9 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.10.9) to vendor/sha2-0.10.9
+   Vendoring sha2 v0.11.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.11.3) to vendor/sha2-0.11.3
+   Vendoring sharded-slab v0.1.7 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sharded-slab-0.1.7) to vendor/sharded-slab-0.1.7
+   Vendoring shlex v2.0.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/shlex-2.0.1) to vendor/shlex-2.0.1
+   Vendoring signal-hook-registry v1.4.8 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.8) to vendor/signal-hook-registry-1.4.8
+   Vendoring slab v0.4.12 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/slab-0.4.12) to vendor/slab-0.4.12
+   Vendoring smallvec v1.16.6 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/smallvec-1.16.6) to vendor/smallvec-1.16.6
+   Vendoring socket2 v0.6.5 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.5) to vendor/socket2-0.6.5
+   Vendoring sqlite-wasm-rs v0.6.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sqlite-wasm-rs-0.6.3) to vendor/sqlite-wasm-rs-0.6.3
+   Vendoring strsim v0.11.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/strsim-0.11.1) to vendor/strsim-0.11.1
+   Vendoring syn v2.0.119 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-2.0.119) to vendor/syn-2.0.119
+   Vendoring syn v3.0.10 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-3.0.10) to vendor/syn-3.0.10
+   Vendoring tempfile v3.27.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tempfile-3.27.0) to vendor/tempfile-3.27.0
+   Vendoring thiserror v2.0.21 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21) to vendor/thiserror-2.0.21
+   Vendoring thiserror-impl v2.0.21 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-impl-2.0.21) to vendor/thiserror-impl-2.0.21
+   Vendoring thread_local v1.1.10 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thread_local-1.1.10) to vendor/thread_local-1.1.10
+   Vendoring tinyvec v1.13.3 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tinyvec-1.13.3) to vendor/tinyvec-1.13.3
+   Vendoring tokio v1.54.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1) to vendor/tokio-1.54.1
+   Vendoring tokio-macros v2.7.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-macros-2.7.2) to vendor/tokio-macros-2.7.2
+   Vendoring tokio-util v0.7.20 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-util-0.7.20) to vendor/tokio-util-0.7.20
+   Vendoring tracing v0.1.44 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-0.1.44) to vendor/tracing-0.1.44
+   Vendoring tracing-attributes v0.1.31 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-attributes-0.1.31) to vendor/tracing-attributes-0.1.31
+   Vendoring tracing-core v0.1.36 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-core-0.1.36) to vendor/tracing-core-0.1.36
+   Vendoring tracing-log v0.2.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-log-0.2.0) to vendor/tracing-log-0.2.0
+   Vendoring tracing-subscriber v0.3.23 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tracing-subscriber-0.3.23) to vendor/tracing-subscriber-0.3.23
+   Vendoring typenum v1.20.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/typenum-1.20.1) to vendor/typenum-1.20.1
+   Vendoring unicode-general-category v1.1.0 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-general-category-1.1.0) to vendor/unicode-general-category-1.1.0
+   Vendoring unicode-ident v1.0.27 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.27) to vendor/unicode-ident-1.0.27
+   Vendoring unicode-normalization v0.1.26 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-normalization-0.1.26) to vendor/unicode-normalization-0.1.26
+   Vendoring uuid v1.26.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/uuid-1.26.1) to vendor/uuid-1.26.1
+   Vendoring valuable v0.1.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/valuable-0.1.1) to vendor/valuable-0.1.1
+   Vendoring vcpkg v0.2.15 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/vcpkg-0.2.15) to vendor/vcpkg-0.2.15
+   Vendoring version_check v0.9.5 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/version_check-0.9.5) to vendor/version_check-0.9.5
+   Vendoring wasi v0.11.1+wasi-snapshot-preview1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasi-0.11.1+wasi-snapshot-preview1) to vendor/wasi-0.11.1+wasi-snapshot-preview1
+   Vendoring wasm-bindgen v0.2.130 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasm-bindgen-0.2.130) to vendor/wasm-bindgen-0.2.130
+   Vendoring wasm-bindgen-macro v0.2.130 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasm-bindgen-macro-0.2.130) to vendor/wasm-bindgen-macro-0.2.130
+   Vendoring wasm-bindgen-macro-support v0.2.130 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasm-bindgen-macro-support-0.2.130) to vendor/wasm-bindgen-macro-support-0.2.130
+   Vendoring wasm-bindgen-shared v0.2.130 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasm-bindgen-shared-0.2.130) to vendor/wasm-bindgen-shared-0.2.130
+   Vendoring windows-link v0.2.1 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-link-0.2.1) to vendor/windows-link-0.2.1
+   Vendoring windows-sys v0.61.2 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-sys-0.61.2) to vendor/windows-sys-0.61.2
+   Vendoring zmij v1.0.23 (/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23) to vendor/zmij-1.0.23
+To use vendored sources, add this to your .cargo/config.toml for this project:
+
++ echo 0
