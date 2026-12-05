@@ -1,0 +1,32 @@
+name: GitHub - SonarQube Cloud Export
+on:
+  push:
+    branches: [main, arena/1a900d57-application-intelligence-mcp]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sonarcloud-export:
+    name: Export SonarCloud analysis results
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Test export behaviour
+        run: python3 .github/scripts/test_sonarcloud_export.py
+      - name: Download existing SonarCloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || secrets.SONAR_PROJECT_KEY }}
+        run: python3 .github/scripts/sonarcloud_export.py
+      - name: Upload SonarCloud data
+        if: always() && !cancelled() && steps.checkout.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sonarcloud-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sonarcloud-export/
+          retention-days: 14
+          if-no-files-found: error
