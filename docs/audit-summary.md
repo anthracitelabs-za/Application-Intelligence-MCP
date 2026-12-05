@@ -8,30 +8,30 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**46 unique audit findings.**
+**64 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 43 |
-| partially_fixed | 3 |
-| open | 0 |
-| blocked | 0 |
+| fixed | 53 |
+| partially_fixed | 7 |
+| open | 3 |
+| blocked | 1 |
 | not_a_defect | 0 |
 
 | Severity | Total | Fixed |
 |---|---:|---:|
-| critical | 11 | 11 |
-| high | 26 | 23 |
-| medium | 9 | 9 |
+| critical | 14 | 13 |
+| high | 36 | 28 |
+| medium | 14 | 12 |
 | low | 0 | 0 |
 
 | Verification | Count |
 |---|---:|
-| not_verified | 1 |
-| regression_verified | 40 |
-| operationally_verified | 5 |
+| not_verified | 5 |
+| regression_verified | 50 |
+| operationally_verified | 9 |
 
-**Independently accepted: 0 of 46.**
+**Independently accepted: 0 of 64.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -85,6 +85,24 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-046 | medium | fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
 | AUD-047 | medium | fixed | not_independently_accepted | Verification and provisioning assumed the author's machine |
 | AUD-048 | high | fixed | not_independently_accepted | The acceptance environment was declared, never built; several pins were invented |
+| REV-001 | critical | partially_fixed | not_independently_accepted | Approval-authority isolation |
+| REV-002 | critical | fixed | not_independently_accepted | Artifact disclosure and information leakage |
+| REV-003 | high | partially_fixed | not_independently_accepted | Trusted execution provenance |
+| REV-004 | high | open | not_independently_accepted | Discovery and upstream execution integrity |
+| REV-005 | high | partially_fixed | not_independently_accepted | Comprehensive filesystem confinement |
+| REV-006 | high | fixed | not_independently_accepted | Authenticated Build Package identity |
+| REV-007 | high | fixed | not_independently_accepted | Fail-closed package verification |
+| REV-008 | high | fixed | not_independently_accepted | Safe export and replacement |
+| REV-009 | high | fixed | not_independently_accepted | Cross-platform credential security |
+| REV-010 | high | open | not_independently_accepted | Independent acceptance semantics |
+| REV-011 | high | partially_fixed | not_independently_accepted | Cancellation and resource enforcement |
+| REV-012 | medium | fixed | not_independently_accepted | Atomic reference-version transitions |
+| REV-013 | medium | fixed | not_independently_accepted | Artifact ingestion integrity |
+| REV-014 | medium | open | not_independently_accepted | Performance and scalability |
+| REV-015 | medium | blocked | not_independently_accepted | Repository governance |
+| REV-016 | critical | fixed | not_independently_accepted | CI failure enforcement |
+| REV-017 | medium | fixed | not_independently_accepted | Generated build artifacts |
+| REV-018 | high | fixed | not_independently_accepted | Release-rehearsal artifact provenance |
 
 ## Stated limitations
 
@@ -112,3 +130,13 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.
 - **AUD-047** — Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay.
 - **AUD-048** — This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role.
+- **REV-001** — Asymmetric verifier/signer separation and OS-level multi-user container isolation remain deployment/architecture follow-up.
+- **REV-002** — Comprehensive derived-knowledge taint analysis across all free-text fields remains defense-in-depth.
+- **REV-003** — Cryptographically signed external runner receipts for AT-16/AT-20 remain to be added.
+- **REV-004** — Full G01 upstream execution evidence binding remains outstanding.
+- **REV-005** — OS-level openat/O_NOFOLLOW confinement for TOCTOU defense remains follow-up.
+- **REV-006** — External detached signature / handoff channel remains consumer-side.
+- **REV-010** — Full G01-G08 state separation remains outstanding.
+- **REV-011** — Hard SQLite interrupt hooks and sustained-ingestion concurrency budgets remain follow-up.
+- **REV-014** — 10k-500k record scalability benchmarks remain outstanding.
+- **REV-015** — Requires maintainer authorization to apply branch protection and tag rules.

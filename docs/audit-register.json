@@ -24,8 +24,8 @@
       "id": "AUD-001",
       "title": "Security steps fail open",
       "spec_refs": [
-        "§11",
-        "§13"
+        "\u00a711",
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -48,8 +48,8 @@
       "id": "AUD-002",
       "title": "An unexecuted test can be marked passed",
       "spec_refs": [
-        "§12.3",
-        "§19"
+        "\u00a712.3",
+        "\u00a719"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -73,7 +73,7 @@
       "id": "AUD-003",
       "title": "Export path traversal and unverified members",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -95,12 +95,12 @@
       "id": "AUD-004",
       "title": "Readiness gate corrections",
       "spec_refs": [
-        "§12.3"
+        "\u00a712.3"
       ],
       "severity": "high",
       "status": "fixed",
-      "root_cause": "A three-capability floor substituted for real gate logic; gates reported booleans without measured values; AT labels did not match §19. Residual: G01 accepted one inventory source, G02 accepted agent-assigned sufficiency.",
-      "remediation": "Floor removed; empty project fails; gates report measured values; AT labels renamed to §19. G01 now requires all applicable discovery methods (AUD-004/022) and G02 rejects a status without substance (AUD-004/030).",
+      "root_cause": "A three-capability floor substituted for real gate logic; gates reported booleans without measured values; AT labels did not match \u00a719. Residual: G01 accepted one inventory source, G02 accepted agent-assigned sufficiency.",
+      "remediation": "Floor removed; empty project fails; gates report measured values; AT labels renamed to \u00a719. G01 now requires all applicable discovery methods (AUD-004/022) and G02 rejects a status without substance (AUD-004/030).",
       "implementation_refs": [
         "src/validate.rs"
       ],
@@ -118,7 +118,7 @@
       "id": "AUD-005",
       "title": "Unexplained exclusions pass as disclosure decisions",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -141,7 +141,7 @@
       "id": "AUD-006",
       "title": "Quality job did not run all targets",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -163,8 +163,8 @@
       "id": "AUD-007",
       "title": "REA evidence identity not recomputed",
       "spec_refs": [
-        "§6",
-        "§19"
+        "\u00a76",
+        "\u00a719"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -186,7 +186,7 @@
       "id": "AUD-008",
       "title": "Reference change invalidated nothing",
       "spec_refs": [
-        "§11"
+        "\u00a711"
       ],
       "severity": "high",
       "status": "fixed",
@@ -209,7 +209,7 @@
       "id": "AUD-009",
       "title": "Interrupted ingestion left partial records",
       "spec_refs": [
-        "§5"
+        "\u00a75"
       ],
       "severity": "high",
       "status": "fixed",
@@ -231,7 +231,7 @@
       "id": "AUD-010",
       "title": "Identity derived from display name",
       "spec_refs": [
-        "§5"
+        "\u00a75"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -254,7 +254,7 @@
       "id": "AUD-011",
       "title": "Export omitted incoming relationships",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -276,12 +276,12 @@
       "id": "AUD-012",
       "title": "Withheld artifacts could leave through a derived record",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
       "root_cause": "The artifact copy honoured the disclosure decision, but only the artifact copy. `knowledge.jsonl` carries every record's body, and an evidence record's `observation` is free text the investigating agent writes, so it can quote the withheld bytes; `raw` can carry the upstream payload that contains them verbatim. Listing a hash as withheld while shipping the content inside a neighbouring record is disclosure with extra steps. Separately, a decision could be recorded by any caller without an authority check, so neither direction of the decision was the owner's.",
-      "remediation": "A disclosure decision now requires the owner's bound token, so release and suppression are both the owner's (REV-002, shared with AUD-021). At export, every evidence record whose artifact is not released has its observation replaced with a statement that it was withheld and its `raw` payload dropped; provenance — tool, version, locator, hash, limitations — is kept so the receiving party can see the package is incomplete. The withheld set is the complement of the disclosed set, so an artifact nobody decided about is treated as withheld.",
+      "remediation": "A disclosure decision now requires the owner's bound token, so release and suppression are both the owner's (REV-002, shared with AUD-021). At export, every evidence record whose artifact is not released has its observation replaced with a statement that it was withheld and its `raw` payload dropped; provenance \u2014 tool, version, locator, hash, limitations \u2014 is kept so the receiving party can see the package is incomplete. The withheld set is the complement of the disclosed set, so an artifact nobody decided about is treated as withheld.",
       "implementation_refs": [
         "src/export.rs",
         "src/ingest.rs",
@@ -303,8 +303,8 @@
       "id": "AUD-013",
       "title": "Artifact ingestion hashed bytes it did not store",
       "spec_refs": [
-        "§11",
-        "§12.3"
+        "\u00a711",
+        "\u00a712.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -327,7 +327,7 @@
       "id": "AUD-014",
       "title": "Coverage metrics measured nothing",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -350,7 +350,7 @@
       "id": "AUD-015",
       "title": "Task ordering tolerated cycles",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -372,11 +372,11 @@
       "id": "AUD-016",
       "title": "Vendor archive reproducibility",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "critical",
       "status": "fixed",
-      "root_cause": "The archive came from the tip of a mutable `vendor-deps` branch, and the verifier read Cargo.lock for names and versions while discarding the `checksum` field — so the register, the vendor tree and each crate's own checksum manifest could all agree with each other while disagreeing with what crates.io published.",
+      "root_cause": "The archive came from the tip of a mutable `vendor-deps` branch, and the verifier read Cargo.lock for names and versions while discarding the `checksum` field \u2014 so the register, the vendor tree and each crate's own checksum manifest could all agree with each other while disagreeing with what crates.io published.",
       "remediation": "Archive addressed by content: `refs/tags/vendor-deps-<lockfile digest>`, fetched by checkout-vendor, with the digest comparison retained as an independent second check. The verifier now compares the lockfile checksum to the registered archive digest and refuses a registry entry with no checksum.",
       "implementation_refs": [
         "scripts/ci/verify-vendor.py",
@@ -397,11 +397,11 @@
       "id": "AUD-017",
       "title": "Readiness answered by history, not by the current verdict",
       "spec_refs": [
-        "§12.3"
+        "\u00a712.3"
       ],
       "severity": "critical",
       "status": "fixed",
-      "root_cause": "Gates asked `EXISTS (... outcome = 'passed')` — 'was this ever passed'. A test that passed at 10:00 and failed at 12:00 still yielded successor_verified. A correct query, `governing_verdict`, existed and was read by nothing but the ingest response.",
+      "root_cause": "Gates asked `EXISTS (... outcome = 'passed')` \u2014 'was this ever passed'. A test that passed at 10:00 and failed at 12:00 still yielded successor_verified. A correct query, `governing_verdict`, existed and was read by nothing but the ingest response.",
       "remediation": "`mandatory_test_verdicts` is the single source for every 'is this test passing' question. G08, the successor block and the failure text all read it; verification requires one build and cross-build evidence is rejected.",
       "implementation_refs": [
         "src/validate.rs",
@@ -421,7 +421,7 @@
       "id": "AUD-018",
       "title": "Passes without execution provenance",
       "spec_refs": [
-        "§12.3"
+        "\u00a712.3"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -444,7 +444,7 @@
       "id": "AUD-019",
       "title": "Export destroyed the previous package",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -466,7 +466,7 @@
       "id": "AUD-020",
       "title": "Staleness measured against the wrong thing",
       "spec_refs": [
-        "§11"
+        "\u00a711"
       ],
       "severity": "high",
       "status": "fixed",
@@ -489,7 +489,7 @@
       "id": "AUD-021",
       "title": "Approvals obtainable by the investigator",
       "spec_refs": [
-        "§12"
+        "\u00a712"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -519,7 +519,7 @@
       "id": "AUD-022",
       "title": "Discovery collapsed to one method",
       "spec_refs": [
-        "§8"
+        "\u00a78"
       ],
       "severity": "high",
       "status": "fixed",
@@ -542,7 +542,7 @@
       "id": "AUD-023",
       "title": "G03 numerator counted optional evidence",
       "spec_refs": [
-        "§12.3"
+        "\u00a712.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -564,8 +564,8 @@
       "id": "AUD-024",
       "title": "G05 discarded its own failures",
       "spec_refs": [
-        "§12.3",
-        "§13"
+        "\u00a712.3",
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -588,8 +588,8 @@
       "id": "AUD-025",
       "title": "Upstream evidence did not record how it was produced",
       "spec_refs": [
-        "§8",
-        "§10"
+        "\u00a78",
+        "\u00a710"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -618,7 +618,7 @@
       "id": "AUD-026",
       "title": "Revalidation could not complete",
       "spec_refs": [
-        "§11"
+        "\u00a711"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -641,7 +641,7 @@
       "id": "AUD-027",
       "title": "Evidence existence conflated with validity",
       "spec_refs": [
-        "§9"
+        "\u00a79"
       ],
       "severity": "high",
       "status": "fixed",
@@ -664,7 +664,7 @@
       "id": "AUD-028",
       "title": "Release produced nothing it claimed",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "high",
       "status": "fixed",
@@ -687,7 +687,7 @@
       "id": "AUD-029",
       "title": "Dependency pinning not anchored to the registry",
       "spec_refs": [
-        "§13"
+        "\u00a713"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -709,7 +709,7 @@
       "id": "AUD-030",
       "title": "Blocked test counts as insufficient, not as absent",
       "spec_refs": [
-        "§12.3"
+        "\u00a712.3"
       ],
       "severity": "high",
       "status": "fixed",
@@ -731,7 +731,7 @@
       "id": "AUD-031",
       "title": "Duplicate ingestion discarded its relationships",
       "spec_refs": [
-        "§5"
+        "\u00a75"
       ],
       "severity": "high",
       "status": "fixed",
@@ -754,11 +754,11 @@
       "id": "AUD-032",
       "title": "Traceability matrix cited tests that do not exist",
       "spec_refs": [
-        "§19"
+        "\u00a719"
       ],
       "severity": "medium",
       "status": "fixed",
-      "root_cause": "The gate table cited '`tests/readiness_gates.rs` evidence tests' and 'specification tests' — prose naming no function. Twelve `at_…` citations were checked by a test; the gate rows were checked by nothing.",
+      "root_cause": "The gate table cited '`tests/readiness_gates.rs` evidence tests' and 'specification tests' \u2014 prose naming no function. Twelve `at_\u2026` citations were checked by a test; the gate rows were checked by nothing.",
       "remediation": "Every gate row names real functions; a test enforces that each row cites at least one existing test function.",
       "implementation_refs": [
         "docs/acceptance-traceability.md"
@@ -776,7 +776,7 @@
       "id": "AUD-034",
       "title": "Branch consolidation premise was false",
       "spec_refs": [
-        "§3"
+        "\u00a73"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -799,8 +799,8 @@
       "id": "AUD-035",
       "title": "Entity identity ignored the name when no description was supplied",
       "spec_refs": [
-        "§5",
-        "§19"
+        "\u00a75",
+        "\u00a719"
       ],
       "severity": "critical",
       "status": "fixed",
@@ -823,7 +823,7 @@
       "id": "AUD-036",
       "title": "Benchmark evaluator scored by global keyword matching",
       "spec_refs": [
-        "§19",
+        "\u00a719",
         "AT-19",
         "AT-20"
       ],
@@ -854,7 +854,7 @@
       "id": "AUD-037",
       "title": "Evaluator exited successfully regardless of package score",
       "spec_refs": [
-        "§19"
+        "\u00a719"
       ],
       "severity": "high",
       "status": "fixed",
@@ -881,12 +881,12 @@
       "title": "Differential harness did not cover every contract and treated message changes as cosmetic",
       "spec_refs": [
         "AT-20",
-        "§19"
+        "\u00a719"
       ],
       "severity": "high",
       "status": "fixed",
       "verification": "regression_verified",
-      "root_cause": "Twelve scenarios covered the contracts loosely with no mapping from contract to scenario, so a contract could be added to the ground truth with nothing testing it. Every difference in an error message was classified as `messaging` and did not fail the run, although behaviour 5 is defined by the asymmetry of two messages and behaviour 4 requires a refusal that discloses no balance — for those, the wording IS the requirement.",
+      "root_cause": "Twelve scenarios covered the contracts loosely with no mapping from contract to scenario, so a contract could be added to the ground truth with nothing testing it. Every difference in an error message was classified as `messaging` and did not fail the run, although behaviour 5 is defined by the asymmetry of two messages and behaviour 4 requires a refusal that discloses no balance \u2014 for those, the wording IS the requirement.",
       "remediation": "Every ground-truth contract maps to at least one scenario, checked before any comparison runs, and the harness refuses to execute if one is uncovered. Scenarios were added for boundary values, state transitions, error recovery and cross-capability interaction. Message differences are contract differences for the contracts whose requirement is the wording. Subprocess timeout, output bound and throwaway directory on every run.",
       "implementation_refs": [
         "benchmark/level1/differential.py"
@@ -905,7 +905,7 @@
       "id": "AUD-039",
       "title": "Benchmark apparatus tests skipped when the reference binary was absent",
       "spec_refs": [
-        "§19",
+        "\u00a719",
         "AT-19",
         "AT-20"
       ],
@@ -930,7 +930,7 @@
       "id": "AUD-040",
       "title": "Benchmark isolation was declared but never specified",
       "spec_refs": [
-        "§19",
+        "\u00a719",
         "AT-19"
       ],
       "severity": "high",
@@ -955,7 +955,7 @@
       "id": "AUD-041",
       "title": "Operation deadline was configured and reported but not enforced",
       "spec_refs": [
-        "§11",
+        "\u00a711",
         "P11-05"
       ],
       "severity": "high",
@@ -1010,12 +1010,12 @@
       "title": "AT-19 acceptance substituted investigator scoring for independent consumption",
       "spec_refs": [
         "AT-19",
-        "§19"
+        "\u00a719"
       ],
       "severity": "high",
       "status": "fixed",
       "verification": "regression_verified",
-      "root_cause": "AT-19 in the specification is 'Independent agent consumes package — Implementation scope correctly established'. The apparatus scored the investigator's own package and called that AT-19, which tests authoring rather than consumption. Separately, formal acceptance followed from lexical scoring, which cannot establish that any statement is true.",
+      "root_cause": "AT-19 in the specification is 'Independent agent consumes package \u2014 Implementation scope correctly established'. The apparatus scored the investigator's own package and called that AT-19, which tests authoring rather than consumption. Separately, formal acceptance followed from lexical scoring, which cannot establish that any statement is true.",
       "remediation": "consumer_brief.py defines a structured implementation brief with ten required sections where every factual claim must cite a package record that exists; 'unknowns' may cite nothing because 'the package does not say' is a correct answer. semantic.py requires a recorded independent assessment across six criteria with a named assessor and per-criterion justification. Both are mandatory acceptance criteria in evaluator.py.",
       "implementation_refs": [
         "benchmark/level1/consumer_brief.py",
@@ -1038,7 +1038,7 @@
       "title": "Benchmark isolation was declared in JSON rather than enforced",
       "spec_refs": [
         "AT-19",
-        "§19"
+        "\u00a719"
       ],
       "severity": "high",
       "status": "partially_fixed",
@@ -1068,7 +1068,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "§19"
+        "\u00a719"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -1093,7 +1093,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "§19"
+        "\u00a719"
       ],
       "severity": "medium",
       "status": "fixed",
@@ -1124,7 +1124,7 @@
       "spec_refs": [
         "AT-19",
         "AT-20",
-        "§19"
+        "\u00a719"
       ],
       "severity": "high",
       "status": "fixed",
@@ -1149,6 +1149,433 @@
       "revert_check": "each image defect was reproduced by the workflow run before its fix",
       "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796.",
       "remaining_limitations": "This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role."
+    },
+    {
+      "id": "REV-001",
+      "title": "Approval-authority isolation",
+      "spec_refs": [
+        "\u00a712.4",
+        "AT-12",
+        "AUD-021"
+      ],
+      "severity": "critical",
+      "status": "partially_fixed",
+      "root_cause": "Moving approval credentials outside the workspace does not prevent same-OS-user access or credential ingestion via artifact APIs, and symmetric verification shares key material.",
+      "remediation": "Approval keys reside outside workspace in AI_MCP_APPROVAL_HOME with 0700/0600 permissions; Store::add_artifact now unconditionally rejects ingesting any file inside approval_root(); tokens bind project, action, subject, and reference_build.",
+      "implementation_refs": [
+        "src/approval.rs",
+        "src/store.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs",
+        "tests/readiness_gates.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17",
+      "remaining_limitations": "Asymmetric verifier/signer separation and OS-level multi-user container isolation remain deployment/architecture follow-up.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-002",
+      "title": "Artifact disclosure and information leakage",
+      "spec_refs": [
+        "\u00a712.4",
+        "AT-12",
+        "AUD-012"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "ArtifactDisclosure tokens bound only to sha256 without binding the decision ('disclose' vs 'withhold'), allowing a withhold token to authorize disclosure.",
+      "remediation": "src/ingest.rs::disclosure now binds ApprovalBinding.subject to '{decision}:{sha256}', and src/store.rs::artifact_disclosure verifies the stored canonical binding commits to the exact decision before releasing bytes.",
+      "implementation_refs": [
+        "src/ingest.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs::an_artifact_is_not_exported_without_a_disclosure_decision"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "Comprehensive derived-knowledge taint analysis across all free-text fields remains defense-in-depth.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-003",
+      "title": "Trusted execution provenance",
+      "spec_refs": [
+        "AT-16",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Store::record_verdict had a SQL column/value mismatch (13 columns vs 10 placeholders) and execution receipts require stronger runner/input/output binding.",
+      "remediation": "Fixed Store::record_verdict to bind runner_id, environment, and test_revision (?11..?13) in verdicts table.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit cf4669e",
+      "remaining_limitations": "Cryptographically signed external runner receipts for AT-16/AT-20 remain to be added.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-004",
+      "title": "Discovery and upstream execution integrity",
+      "spec_refs": [
+        "G01",
+        "\u00a712.1"
+      ],
+      "severity": "high",
+      "status": "open",
+      "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
+      "remediation": "Pending implementation of revision-specific discovery evidence verification in G01.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "tests/upstream_contract.rs"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762 (upstream job green)",
+      "remaining_limitations": "Full G01 upstream execution evidence binding remains outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-005",
+      "title": "Comprehensive filesystem confinement",
+      "spec_refs": [
+        "\u00a711",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Workspace::confine lexical traversal check computed depth against the full joined path rather than relative to workspace root, and did not reject NUL bytes explicitly.",
+      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths.",
+      "implementation_refs": [
+        "src/project.rs"
+      ],
+      "reproduction_test": [
+        "src/project.rs",
+        "tests/mcp_protocol.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a",
+      "remaining_limitations": "OS-level openat/O_NOFOLLOW confinement for TOCTOU defense remains follow-up.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-006",
+      "title": "Authenticated Build Package identity",
+      "spec_refs": [
+        "\u00a713",
+        "AT-13",
+        "AT-19"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Package verification checked only internal checksums.json consistency without exposing a deterministic package_digest or distinguishing internal consistency from external authenticity.",
+      "remediation": "ExportReport and MCP export now return deterministic package_digest = SHA-256(checksums.json). Added verify_package_with_identity(dir, expected_digest) returning separate intact and authentic booleans (with constant-time digest comparison).",
+      "implementation_refs": [
+        "src/export.rs",
+        "src/mcp.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev006_package_identity_distinguishes_internal_consistency_from_authenticity"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commits 9d873fb, 2d18f17",
+      "remaining_limitations": "External detached signature / handoff channel remains consumer-side.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-007",
+      "title": "Fail-closed package verification",
+      "spec_refs": [
+        "\u00a713",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "verify_package used `if let Ok(entries) = walk_files(&root)` (failing open on enumeration errors), followed symlinks via entry.metadata(), lacked depth/file-count bounds, and exempted nested `build-package/`.",
+      "remediation": "Replaced with fail-closed walk_files_bounded (depth <= 16, files <= 100,000) using symlink_metadata to reject symlinks and non-regular filesystem objects, removed the build-package/ exemption, and recorded enumeration errors as verification failures.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev007_verify_package_fails_closed_on_nested_build_package_and_symlinks"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-008",
+      "title": "Safe export and replacement",
+      "spec_refs": [
+        "\u00a713",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "ensure_replaceable treated any directory containing a generic manifest.json as replaceable and did not block exporting into another investigation project under projects/.",
+      "remediation": "ensure_replaceable now blocks any path under projects/ except the current project's own build-package, and parses manifest.json to require schema=='application-intelligence/build-package@1' and project==<current slug>.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev008_generic_manifest_and_other_projects_are_protected_from_export_replacement"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-009",
+      "title": "Cross-platform credential security",
+      "spec_refs": [
+        "\u00a712.4",
+        "AUD-021"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Windows RtlGenRandom FFI block in src/approval.rs used `extern \"system\"` instead of Rust 2024 `unsafe extern \"system\"`, causing x86_64-pc-windows-msvc builds to fail.",
+      "remediation": "Updated src/approval.rs to `unsafe extern \"system\"`; verified x86_64-pc-windows-msvc build and tests pass in Platform rehearsal.",
+      "implementation_refs": [
+        "src/approval.rs"
+      ],
+      "reproduction_test": [
+        "src/approval.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "Platform rehearsal runs 47439463427 and 47441444413 (build x86_64-pc-windows-msvc: success); commit cf4669e",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified"
+    },
+    {
+      "id": "REV-010",
+      "title": "Independent acceptance semantics",
+      "spec_refs": [
+        "G01",
+        "G08",
+        "AT-19",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "open",
+      "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
+      "remediation": "Package integrity (intact) and authenticity (authentic) are now separated via REV-006; full G01-G08 state-machine reconciliation remains outstanding.",
+      "implementation_refs": [
+        "src/export.rs",
+        "src/validate.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762",
+      "remaining_limitations": "Full G01-G08 state separation remains outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-011",
+      "title": "Cancellation and resource enforcement",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
+      "remediation": "Deadline and resource_limits tests pass; bounded package walking added in REV-007.",
+      "implementation_refs": [
+        "src/deadline.rs",
+        "src/limits.rs",
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/resource_limits.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality: 11 resource_limits tests pass)",
+      "remaining_limitations": "Hard SQLite interrupt hooks and sustained-ingestion concurrency budgets remain follow-up.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-012",
+      "title": "Atomic reference-version transitions",
+      "spec_refs": [
+        "AT-17",
+        "AUD-008"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "Reference-build updates executed invalidate_records, set_meta, and invalidate_verdicts as three separate non-transactional SQLite statements.",
+      "remediation": "Added Store::transition_reference_build wrapping record invalidation, project_meta update (with updated_at), and verdict invalidation in a single BEGIN IMMEDIATE ... COMMIT transaction, wired into src/mcp.rs.",
+      "implementation_refs": [
+        "src/store.rs",
+        "src/mcp.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs::at_17_a_reference_version_change_marks_findings_for_revalidation"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-013",
+      "title": "Artifact ingestion integrity",
+      "spec_refs": [
+        "\u00a712.4",
+        "AT-12"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "Content-addressed ingestion required atomic streaming, corruption detection, and staging cleanup.",
+      "remediation": "Preserved atomic streaming and content-addressed verification in Store::add_artifact.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::a_corrupted_store_entry_is_refused_rather_than_recorded"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified"
+    },
+    {
+      "id": "REV-014",
+      "title": "Performance and scalability",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "medium",
+      "status": "open",
+      "root_cause": "Large-scale profiling at 10k-500k records has not yet been executed.",
+      "remediation": "Query plan regression tests pass; large-scale benchmark profiling remains outstanding.",
+      "implementation_refs": [
+        "tests/query_plans.rs"
+      ],
+      "reproduction_test": [
+        "tests/query_plans.rs"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762 (query_plans: 3 passed)",
+      "remaining_limitations": "10k-500k record scalability benchmarks remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-015",
+      "title": "Repository governance",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "medium",
+      "status": "blocked",
+      "root_cause": "Branch protection and release-tag governance require maintainer-level repository administration.",
+      "remediation": "Maintainer-dependent external governance configuration.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "maintainer-governance-check (external)"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762",
+      "remaining_limitations": "Requires maintainer authorization to apply branch protection and tag rules.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-016",
+      "title": "CI failure enforcement",
+      "spec_refs": [
+        "\u00a711",
+        "AUD-001"
+      ],
+      "severity": "critical",
+      "status": "fixed",
+      "root_cause": "Defective .conclusion checks masked failures in continue-on-error steps.",
+      "remediation": "Corrected in 47c7e17438b5a574d9900b8a5bc88bf3f97dda18 to check .outcome; operationally verified when CI runs 47441444433 and 47443363115 failed quality on formatting/test failures and CI run 47455977762 passed all mandatory jobs.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_workflow_yaml.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "Negative controls: runs 47441444433, 47443363115 (failed quality); positive control: run 47455977762 (all green)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified"
+    },
+    {
+      "id": "REV-017",
+      "title": "Generated build artifacts",
+      "spec_refs": [
+        "\u00a711"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "Tracked binaries under dist/ were previously committed.",
+      "remediation": "Verified zero tracked files under dist/ and preserved anchored /dist/ rule in .gitignore.",
+      "implementation_refs": [
+        ".gitignore"
+      ],
+      "reproduction_test": [
+        "git ls-files dist/ (empty)"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "git ls-files dist/ empty; CI run 47455977762 (release-rehearsal green)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified"
+    },
+    {
+      "id": "REV-018",
+      "title": "Release-rehearsal artifact provenance",
+      "spec_refs": [
+        "\u00a711",
+        "\u00a713"
+      ],
+      "severity": "high",
+      "status": "fixed",
+      "root_cause": "Release rehearsal needed mandatory artifact existence checks, checksums, and SBOM retention.",
+      "remediation": "Verified release-rehearsal job passes end-to-end in CI run 47455977762.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml",
+        "scripts/release/rehearse.sh"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_release_workflow.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (release-rehearsal: success)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified"
     }
   ],
   "verification_scale": [
