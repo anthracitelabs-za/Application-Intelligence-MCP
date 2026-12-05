@@ -241,14 +241,7 @@ impl ApplicationIntelligence {
                         updated_at: String::new(),
                         authorization: params.authorization,
                     };
-                    let mut project = Project::create(&workspace, info)?;
-                    // Record the reference build as project metadata at creation,
-                    // not only on update: ingest compares against this key to stamp
-                    // each record with the build it was observed against, and
-                    // without it a later reference change has nothing to compare.
-                    if let Some(build) = project.info.reference_build.clone() {
-                        project.store.set_meta("reference_build", &build_name(&build))?;
-                    }
+                    let project = Project::create(&workspace, info)?;
                     Ok(json!({
                         "created": true,
                         "project": project.info,
@@ -303,41 +296,25 @@ impl ApplicationIntelligence {
                 "update" => {
                     let slug = params.slug.ok_or_else(|| Error::invalid("'slug' is required for action=update"))?;
                     let mut project = Project::open(&workspace, &slug)?;
+                    let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
+                    let mut updated = project.info.clone();
                     if let Some(name) = params.name {
-                        project.info.name = name;
+                        updated.name = name;
                     }
                     if let Some(reference) = params.reference_application {
-                        project.info.reference_application = reference;
+                        updated.reference_application = reference;
                     }
                     if let Some(platforms) = params.platforms {
-                        project.info.platforms = platforms;
+                        updated.platforms = platforms;
                     }
-                    // A new reference build invalidates verdicts taken against the
-                    // old one: the reference application may behave differently, so
-                    // an earlier pass cannot silently carry over (AT-17).
-                    let mut invalidated = 0usize;
-                    let mut invalidated_records = 0usize;
                     if let Some(build) = params.reference_build {
-                        let normalized = build_name(&build);
-                        // REV-012: atomically update reference_build metadata, flag stale
-                        // records, and stale verdicts inside one SQLite transaction.
-                        let (rec, verd) = project.store.transition_reference_build(&normalized)?;
-                        invalidated_records = rec;
-                        invalidated = verd;
-                        project.info.reference_build = Some(build);
+                        updated.reference_build = Some(build);
                     }
                     if let Some(authorization) = params.authorization {
-                        project.info.authorization = Some(authorization);
+                        updated.authorization = Some(authorization);
                     }
-                    if let Some(fields) = params.updated_fields
-                        && let Some(object) = fields.as_object() {
-                            for (key, value) in object {
-                                if let Some(text) = value.as_str() {
-                                    project.store.set_meta(&format!("project.{key}"), text)?;
-                                }
-                            }
-                        }
-                    project.save_info()?;
+                    let (invalidated_records, invalidated) =
+                        project.update_info(updated, params.updated_fields.as_ref())?;
                     Ok(json!({
                         "updated": true,
                         "project": project.info,
@@ -653,16 +630,6 @@ impl ApplicationIntelligence {
 }
 
 /// Maps internal error codes onto MCP error codes.
-/// The project metadata string used to compare a verdict's reference build.
-///
-/// `ProjectInfo.reference_build` is free-form display text ("12.1 (20240101)"),
-/// while the ingestable build is whatever the caller declared. Comparison is on
-/// the trimmed string on purpose: inventing a normalisation would silently treat
-/// "1.0" and "1.0.0" as the same build when they may not be.
-fn build_name(build: &str) -> String {
-    build.trim().to_string()
-}
-
 pub fn to_mcp_error(error: Error) -> McpError {
     let mut data = serde_json::Map::new();
     data.insert("code".into(), json!(error.code.as_str()));

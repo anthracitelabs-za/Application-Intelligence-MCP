@@ -1381,7 +1381,10 @@ fn reference_transition_recovers_after_database_commit_before_json_publish() {
     // transition committed, but project.json still describes the old build.
     let ws = application_intelligence_mcp::project::Workspace::open(&dir).unwrap();
     let mut project = application_intelligence_mcp::project::Project::open(&ws, "p").unwrap();
-    project.store.transition_reference_build("2.0.0 (1)").unwrap();
+    project
+        .store
+        .transition_reference_build("2.0.0 (1)")
+        .unwrap();
     drop(project);
 
     let mut client = McpClient::start(&dir);

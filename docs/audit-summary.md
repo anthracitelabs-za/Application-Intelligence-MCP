@@ -142,7 +142,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **REV-009** — Windows compilation was verified historically, but approval lifecycle, ACL enforcement, identity separation, rotation/revocation and filesystem recovery are not established.
 - **REV-010** — Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.
 - **REV-011** — Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.
-- **REV-012** — Atomic SQLite reference transition is retained; reconciliation with project.json and complete revision-bound invalidation are not yet verified.
+- **REV-012** — Canonical SQLite metadata and recoverable projection implemented; GREEN verification pending. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.
 - **REV-013** — Single-pass atomic artifact ingestion is retained; concurrent corruption/interruption recovery, orphan cleanup and cross-platform atomicity are not yet established.
 - **REV-014** — 10k-500k record scalability benchmarks remain outstanding.
 - **REV-015** — Requires maintainer authorization to apply branch protection and tag rules.

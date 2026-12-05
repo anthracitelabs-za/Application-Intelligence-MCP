@@ -1605,34 +1605,71 @@ impl Store {
         Ok(changed)
     }
 
-    /// REV-012: atomically transitions the project's `reference_build` in a single
-    /// SQLite transaction so metadata, record invalidation, and verdict invalidation
-    /// can never be left half-applied after an interruption.
-    ///
-    /// Returns `(invalidated_records, invalidated_verdicts)`.
+    /// Transition the authoritative build and its dependent state within the
+    /// caller's transaction. On a genuine transition, no previously current
+    /// finding or verdict is silently carried into the new reference epoch.
+    pub(crate) fn transition_reference_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        current_build: &str,
+    ) -> Result<(usize, usize)> {
+        if current_build.trim().is_empty() {
+            return Err(Error::invalid("reference_build must not be empty"));
+        }
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+                params![project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if old.as_deref() == Some(current_build) {
+            return Ok((0, 0));
+        }
+        let invalidated_records = tx.execute(
+            "UPDATE records SET revalidate = 1
+             WHERE project = ?1 AND revalidate = 0 AND kind <> 'result'",
+            params![project],
+        )?;
+        let invalidated_verdicts = tx.execute(
+            "UPDATE verdicts SET stale = 1 WHERE project = ?1 AND stale = 0",
+            params![project],
+        )?;
+        Self::write_meta_in(tx, project, "reference_build", current_build)?;
+        Ok((invalidated_records, invalidated_verdicts))
+    }
+
+    /// Direct store transitions also maintain the canonical project description
+    /// if it has been initialized. The on-disk JSON projection can be repaired
+    /// on next project open without replaying the transition.
     pub fn transition_reference_build(&mut self, current_build: &str) -> Result<(usize, usize)> {
+        let current_build = current_build.trim();
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let invalidated_records = tx.execute(
-            "UPDATE records SET revalidate = 1
-             WHERE project = ?1 AND revalidate = 0 AND kind IN
-                 ('evidence','requirement','contract','entity','inventory','claim')
-               AND COALESCE(observed_build, '') <> '' AND observed_build <> ?2",
-            params![self.project, current_build],
-        )?;
-        tx.execute(
-            "INSERT INTO project_meta (project, key, value, updated_at) VALUES (?1, 'reference_build', ?2, ?3)
-             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-            params![self.project, current_build, now()],
-        )?;
-        let invalidated_verdicts = tx.execute(
-            "UPDATE verdicts SET stale = 1
-             WHERE project = ?1 AND reference_build <> '' AND reference_build <> ?2",
-            params![self.project, current_build],
-        )?;
+        let changed = Self::transition_reference_in(&tx, &self.project, current_build)?;
+        let metadata: Option<String> = tx
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'project_info.canonical'",
+                params![self.project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(metadata) = metadata {
+            let mut info: crate::project::ProjectInfo = serde_json::from_str(&metadata)?;
+            if info.reference_build.as_deref() != Some(current_build) {
+                info.reference_build = Some(current_build.to_owned());
+                info.updated_at = now();
+                Self::write_meta_in(
+                    &tx,
+                    &self.project,
+                    "project_info.canonical",
+                    &serde_json::to_string(&info)?,
+                )?;
+            }
+        }
         tx.commit()?;
-        Ok((invalidated_records, invalidated_verdicts))
+        Ok(changed)
     }
 
     /// Records awaiting revalidation, with their identifiers.
@@ -1994,10 +2031,20 @@ impl Store {
     }
 
     pub fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
+        Self::write_meta_in(&self.conn, &self.project, key, value)
+    }
+
+    pub(crate) fn write_meta_in(
+        conn: &Connection,
+        project: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<()> {
+        conn.execute(
             "INSERT INTO project_meta(project, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-            params![self.project, key, value, now()],
+             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE project_meta.value <> excluded.value",
+            params![project, key, value, now()],
         )?;
         Ok(())
     }
