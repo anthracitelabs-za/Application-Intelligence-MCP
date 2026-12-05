@@ -110,6 +110,14 @@ def main() -> int:
     print(f"validated sizes {provenance['record_sizes']} at {args.revision}")
     print(f"report sha256: {provenance['report_sha256']}")
     print("synthetic performance evidence only; not acceptance")
+    for row in results:
+        measurements = " ".join(
+            [
+                f"{name}={row[name]:.3f}" if name.endswith("_ms") else f"{name}={row[name]}"
+                for name in ("relationships", *MEASUREMENTS)
+            ]
+        )
+        print(f"::notice title=Synthetic performance {row['records']}::{measurements}")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         rows = [

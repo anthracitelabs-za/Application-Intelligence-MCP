@@ -120,6 +120,8 @@ class ProfileValidationTests(unittest.TestCase):
             self.assertIn("| 10000 |", summary)
             self.assertIn("| 20000 |", summary)
             self.assertIn("not acceptance", summary)
+            self.assertIn("::notice title=Synthetic performance 10000::", result.stdout)
+            self.assertIn("::notice title=Synthetic performance 20000::", result.stdout)
             provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
             self.assertEqual(provenance["revision"], "b" * 40)
 

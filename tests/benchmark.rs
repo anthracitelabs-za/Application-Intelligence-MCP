@@ -10,14 +10,7 @@ fn multiple_record_sizes_export_in_isolated_workspaces() {
     let directory = tempfile::tempdir().expect("temporary report directory");
     let report = directory.path().join("results.json");
     let output = Command::new(env!("CARGO_BIN_EXE_benchmark"))
-        .args([
-            "--records",
-            "20",
-            "40",
-            "--seed",
-            "2709438686",
-            "--json",
-        ])
+        .args(["--records", "20", "40", "--seed", "2709438686", "--json"])
         .arg(&report)
         .output()
         .expect("benchmark executable starts");
