@@ -1027,8 +1027,25 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let structural_ready = ["G01", "G02", "G03", "G04", "G05", "G06", "G07"]
         .iter()
         .all(|id| gate_passed(id));
-    let independent_package_accepted =
-        store.meta("independent_package_accepted")?.as_deref() == Some("true");
+    // REV-010: independent package acceptance requires a structured, attributable
+    // acceptance record bound to the current reference_build — never a bare boolean.
+    let current_ref = store.meta("reference_build")?;
+    let independent_package_accepted = store
+        .meta("package_acceptance.verified")?
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .is_some_and(|rec| {
+            let has_authority = rec
+                .get("accepted_by")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty());
+            let has_digest = rec
+                .get("package_digest")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.len() == 64);
+            let ref_matches = rec.get("reference_build").and_then(Value::as_str)
+                == current_ref.as_deref();
+            has_authority && has_digest && ref_matches
+        });
     let acceptance_states = AcceptanceStates {
         investigation_complete,
         package_ready: structural_ready,

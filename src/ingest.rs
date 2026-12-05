@@ -38,6 +38,7 @@ pub enum Action {
     Disclosure,
     /// Changes display metadata while keeping the permanent identifier (AT-04).
     Rename,
+    PackageAcceptance,
 }
 
 impl Action {
@@ -68,6 +69,7 @@ impl Action {
             "upstream_run" => Self::UpstreamRun,
             "rename" => Self::Rename,
             "disclosure" => Self::Disclosure,
+            "package_acceptance" => Self::PackageAcceptance,
             other => {
                 return Err(Error::invalid(format!(
                     "unknown ingest action '{other}'; expected one of entity, claim, evidence, \
@@ -132,6 +134,7 @@ pub fn run_with_deadline(
         Action::Revalidate => revalidate(project, params),
         Action::UpstreamRun => upstream_run(project, params),
         Action::Disclosure => disclosure(project, params),
+        Action::PackageAcceptance => package_acceptance(project, params),
         Action::Rename => rename(project, params),
     }
 }
@@ -808,4 +811,62 @@ fn rename(project: &mut Project, params: &Value) -> Result<Value> {
     }
     let record = project.store.rename(&id, trimmed)?;
     Ok(record_response(&record, false))
+}
+
+/// Records an attributable, token-verified independent package acceptance (REV-010).
+///
+/// Binds the acceptance to the project, `package_digest`, and current `reference_build`.
+/// When the project's `reference_build` changes, `validate()` automatically invalidates
+/// this acceptance because the stored `reference_build` no longer matches.
+fn package_acceptance(project: &mut Project, params: &Value) -> Result<Value> {
+    let package_digest = require_str(params, "package_digest")?;
+    let accepted_by = require_str(params, "accepted_by")?;
+    let rationale = require_str(params, "rationale")?;
+    let digest = package_digest.trim().to_ascii_lowercase();
+    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Error::invalid(
+            "package_digest must be a 64-character lowercase SHA-256 hex digest",
+        ));
+    }
+    if accepted_by.trim().is_empty() || rationale.trim().len() < 12 {
+        return Err(Error::invalid(
+            "package acceptance must name accepted_by and give a substantive rationale (at least 12 characters)",
+        ));
+    }
+    let reference_build = project.store.meta("reference_build")?;
+    let binding = crate::approval::ApprovalBinding {
+        project: project.store.project.clone(),
+        action: crate::approval::ApprovalAction::PackageAcceptance,
+        subject: digest.clone(),
+        reference_build: reference_build.clone(),
+    };
+    let secret = project.store.approval_secret()?;
+    match params.get("approval_token").and_then(Value::as_str) {
+        Some(token) if crate::approval::verify(&secret, &binding, token) => {}
+        _ => {
+            return Err(Error::unauthorized(
+                "recording independent package acceptance requires an owner/reviewer \
+                 approval_token bound to package_acceptance, this package_digest, and \
+                 the current reference build (REV-010)",
+            ));
+        }
+    }
+    let record = json!({
+        "package_digest": digest,
+        "accepted_by": accepted_by.trim(),
+        "rationale": rationale.trim(),
+        "reference_build": reference_build,
+        "binding": binding.canonical(),
+        "accepted_at": crate::store::now_public(),
+    });
+    project
+        .store
+        .set_meta("package_acceptance.verified", &record.to_string())?;
+    Ok(json!({
+        "accepted": true,
+        "package_digest": digest,
+        "accepted_by": accepted_by.trim(),
+        "reference_build": reference_build,
+        "token_verified": true,
+    }))
 }

@@ -138,6 +138,10 @@ pub struct ValidateParams {
     /// the database.
     #[serde(default)]
     pub package_dir: Option<String>,
+    /// Optional externally supplied SHA-256 package_digest for authenticated
+    /// handoff verification (REV-006).
+    #[serde(default)]
+    pub expected_digest: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -450,7 +454,10 @@ impl ApplicationIntelligence {
             if let Some(package_dir) = params.package_dir {
                 let path = workspace.confine(package_dir)?;
                 deadline.check("before-verify-package")?;
-                return crate::export::verify_package(&path);
+                return crate::export::verify_package_with_identity(
+                    &path,
+                    params.expected_digest.as_deref(),
+                );
             }
             let project = Project::open(&workspace, &params.slug)?;
             let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
