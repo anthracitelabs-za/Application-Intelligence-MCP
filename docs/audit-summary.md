@@ -12,8 +12,8 @@ status, the register wins.
 
 | Status | Count |
 |---|---:|
-| fixed | 54 |
-| partially_fixed | 8 |
+| fixed | 55 |
+| partially_fixed | 7 |
 | open | 1 |
 | blocked | 1 |
 | not_a_defect | 0 |
@@ -21,7 +21,7 @@ status, the register wins.
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 14 | 13 |
-| high | 36 | 29 |
+| high | 36 | 30 |
 | medium | 14 | 12 |
 | low | 0 | 0 |
 
@@ -95,7 +95,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | REV-008 | high | fixed | not_independently_accepted | Safe export and replacement |
 | REV-009 | high | fixed | not_independently_accepted | Cross-platform credential security |
 | REV-010 | high | fixed | not_independently_accepted | Independent acceptance semantics |
-| REV-011 | high | partially_fixed | not_independently_accepted | Cancellation and resource enforcement |
+| REV-011 | high | fixed | not_independently_accepted | Cancellation and resource enforcement |
 | REV-012 | medium | fixed | not_independently_accepted | Atomic reference-version transitions |
 | REV-013 | medium | fixed | not_independently_accepted | Artifact ingestion integrity |
 | REV-014 | medium | open | not_independently_accepted | Performance and scalability |

@@ -143,6 +143,28 @@ impl Deadline {
             "budget_seconds": self.budget.as_secs(),
         })
     }
+
+    /// REV-011: installs a SQLite progress handler on `conn` that interrupts
+    /// long-running SQL statements mid-execution once this deadline expires.
+    pub fn install_sqlite_progress_handler(&self, conn: &rusqlite::Connection) {
+        let started = self.started;
+        let budget = self.budget;
+        let state = self.state.clone();
+        conn.progress_handler(10_000, Some(move || {
+            let elapsed = started.elapsed();
+            if elapsed > budget {
+                state.record_abort("deadline passed inside sqlite statement".into(), elapsed);
+                true
+            } else {
+                false
+            }
+        }));
+    }
+
+    /// Clears any SQLite progress handler previously installed on `conn`.
+    pub fn clear_sqlite_progress_handler(conn: &rusqlite::Connection) {
+        conn.progress_handler(0, None::<fn() -> bool>);
+    }
 }
 
 #[cfg(test)]
@@ -177,5 +199,24 @@ mod tests {
         let _ = deadline.check("between-batches");
         let (reason, _ms) = deadline.state().aborted().expect("abort recorded");
         assert!(reason.contains("between-batches"));
+    }
+
+    #[test]
+    fn sqlite_progress_handler_interrupts_long_running_query() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let deadline = Deadline::new(Duration::from_millis(5));
+        deadline.install_sqlite_progress_handler(&conn);
+        let result: rusqlite::Result<i64> = conn.query_row(
+            "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 50000000) SELECT COUNT(*) FROM cnt",
+            [],
+            |row| row.get(0),
+        );
+        Deadline::clear_sqlite_progress_handler(&conn);
+        assert!(
+            result.is_err(),
+            "long-running SQLite query must be interrupted when deadline expires"
+        );
+        let (reason, _) = deadline.state().aborted().expect("abort recorded");
+        assert!(reason.contains("sqlite"));
     }
 }
