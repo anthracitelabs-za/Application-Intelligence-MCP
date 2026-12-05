@@ -70,6 +70,8 @@ jobs:
       # the defect these tests exist to prevent recurring.
       - name: Upstream verification script tests
         run: python3 scripts/ci/test_upstream_scripts.py
+      - name: Synthetic performance profile validator tests
+        run: python3 scripts/ci/test_performance_profile.py
       # The audit summary is generated from the register; a stale summary is how
       # counts drifted twice already.
       - name: Audit summary is generated and current

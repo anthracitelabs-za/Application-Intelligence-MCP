@@ -1,0 +1,48 @@
+name: Synthetic performance profile
+
+# A manual diagnostic run for the application's own scaling profile. This is
+# deliberately separate from acceptance and never executes Level 1 or uses
+# generated data as candidate evidence.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-profile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    name: Profile 10k and 20k synthetic investigations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-vendor
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the pinned release benchmark
+        run: cargo build --release --locked --offline --bin benchmark
+      - name: Measure deterministic synthetic workloads
+        run: |
+          set -eu
+          mkdir -p reports
+          ./target/release/benchmark \
+            --records 10000 20000 \
+            --seed 2709438686 \
+            --json reports/results.json | tee reports/console.txt
+      - name: Validate measurements and bind provenance
+        env:
+          PROFILE_REVISION: ${{ github.sha }}
+        run: >-
+          python3 scripts/performance/validate.py reports/results.json
+          --revision "$PROFILE_REVISION"
+          --provenance reports/provenance.json
+      - name: Retain profile and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-performance-${{ github.sha }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 30
