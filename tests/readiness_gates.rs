@@ -2555,8 +2555,7 @@ fn package_acceptance_rejects_a_signed_but_never_exported_digest() {
     assert_eq!(refused["data"]["code"], "conflict", "{refused}");
     let report = validate(&mut client, "full");
     assert_eq!(
-        report["acceptance_states"]["independent_package_accepted"],
-        false,
+        report["acceptance_states"]["independent_package_accepted"], false,
         "{report}"
     );
 }
@@ -2574,8 +2573,7 @@ fn package_acceptance_is_revoked_by_a_same_reference_rename() {
     ingest(&mut client, "full", "package_acceptance", params.clone());
     let before = validate(&mut client, "full");
     assert_eq!(
-        before["acceptance_states"]["independent_package_accepted"],
-        true,
+        before["acceptance_states"]["independent_package_accepted"], true,
         "{before}"
     );
     assert_eq!(before["acceptance_states"]["successor_verified"], false);
@@ -2587,8 +2585,7 @@ fn package_acceptance_is_revoked_by_a_same_reference_rename() {
     );
     let after = validate(&mut client, "full");
     assert_eq!(
-        after["acceptance_states"]["independent_package_accepted"],
-        false,
+        after["acceptance_states"]["independent_package_accepted"], false,
         "{after}"
     );
     assert_eq!(after["acceptance_states"]["release_accepted"], false);
@@ -2605,10 +2602,7 @@ fn package_acceptance_rechecks_published_bytes_and_rejects_drafts() {
     let owner = OwnerKey::new("full", &dir);
     let mut client = McpClient::start(&dir);
     create(&mut client, "full");
-    let draft = client.call(
-        "export",
-        json!({"slug": "full", "allow_incomplete": true}),
-    );
+    let draft = client.call("export", json!({"slug": "full", "allow_incomplete": true}));
     let params = package_approval_params(&owner, draft["package_digest"].as_str().unwrap());
     let refused = client.call_error(
         "ingest",
@@ -2620,13 +2614,15 @@ fn package_acceptance_rechecks_published_bytes_and_rejects_drafts() {
     let params = package_approval_params(&owner, exported["package_digest"].as_str().unwrap());
     ingest(&mut client, "full", "package_acceptance", params.clone());
     let report = validate(&mut client, "full");
-    assert_eq!(report["acceptance_states"]["independent_package_accepted"], true);
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        true
+    );
     let package = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
     std::fs::write(package.join("MASTER.md"), "changed after acceptance").unwrap();
     let report = validate(&mut client, "full");
     assert_eq!(
-        report["acceptance_states"]["independent_package_accepted"],
-        false,
+        report["acceptance_states"]["independent_package_accepted"], false,
         "{report}"
     );
     assert_eq!(report["acceptance_states"]["package_integrity"], false);
@@ -2648,13 +2644,13 @@ fn unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it() {
     let first = client.call("export", json!({"slug": "full"}));
     let params = package_approval_params(&owner, first["package_digest"].as_str().unwrap());
     ingest(&mut client, "full", "package_acceptance", params);
-    let second = client.call(
-        "export",
-        json!({"slug": "full", "package_dir": "second"}),
-    );
+    let second = client.call("export", json!({"slug": "full", "package_dir": "second"}));
     assert_eq!(first["package_digest"], second["package_digest"]);
     let report = validate(&mut client, "full");
-    assert_eq!(report["acceptance_states"]["independent_package_accepted"], true);
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        true
+    );
     assert_eq!(report["acceptance_states"]["package_integrity"], true);
     assert_eq!(report["acceptance_states"]["package_authenticity"], true);
     client.call(
@@ -2662,9 +2658,15 @@ fn unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it() {
         json!({"action": "update", "slug": "full", "name": "Changed project"}),
     );
     let report = validate(&mut client, "full");
-    assert_eq!(report["acceptance_states"]["independent_package_accepted"], false);
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false
+    );
     let third = client.call("export", json!({"slug": "full", "package_dir": "third"}));
     assert_ne!(third["package_digest"], second["package_digest"]);
     let report = validate(&mut client, "full");
-    assert_eq!(report["acceptance_states"]["independent_package_accepted"], false);
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false
+    );
 }

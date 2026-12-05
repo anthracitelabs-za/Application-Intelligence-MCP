@@ -255,7 +255,9 @@ impl Project {
         let current = read_project_json(&self.store.paths.root)?;
         let loaded = serde_json::to_vec(&self.info)?;
         if serde_json::to_vec(&current)? != loaded {
-            return Err(Error::conflict("project metadata changed during the operation"));
+            return Err(Error::conflict(
+                "project metadata changed during the operation",
+            ));
         }
         Ok(crate::ids::sha256_hex(&loaded))
     }

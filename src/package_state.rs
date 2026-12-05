@@ -76,7 +76,9 @@ pub(crate) fn record_export(
     ready: bool,
 ) -> Result<()> {
     if &snapshot(project)? != before {
-        return Err(Error::conflict("investigation changed during package export"));
+        return Err(Error::conflict(
+            "investigation changed during package export",
+        ));
     }
     let directory = directory
         .to_str()

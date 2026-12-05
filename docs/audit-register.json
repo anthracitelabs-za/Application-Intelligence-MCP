@@ -1434,7 +1434,7 @@
         "tests/acceptance_at.rs::at_18_exporting_an_unchanged_revision_is_deterministic"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794; test-only RED revision 054c90c7470aea8024ddcd8de284bd49d95e2a99 run 47486409517 quality job 145569017784: all three reproduction tests failed; other tests passed. Local SQLite migration exercised 27 trigger mutations and rollback/receipt isolation (exact SQL blob 34bf1e8675d9a0514c18bc28361b2c5c42908d60). GREEN remote CI pending. Legacy symmetric approval and OS-level race/atomicity limitations remain.",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794; test-only RED revision 054c90c7470aea8024ddcd8de284bd49d95e2a99 run 47486409517 quality job 145569017784: all three reproduction tests failed; other tests passed. Local SQLite migration exercised 27 trigger mutations and rollback/receipt isolation (exact SQL blob 34bf1e8675d9a0514c18bc28361b2c5c42908d60). GREEN remote CI pending. Legacy symmetric approval and OS-level race/atomicity limitations remain.; GREEN at e4368716dd429a20dc9181d6fd71d21f6521fc67, run 47486990802 quality 145570877735: 160 Rust tests passed, none failed/ignored, clippy clean. Formatting failed; exact runner hunks applied in next commit. Mandatory full workflow not yet green.",
       "remaining_limitations": "Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
@@ -2493,17 +2493,17 @@
       }
     ],
     "latest_pr_report": {
-      "run_id": 47483969794,
-      "artifact_id": 15917730931,
-      "sha256": "50ef982b89c22eaeea51460e34ca9f93497e9de23ed441fa21342db671347c48",
-      "requested_revision": "56d89f5c02cdfc6202541e07033e74429b641884",
-      "analysed_revision": "65937bed9931a62b27cf624683aff716f0d68156",
+      "run_id": 47486990865,
+      "artifact_id": 15918494423,
+      "sha256": "e2b7cdad8cbb462329cddb587a3acd599d134b6f6b2aa819e3ea37578270b60d",
+      "requested_revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+      "analysed_revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
       "report_complete": true,
       "requested_revision_analysed": false,
       "quality_gate": "ERROR",
-      "vulnerabilities": 5,
+      "vulnerabilities": 6,
       "bugs": 0,
-      "code_smells": 1
+      "code_smells": 8
     },
     "pr_issues": [
       {
@@ -2564,8 +2564,8 @@
         "key": "AaJEDkIuSZrswg0dELAF",
         "rule": "shell:S7688",
         "path": "scripts/setup-offline-vendor.sh",
-        "line": 53,
-        "scanner_status": "OPEN",
+        "line": null,
+        "scanner_status": "CLOSED",
         "engineering_disposition": "review_pending",
         "root_cause_id": null
       },
@@ -2577,6 +2577,87 @@
         "scanner_status": "OPEN",
         "engineering_disposition": "review_pending",
         "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf0",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 7,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOfz",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 7,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf1",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 8,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf2",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 18,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf3",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 23,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf4",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 32,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf5",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 32,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf6",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": 42,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJErRbdNbhlxoEKiOf7",
+        "rule": "githubactions:S8541",
+        "path": ".github/workflows/ci.yml",
+        "line": 42,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
       }
     ],
     "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
@@ -2585,7 +2666,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
+    "last_implementation_revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2615,6 +2696,10 @@
       {
         "revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
         "work": "REV-010 three test-only regressions failed on original implementation (CI 47486409517 quality 145569017784)."
+      },
+      {
+        "revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+        "work": "REV-010 three RED regressions and new deterministic metadata regression green, AT-18 corrected; all 160 Rust tests passed, clippy clean. Formatting only failed. Vendor and security passed."
       }
     ],
     "baseline_ci": {
@@ -2656,13 +2741,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Inspect fresh CI and fix fmt/compile/regression failures. Confirm all REV-010 regressions green; reconcile full package lifecycle and independent authority/trusted runner proofs. Address REV-011 honest cancellation and reference reconciliation. Do not refresh frozen acceptance manifest until genuine candidate freeze.",
+    "next_executable_action": "Check fresh CI after formatter correction. Continue REV-011 honest cancellation, transaction and commit status; complete independent signing/receipts and reference reconciliation; reconcile remaining scanner findings individually. Frozen benchmark candidate remains stale, independent acceptance not established.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
-      "work": "REV-010 current verified export identity, generation-bound approvals, metadata revision, deterministic package digest, re-verification and legacy fail-closed.",
-      "verification": "Actual RED established; local SQLite mutation tests passed; Rust GREEN compilation/tests pending."
+      "parent_revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+      "work": "Apply runner rustfmt hunks and preserve actual RED/GREEN evidence; no behavioral Rust changes.",
+      "verification": "Fresh mandatory CI required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2689,10 +2774,10 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
-      "run": 47484295618,
-      "job": 145562340096,
-      "rust_tests_passed": 156,
+      "revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+      "run": 47486990802,
+      "job": 145570877735,
+      "rust_tests_passed": 160,
       "rust_tests_failed": 0,
       "rust_tests_ignored": 0,
       "clippy": "success",
