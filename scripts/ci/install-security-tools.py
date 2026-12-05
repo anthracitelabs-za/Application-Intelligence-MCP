@@ -72,7 +72,7 @@ def install(tool: dict, destination: str) -> str:
                     target = os.path.join(destination, tool["name"])
                     with open(target, "wb") as handle:
                         shutil.copyfileobj(source, handle)
-                    os.chmod(target, 0o755)
+                    os.chmod(target, 0o700)
                     return target
     raise SystemExit(f"{tool['name']}: archive did not contain the expected binary")
 
