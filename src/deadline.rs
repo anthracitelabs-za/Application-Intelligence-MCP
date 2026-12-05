@@ -115,23 +115,33 @@ impl Deadline {
         let elapsed = self.elapsed();
         let reason = format!("deadline passed at {stage}");
         self.state.record_abort(reason.clone(), elapsed);
+        let pre_commit = !stage.starts_with("after-");
         Err(Error::new(
             ErrorCode::LimitExceeded,
-            format!(
-                "operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; \
-                 the transaction was dropped rather than committed, so nothing from \
-                 this call was written",
-                self.budget.as_secs(),
-                elapsed.as_millis()
-            ),
+            if pre_commit {
+                format!(
+                    "operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; \
+                     the transaction was dropped rather than committed, so nothing from \
+                     this call was written",
+                    self.budget.as_secs(),
+                    elapsed.as_millis()
+                )
+            } else {
+                format!(
+                    "operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; \
+                     work prior to this checkpoint may have already completed",
+                    self.budget.as_secs(),
+                    elapsed.as_millis()
+                )
+            },
         )
         .with_detail(serde_json::json!({
             "limit_name": "max_operation_seconds",
             "limit_value": self.budget.as_secs(),
             "observed_ms": elapsed.as_millis() as u64,
             "aborted_at": stage,
-            "rolled_back": true,
-            "committed_nothing": true,
+            "rolled_back": pre_commit,
+            "committed_nothing": pre_commit,
         })))
     }
 
