@@ -321,6 +321,11 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                                     format!(" ({recorded} recorded as fixture, contract test or imported output)")
                                 }
                             ));
+                        } else if !observing.iter().any(|r| !r.tool_version.trim().is_empty()) {
+                            g01_failures.push(format!(
+                                "discovery method '{}' has {tool} observing runs but none record a non-empty tool_version (REV-004)",
+                                method.as_str()
+                            ));
                         }
                     }
                 }
@@ -347,6 +352,11 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     // above are per-method by construction, so the only cross-method leniency to
     // reject is an obligation whose state is completed while its own method never
     // produced anything and no rationale explains the inversion.
+    if discovery_blockers > 0 {
+        g01_failures.push(format!(
+            "{discovery_blockers} open discovery blocker(s) remain unresolved (REV-004)"
+        ));
+    }
     let g01_passed = g01_failures.is_empty();
 
     // G02 — Investigation: all known inventory items accounted for and every
