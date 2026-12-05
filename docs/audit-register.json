@@ -2805,7 +2805,16 @@
         "note": "Before stage.rename, extraction now re-confines the destination and refuses if it exists; no pre-existing directory is removed or intentionally replaced. test_destination_created_at_publish_boundary_is_not_removed failed before and passes after a40f7b1e3b9ef76c21aa7b5205c002588feb81a5. Final rename still relies on trusted caller-owned parents excluding concurrent untrusted writers; this is not a claim that same-identity races are eliminated. Scanner status remains OPEN pending fresh exact-commit scan."
       }
     ],
-    "next_executable_action": "Obtain exact-HEAD stable Sonar analysis; review all five new S8707 flows individually, then verify remediation; original baseline findings still require disposition."
+    "next_executable_action": "Enable/run the SonarCloud analysis producer for arena/e62540c2-application-intelligence-mcp, then export and review all 118 baseline issues plus subsequent findings at the exact commit; current export-only workflow 47545968376 found no stable analysis for exact revision 05ed73d54a72973f75b7bb1617fa5af4d028ca68.",
+    "latest_exact_branch_export": {
+      "run_id": 47545968376,
+      "run_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47545968376",
+      "requested_revision": "05ed73d54a72973f75b7bb1617fa5af4d028ca68",
+      "workflow_conclusion": "success",
+      "annotation": "No stable analysis for the exact requested branch and revision.",
+      "analysis_or_issue_inventory": "not produced",
+      "engineering_disposition": "No Sonar finding statuses or dispositions changed; no new exact-revision scan evidence."
+    }
   },
   "remediation_checkpoint": {
     "observed_at_utc": "2026-12-05",
@@ -3177,6 +3186,27 @@
         "role_bundles": "failure at generation/recording because reconstruction-agent CONTAINERFILE hash 3d37cc9e7ce1 differs from frozen candidate efbf4ff10b2c; output correctly marked ineligible for candidate proof or independent acceptance"
       },
       "independent_acceptance": "not established"
+    },
+    "latest_active_branch_ci_05ed73d": {
+      "revision": "05ed73d54a72973f75b7bb1617fa5af4d028ca68",
+      "run_id": 47545336390,
+      "run_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47545336390",
+      "conclusion": "failure only at benchmark-apparatus frozen-candidate verification; vendor, security, quality (including benchmark regression tests, format, Clippy, all Rust tests), upstream and release-rehearsal passed; release matrix skipped"
+    },
+    "platform_rehearsal_b52982e": {
+      "revision": "b52982e1de78efff4b402331b974102ad1fb7af4",
+      "run_id": 47543625520,
+      "run_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47543625520",
+      "success_targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc"
+      ],
+      "macos_x86_64": "queued; no result",
+      "macos_aarch64": "cancelled before start; no result",
+      "packaging": "skipped because the required matrix is not complete",
+      "scope_note": "Platform evidence is from the source-equivalent benchmark-harness revision, not a full current-HEAD matrix; no macOS result is claimed."
     }
   }
 }
