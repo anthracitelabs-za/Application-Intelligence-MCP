@@ -492,6 +492,7 @@ impl ApplicationIntelligence {
             )?;
             Ok(json!({
                 "package_dir": report.package_dir,
+                "package_digest": report.package_digest,
                 "files": report.files,
                 "total_bytes": report.total_bytes,
                 "ready": report.ready,
