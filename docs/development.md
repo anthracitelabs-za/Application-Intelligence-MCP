@@ -50,47 +50,31 @@ and [REA](https://github.com/morluto/rea) skills alongside it.
 
 Normal installations resolve dependencies from crates.io and need nothing from this section.
 
-This repository is also developed in a sandbox that can reach GitHub but not crates.io. To
-keep that environment building, the CI `vendor` job publishes an exact dependency archive to
-the `vendor-deps` branch, and local builds consume it. The archive is bound to the
-`Cargo.lock` it was produced from (the publisher writes `cargo-lock.digest`), so a stale
-archive is rejected rather than silently used.
+The required dependency set is addressed by the SHA-256 of the reviewed Cargo.lock.
+Ordinary CI uses read-only repository permissions and verifies the existing
+`vendor-deps-<lock digest>` tag against the checkout's Cargo.lock and independent
+reviewed vendor.lock.json. A missing tag fails the job. It is not permission to
+republish or force-update any branch.
 
-Every crate in `vendor/` is a real registry crate: `Cargo.lock` records the registry
-checksum for all 125 of them, and `vendor.lock.json` records the archive and content
-digest of each. No crate is patched onto a local path, so no dependency is exempt from
-verification.
-
-```
-git fetch origin vendor-deps
-mkdir -p .cargo
-# The archive is published in parts (GitHub rejects blobs above ~100 MB).
-parts=$(git show FETCH_HEAD:vendor-deps.zip.parts)
-: > /tmp/vendor-deps.zip
-for i in $(seq 0 $((parts - 1))); do
-  git show "FETCH_HEAD:vendor-deps.zip.part$(printf '%03d' "$i")" >> /tmp/vendor-deps.zip
-done
-python3 -c 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(".")' /tmp/vendor-deps.zip
-python3 scripts/ci/verify-vendor.py --strict
-cat > .cargo/config.toml <<'EOF'
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "vendor"
-
-[net]
-offline = true
-EOF
-cargo build --offline
+```sh
+bash scripts/ci/checkout-vendor.sh
+cargo build --locked --offline
 ```
 
-`vendor/` and `.cargo/config.toml` are git-ignored: they are build inputs, not sources.
-After changing `Cargo.toml`, push and let the `vendor` job republish; then repeat the block
-above.
+The shared consumer assembles bounded chunks in a private directory, extracts only
+into private staging, rejects any top-level object except vendor/, verifies the
+complete crate inventory and archive/content digests, then publishes vendor/ without
+replacing existing data. An existing vendor/ is strictly reverified.
 
-`scripts/setup-offline-vendor.sh` performs exactly this, including installing a Rust
-toolchain from the GitHub-hosted archive when `rustc` is absent.
+For a genuinely new lockfile, a maintainer must prepare the locked registry dependency
+set in a separately controlled trusted environment, review and commit the corresponding
+vendor.lock.json, and verify the vendored files against it. The maintainer-only
+`scripts/ci/publish-vendor.py 0 <reviewed-base-commit>` can create a new immutable tag
+using an explicitly provisioned authorized token; it does not update existing refs.
+No PR workflow invokes it. Protect dependency tags against deletion or mutation.
+The existing vendor-deps branch remains historical and is not merged into application
+history. The local offline toolchain bootstrap still requires independent authenticity
+review; dependency verification does not establish toolchain authenticity.
 
 ## Upstream verification
 
@@ -111,15 +95,14 @@ re-validating the adapters.
 
 | Job | Purpose |
 |---|---|
-| `vendor` | fetch crates, vendor them, publish the archive and refresh `vendor.lock.json` |
+| `vendor` | read-only materialization and strict verification of reviewed dependency tag |
 | `quality` | fmt, clippy (`-D warnings`), unit tests, protocol tests |
 | `security` | cargo-audit, cargo-deny, CycloneDX SBOM via Syft |
 | `upstream` | pinned upstream clones, contract tests, REA and Unwind verification |
 | `release` | on `v*` tags: cross-platform release binaries |
 
-This environment cannot download step logs, so the `vendor` job publishes its log to the
-`vendor-deps` branch as `vendor-log.txt`, and every upstream script also emits GitHub
-check-run annotations.
+GitHub Actions retains the workflow logs. Dependency publication is separate from
+ordinary build and test execution; no build job has publication authority.
 
 ## Architecture notes for contributors
 

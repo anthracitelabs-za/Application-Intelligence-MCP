@@ -161,11 +161,11 @@ class VerifyVendor(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("content digest", result.stderr)
 
-    def test_an_unrecorded_archive_digest_is_reported(self) -> None:
+    def test_an_unrecorded_archive_digest_is_refused(self) -> None:
         self.write_register({"demo 1.2.3": {"archive": None, "content": self.entry()["content"]}})
         result = self.run_verifier("--strict")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no published-archive digest yet", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no published-archive digest yet", result.stderr)
 
     def test_an_empty_register_is_refused(self) -> None:
         self.write_register({})

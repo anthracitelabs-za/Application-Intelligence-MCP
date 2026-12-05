@@ -17,6 +17,7 @@ pub mod integrations;
 pub mod limits;
 pub mod mcp;
 pub mod model;
+mod package_state;
 pub mod project;
 pub mod search;
 pub mod store;

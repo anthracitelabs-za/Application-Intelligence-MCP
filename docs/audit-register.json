@@ -121,7 +121,7 @@
         "§13"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "`excluded` and `inaccessible` artifacts needed no recorded approval, so omitting evidence looked like a decision.",
       "remediation": "Both require a recorded approval; `unapproved_exclusions` is measured in G08.",
       "implementation_refs": [
@@ -133,9 +133,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "quality job",
-      "remaining_limitations": "",
+      "remaining_limitations": "Alias-related REV-004: generic discovery transitions and direct ingestion do not yet demonstrate one persisted authorization relationship.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete authoritative discovery authorization and G01 verification under REV-004."
     },
     {
       "id": "AUD-006",
@@ -279,7 +280,7 @@
         "§13"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "The artifact copy honoured the disclosure decision, but only the artifact copy. `knowledge.jsonl` carries every record's body, and an evidence record's `observation` is free text the investigating agent writes, so it can quote the withheld bytes; `raw` can carry the upstream payload that contains them verbatim. Listing a hash as withheld while shipping the content inside a neighbouring record is disclosure with extra steps. Separately, a decision could be recorded by any caller without an authority check, so neither direction of the decision was the owner's.",
       "remediation": "A disclosure decision now requires the owner's bound token, so release and suppression are both the owner's (REV-002, shared with AUD-021). At export, every evidence record whose artifact is not released has its observation replaced with a statement that it was withheld and its `raw` payload dropped; provenance — tool, version, locator, hash, limitations — is kept so the receiving party can see the package is incomplete. The withheld set is the complement of the disclosed set, so an artifact nobody decided about is treated as withheld.",
       "implementation_refs": [
@@ -295,9 +296,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "ci run 47405577296 at e68662b, quality green. Locally the regression fails with knowledge.jsonl named when the redaction is reverted, and passes with it.",
-      "remaining_limitations": "Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.",
+      "remaining_limitations": "Alias-related REV-002: evidence-observation redaction alone does not establish full derived-record disclosure enforcement.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete REV-002 across all exported representations."
     },
     {
       "id": "AUD-013",
@@ -492,7 +494,7 @@
         "§12"
       ],
       "severity": "critical",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "The approver was a free-text string the investigating agent wrote, so an agent could approve the reduction of its own audit scope. The first correction required a token derived from `<workspace>/.approval-key`, but that key lived inside the directory the investigated agent is given: the separation rested on no tool returning the file, which constrains the tool surface and not access. An agent with a shell, a file-reading connector or a workspace backup held the authority. The token was also workspace-wide, so one signed approval covered every future exclusion, and artifact disclosure had no authority check at all.",
       "remediation": "Approval keys live in the owner's per-user configuration directory, outside any workspace ($AI_MCP_APPROVAL_HOME, else XDG_CONFIG_HOME or APPDATA), 0600 on Unix and icacls-restricted on Windows, created only by `approval init` in the owner's terminal. A token is SHA-256 over a domain-separated, length-prefixed canonical binding of project, action, subject and reference build, compared in constant time. `approval rotate` is the revocation primitive. Scope approvals and artifact disclosure both require a bound token; readiness and export accept only rows whose token_verified flag is set, so a row written before signing is history rather than authority. Project creation no longer mints a key: the trust root is not established by the party it constrains.",
       "implementation_refs": [
@@ -511,9 +513,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "ci run 47405577296 at e68662b: quality job green (fmt, clippy --all-targets -D warnings, full suite), upstream and benchmark-apparatus green. Local: 148 tests passed, 0 failed.",
-      "remaining_limitations": "The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.",
+      "remaining_limitations": "Alias-related REV-001: same-identity verifier can read the symmetric secret, so application-level no-mint behavior is not independent authority isolation.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete REV-001 and independently verify separate authority."
     },
     {
       "id": "AUD-022",
@@ -962,7 +965,7 @@
       "status": "partially_fixed",
       "verification": "regression_verified",
       "root_cause": "max_operation_seconds was parsed, validated and displayed but never read. A first fix compared elapsed time after a synchronous body returned and reported the result as a timeout, which is detection: the work had already committed. That was rejected as not satisfying the requirement.",
-      "remediation": "Cooperative checkpoints. Handlers receive a Deadline and call check() before starting a write and again before committing; a failed checkpoint returns LimitExceeded, which unwinds through the normal error path so the SQLite transaction is dropped rather than committed. The error carries cancelled, rolled_back, committed_nothing and aborted_at. Checkpoints are wired into ingest, validate, export and verify_package.",
+      "remediation": "Distinguish explicit pre-work rejection, generic checkpoint, interrupt request and actual handler result; remove unsupported rollback assertions; enforce response budgets on late completion; serialize the abandoned-session check with execution; interrupt selected read and write SQL paths.",
       "implementation_refs": [
         "src/mcp.rs",
         "tests/resource_limits.rs",
@@ -972,12 +975,16 @@
         "a_deadline_checkpoint_aborts_before_the_write_commits",
         "a_deadline_abort_reports_where_it_stopped",
         "a_generous_deadline_does_not_abort_a_normal_call",
-        "committed_data_survives_a_later_abort"
+        "committed_data_survives_a_later_abort",
+        "checkpoint_after_committed_work_does_not_claim_rollback",
+        "watchdog_request_does_not_turn_completed_write_into_rollback",
+        "late_completion_still_enforces_response_budget"
       ],
       "revert_check": "verified by ignoring the ingest checkpoint: the abort test fails",
-      "ci_evidence": "resource_limits suite, 11 tests, run in the quality job of CI run 47062265283",
-      "remaining_limitations": "Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.",
-      "independent_acceptance": "not_independently_accepted"
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.; GREEN regression execution at 476d82fab525b2b7d882b4b0654b2f51114dfbf1, run 47488219350 job 145574805715: 163 Rust tests passed, clippy clean; formatting only failed. Exact formatter hunks applied.",
+      "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "next_executable_action": "Verify production correction in CI, then track exact durable mutation/publication outcomes and cumulative budgets."
     },
     {
       "id": "AUD-042",
@@ -1071,7 +1078,7 @@
         "§19"
       ],
       "severity": "medium",
-      "status": "fixed",
+      "status": "partially_fixed",
       "verification": "regression_verified",
       "root_cause": "Acceptance evidence had no candidate to attach to. Artifacts, ground truth and toolchain could change between a run and its review with nothing recording that they had, so a result could not be tied to what produced it.",
       "remediation": "acceptance/freeze.py records the commit and tree, 19 artifacts with sha256, five upstream revisions, toolchain versions and the acceptance configuration, sealed with a digest. --verify re-derives everything and fails on any change, including a dirty tree.",
@@ -1084,8 +1091,9 @@
       ],
       "revert_check": "verified by tampering with a ground-truth file and by changing freeze.py",
       "ci_evidence": "local run: frozen candidate verified, 19 artifacts",
-      "remaining_limitations": "Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.",
-      "independent_acceptance": "not_independently_accepted"
+      "remaining_limitations": "The frozen-candidate verifier correctly fails run 47478767737: Containerfile and provisioning digests differ from the frozen manifest. The role distributor has now also changed. Do not update the frozen manifest merely to make CI pass.",
+      "independent_acceptance": "not_independently_accepted",
+      "next_executable_action": "Freeze a clean, verified exact candidate after critical trust remediation; independently authenticate the frozen identities."
     },
     {
       "id": "AUD-047",
@@ -1127,7 +1135,7 @@
         "§19"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "verification": "operationally_verified",
       "independent_acceptance": "not_independently_accepted",
       "root_cause": "The Containerfile was written from memory. Three of its pins were wrong: Java 21 against Ghidra's declared application.java.min=25, Ghidra 11.3.2 which does not exist, and Node 22.23.4 in a release line that entered maintenance in October 2025. Environment verification searched Ghidra's output for its own name, which a broken installation also prints. Provisioning assumed the MCP binary was built. The maintainer README documented evaluator flags that do not exist. None of this could be discovered without building the image, and the development sandbox has no container runtime, so it never was.",
@@ -1148,7 +1156,507 @@
       ],
       "revert_check": "each image defect was reproduced by the workflow run before its fix",
       "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796.",
-      "remaining_limitations": "This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role."
+      "remaining_limitations": "Acceptance image build succeeds but non-root runtime Rustup tries to write /usr/local/rustup/tmp and fails in both mandatory acceptance jobs; role isolation and independent execution remain outstanding.",
+      "next_executable_action": "Provision complete pinned toolchain at image construction and writable per-user build cache; run non-root chain and role bundles."
+    },
+    {
+      "id": "REV-001",
+      "title": "Approval-authority isolation",
+      "spec_refs": [
+        "§12.4",
+        "AT-12",
+        "AUD-021"
+      ],
+      "severity": "critical",
+      "status": "partially_fixed",
+      "root_cause": "Moving approval credentials outside the workspace does not prevent same-OS-user access or credential ingestion via artifact APIs, and symmetric verification shares key material.",
+      "remediation": "Approval keys reside outside workspace in AI_MCP_APPROVAL_HOME with 0700/0600 permissions; Store::add_artifact now unconditionally rejects ingesting any file inside approval_root(); tokens bind project, action, subject, and reference_build. Review-only dependency resolution for exact Ed25519-dalek 3.0.0 upstream commit 07bef73ff85998a206cd2cea7f2605c801d0d1c9. No production manifest/lock change or vendor publication. Review apparatus rejects changes to retained crate pins and emits candidate registry checksums, content digests, licenses and delta for independent review.",
+      "implementation_refs": [
+        "src/approval.rs",
+        "src/store.rs",
+        "src/ingest.rs",
+        "scripts/ci/prepare_approval_deps.py",
+        ".github/workflows/approval-dependency-review.yml"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs",
+        "tests/readiness_gates.rs",
+        "scripts/ci/test_prepare_approval_deps.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17; local review-apparatus tests 3/3 passed against exact blobs dc3871faa063901715247487721b270f357e20b7 and 2bcdb4f55cd1d2c447b5a00693c0a12af9429eea; hosted review workflow 47493907830 / 145592579075 passed; artifact 15921757923 SHA-256 a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23 verified; 125 retained pins unchanged, 10 additions, none removed. Review lock SHA-256 4ab044ca5f06904c2ac34899cb812dcfdcb47d63e8afdb7c5a4932a18677dd63; independent source, vulnerability and licence review outstanding.",
+      "remaining_limitations": "Asymmetric verification-only credentials, protected authority provisioning, expiry/replay/revocation and OS identity isolation are mandatory unresolved implementation/deployment requirements.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Review the exact dependency candidate artifact (registry checksums, source/licence and RustSec), obtain specific maintainer authorization before immutable vendor publication; implement verification-only authority and epoch-bound receipts. Continue unrelated remediation meanwhile.",
+      "related_identifiers": [
+        "AUD-021"
+      ]
+    },
+    {
+      "id": "REV-002",
+      "title": "Artifact disclosure and information leakage",
+      "spec_refs": [
+        "§12.4",
+        "AT-12",
+        "AUD-012"
+      ],
+      "severity": "critical",
+      "status": "partially_fixed",
+      "root_cause": "ArtifactDisclosure tokens bound only to sha256 without binding the decision ('disclose' vs 'withhold'), allowing a withhold token to authorize disclosure.",
+      "remediation": "src/ingest.rs::disclosure now binds ApprovalBinding.subject to '{decision}:{sha256}', and src/store.rs::artifact_disclosure verifies the stored canonical binding commits to the exact decision before releasing bytes.",
+      "implementation_refs": [
+        "src/ingest.rs",
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs::an_artifact_is_not_exported_without_a_disclosure_decision"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "Decision-specific artifact authorization is retained; structured binding verification and restricted derived-record disclosure across exported representations remain mandatory. Free-text semantic leakage requires an independently controlled review boundary.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Implement complete structured approval verification and review evidence, claims, requirements, contracts, tasks, names, metadata, Markdown, JSONL, raw output and fixtures.",
+      "related_identifiers": [
+        "AUD-012"
+      ]
+    },
+    {
+      "id": "REV-003",
+      "title": "Trusted execution provenance",
+      "spec_refs": [
+        "AT-16",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Store::record_verdict had a SQL column/value mismatch (13 columns vs 10 placeholders) and execution receipts require stronger runner/input/output binding.",
+      "remediation": "Fixed Store::record_verdict to bind runner_id, environment, and test_revision (?11..?13) in verdicts table.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit cf4669e",
+      "remaining_limitations": "Persisted runner fields do not establish trustworthy execution. Authenticated receipts, current failure precedence, replay and mixed-build prevention remain required.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Implement trusted runner receipt validation and test actual verdict mutation and AT-16/AT-20 gates."
+    },
+    {
+      "id": "REV-004",
+      "title": "Discovery and upstream execution integrity",
+      "spec_refs": [
+        "G01",
+        "§12.1"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
+      "remediation": "Hardened G01 in src/validate.rs (requires observing upstream runs with non-empty tool_version, fails on open discovery_blockers), hardened src/ingest.rs (requires owner approval_token for authorised_exclusion), and closed PR3-003 in src/store.rs::set_status (blocks generic status transitions of Obligation records to authorised_exclusion without scope approval). Consolidated discovery exclusions and not-applicable decisions through persisted record/decision/reference-bound scope approvals at storage; G01 checks the same persisted binding. Failed, blocked and unattributed reported upstream runs no longer satisfy observation predicate.",
+      "implementation_refs": [
+        "src/validate.rs",
+        "src/ingest.rs",
+        "src/store.rs",
+        "src/model.rs",
+        "src/mcp.rs"
+      ],
+      "reproduction_test": [
+        "tests/upstream_contract.rs",
+        "tests/readiness_gates.rs::discovery_scope_requires_persisted_decision_for_current_reference",
+        "tests/readiness_gates.rs::failed_or_unattributed_upstream_runs_do_not_satisfy_discovery"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47472483657 (quality, security, vendor green); commits d775fd0, 80a369e, 45fd4b4, 6623eba; continuation regression tests authored but not yet executed (no local Rust toolchain). Exact candidate CI required.",
+      "remaining_limitations": "Persisted scope approval and direct ingestion are not yet demonstrated to share one authoritative authorization relationship; G01 and upstream observation provenance remain unresolved.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Unify storage authorization and provenance, including stale/failed/not-applicable observations and alternative mutation paths.",
+      "related_identifiers": [
+        "AUD-005",
+        "AUD-022",
+        "AUD-025"
+      ]
+    },
+    {
+      "id": "REV-005",
+      "title": "Comprehensive filesystem confinement",
+      "spec_refs": [
+        "§11",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Workspace::confine lexical traversal check computed depth against the full joined path rather than relative to workspace root, and did not reject NUL bytes explicitly.",
+      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks. Reject archive symlinks and special files before open; nonblocking/no-follow flags where available; verify opened file identity, type and size. Vendor materializer preserves archive pathname rather than resolving away symlinks. Extractor now requires trusted caller-owned source and destination roots, rejects lexical escapes and linked parents, bounds ordinary ZIP directory before parsing, permits only stored/deflated members, copies a private bounded snapshot and optionally verifies the expected SHA-256. Distributor and vendor materializer call it directly; proof refuses mismatched archives or known-invalid candidate and passes a minimized environment. Distribution output must be new/empty, uses private stages and exclusive creation, and refuses mismatched frozen artifacts rather than reporting completion.",
+      "implementation_refs": [
+        "src/project.rs",
+        "acceptance/extract-bundle.py",
+        "acceptance/distribute.py",
+        ".github/workflows/ci.yml",
+        "acceptance/extract_bundle.py",
+        "scripts/ci/materialize-vendor.py",
+        ".github/workflows/acceptance-environment.yml",
+        "acceptance/freeze.py"
+      ],
+      "reproduction_test": [
+        "src/project.rs",
+        "tests/mcp_protocol.rs",
+        "scripts/ci/test_role_extraction.py",
+        "scripts/ci/test_role_extraction.py::test_fifo_archive_refused_without_waiting_for_writer",
+        "scripts/ci/test_role_extraction.py::test_symlink_archive_refused",
+        "scripts/ci/test_materialize_vendor.py::test_symlink_archive_refused",
+        "scripts/ci/test_distribution_proof.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.; Hosted GREEN exact f2648fdd010713479c909ac3d098f93736171c07 run 47493320097 quality 145590798275: 15 extraction, 3 distribution proof, 15 vendor verifier, 7 vendor materialization, 17 release workflow, 169 Rust tests, clippy and formatting passed. Vendor, security, upstream and release rehearsal passed.",
+      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN verified; exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Verify hosted proof regressions, full vendor and quality checks; verify scanner exact revision. Complete independently authenticated archive identity and OS boundary enforcement.",
+      "last_verified_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7"
+    },
+    {
+      "id": "REV-006",
+      "title": "Authenticated Build Package identity",
+      "spec_refs": [
+        "§13",
+        "AT-13",
+        "AT-19"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Package verification checked only internal checksums.json consistency without exposing a deterministic package_digest or distinguishing internal consistency from external authenticity.",
+      "remediation": "ExportReport and MCP export return deterministic package_digest = SHA-256(checksums.json); verify_package_with_identity separates intact from authentic; MCP validate exposes expected_digest.",
+      "implementation_refs": [
+        "src/export.rs",
+        "src/mcp.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev006_package_identity_distinguishes_internal_consistency_from_authenticity"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 9d873fb, 2d18f17, 4c48da9",
+      "remaining_limitations": "Internal digest and expected-digest matching are retained; authenticated producer-to-consumer handoff and independently provisioned trust remain mandatory.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Bind package digest, candidate, reference and investigation revision to authenticated producer and verify out-of-band trust."
+    },
+    {
+      "id": "REV-007",
+      "title": "Fail-closed package verification",
+      "spec_refs": [
+        "§13",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "verify_package used `if let Ok(entries) = walk_files(&root)` (failing open on enumeration errors), followed symlinks via entry.metadata(), lacked depth/file-count bounds, and exempted nested `build-package/`.",
+      "remediation": "Replaced with fail-closed walk_files_bounded (depth <= 16, files <= 100,000) using symlink_metadata to reject symlinks and non-regular filesystem objects, removed the build-package/ exemption, and recorded enumeration errors as verification failures.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev007_verify_package_fails_closed_on_nested_build_package_and_symlinks"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "Fail-closed inventory enumeration is retained; complete manifest, directory, file, bytes, schema and deadline budgets remain required.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Enforce budgets before parsing and hashing, with production verifier adversarial tests."
+    },
+    {
+      "id": "REV-008",
+      "title": "Safe export and replacement",
+      "spec_refs": [
+        "§13",
+        "AT-13"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "ensure_replaceable treated any directory containing a generic manifest.json as replaceable and did not block exporting into another investigation project under projects/.",
+      "remediation": "ensure_replaceable now blocks any path under projects/ except the current project's own build-package, and parses manifest.json to require schema=='application-intelligence/build-package@1' and project==<current slug>.",
+      "implementation_refs": [
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::rev008_generic_manifest_and_other_projects_are_protected_from_export_replacement"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
+      "remaining_limitations": "Editable package manifest ownership is not an authenticated replacement authorization. Dedicated export-root confinement, publication concurrency and recovery remain required.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Implement authenticated replacement and staged publication; exercise interruptions at each boundary."
+    },
+    {
+      "id": "REV-009",
+      "title": "Cross-platform credential security",
+      "spec_refs": [
+        "§12.4",
+        "AUD-021"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Windows RtlGenRandom FFI block in src/approval.rs used `extern \"system\"` instead of Rust 2024 `unsafe extern \"system\"`, causing x86_64-pc-windows-msvc builds to fail.",
+      "remediation": "Updated src/approval.rs to `unsafe extern \"system\"`; verified x86_64-pc-windows-msvc build and tests pass in Platform rehearsal.",
+      "implementation_refs": [
+        "src/approval.rs"
+      ],
+      "reproduction_test": [
+        "src/approval.rs"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "Platform rehearsal runs 47439463427 and 47441444413 (build x86_64-pc-windows-msvc: success); commit cf4669e",
+      "remaining_limitations": "Windows compilation was verified historically, but approval lifecycle, ACL enforcement, identity separation, rotation/revocation and filesystem recovery are not established.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified",
+      "next_executable_action": "Execute functional Windows lifecycle and adversarial tests, not only compilation."
+    },
+    {
+      "id": "REV-010",
+      "title": "Independent acceptance semantics",
+      "spec_refs": [
+        "G01",
+        "G08",
+        "AT-19",
+        "AT-20"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
+      "remediation": "Added AcceptanceStates to ValidationReport separating all 7 lifecycle states and added signed, attributable package_acceptance action in src/ingest.rs bound to package_digest and reference_build (automatically invalidated on reference-version transition). Implemented current-export receipt, monotonic canonical content generation with transactional triggers, project metadata binding, exact byte re-verification, approval proof and fail-closed legacy metadata handling; exclude acceptance from canonical export content. Require ready export and exact approved digest.",
+      "implementation_refs": [
+        "src/export.rs",
+        "src/validate.rs",
+        "src/package_state.rs",
+        "src/migrations/0013_package_identity.sql",
+        "src/project.rs",
+        "src/store.rs",
+        "src/ingest.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs",
+        "tests/readiness_gates.rs::package_acceptance_rejects_a_signed_but_never_exported_digest",
+        "tests/readiness_gates.rs::package_acceptance_is_revoked_by_a_same_reference_rename",
+        "tests/readiness_gates.rs::package_acceptance_rechecks_published_bytes_and_rejects_drafts",
+        "tests/readiness_gates.rs::unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it",
+        "tests/acceptance_at.rs::at_18_exporting_an_unchanged_revision_is_deterministic"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794; test-only RED revision 054c90c7470aea8024ddcd8de284bd49d95e2a99 run 47486409517 quality job 145569017784: all three reproduction tests failed; other tests passed. Local SQLite migration exercised 27 trigger mutations and rollback/receipt isolation (exact SQL blob 34bf1e8675d9a0514c18bc28361b2c5c42908d60). GREEN remote CI pending. Legacy symmetric approval and OS-level race/atomicity limitations remain.; GREEN at e4368716dd429a20dc9181d6fd71d21f6521fc67, run 47486990802 quality 145570877735: 160 Rust tests passed, none failed/ignored, clippy clean. Formatting failed; exact runner hunks applied in next commit. Mandatory full workflow not yet green.",
+      "remaining_limitations": "Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Replace basic acceptance record checks with independently authenticated revision-bound decision validation."
+    },
+    {
+      "id": "REV-011",
+      "title": "Cancellation and resource enforcement",
+      "spec_refs": [
+        "§11"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
+      "remediation": "Distinguish explicit pre-work rejection, generic checkpoint, interrupt request and actual handler result; remove unsupported rollback assertions; enforce response budgets on late completion; serialize the abandoned-session check with execution; interrupt selected read and write SQL paths.",
+      "implementation_refs": [
+        "src/deadline.rs",
+        "src/limits.rs",
+        "src/export.rs"
+      ],
+      "reproduction_test": [
+        "tests/resource_limits.rs",
+        "src/deadline.rs::tests::sqlite_interrupt_guard_interrupts_long_running_query",
+        "checkpoint_after_committed_work_does_not_claim_rollback",
+        "watchdog_request_does_not_turn_completed_write_into_rollback",
+        "late_completion_still_enforces_response_budget"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.; GREEN regression execution at 476d82fab525b2b7d882b4b0654b2f51114dfbf1, run 47488219350 job 145574805715: 163 Rust tests passed, clippy clean; formatting only failed. Exact formatter hunks applied.",
+      "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Verify production correction in CI, then track exact durable mutation/publication outcomes and cumulative budgets.",
+      "related_identifiers": [
+        "AUD-041"
+      ]
+    },
+    {
+      "id": "REV-012",
+      "title": "Atomic reference-version transitions",
+      "spec_refs": [
+        "AT-17",
+        "AUD-008"
+      ],
+      "severity": "medium",
+      "status": "partially_fixed",
+      "root_cause": "Reference-build updates executed invalidate_records, set_meta, and invalidate_verdicts as three separate non-transactional SQLite statements.",
+      "remediation": "Store canonical project metadata in SQLite; commit reference build, dependent invalidation, canonical description and custom fields together. Treat project.json as a recoverable projection; adopt legacy metadata using the committed database reference, refuse missing database and mismatched identity. Record projection failure after a committed transaction truthfully. Invalidate all existing non-result findings and current verdicts on actual reference transition, including unbound observations.",
+      "implementation_refs": [
+        "src/store.rs",
+        "src/mcp.rs",
+        "src/project.rs",
+        "tests/acceptance_at.rs"
+      ],
+      "reproduction_test": [
+        "tests/acceptance_at.rs::at_17_a_reference_version_change_marks_findings_for_revalidation",
+        "reference_transition_recovers_after_database_commit_before_json_publish",
+        "project_reopens_when_metadata_projection_is_missing",
+        "first_reference_declaration_invalidates_unbound_findings",
+        "reference_update_rolls_back_when_canonical_metadata_write_fails",
+        "projection_failure_reports_committed_metadata_and_recovers_on_reopen",
+        "legacy_metadata_adoption_prefers_committed_sqlite_reference"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; RED at 918e9dd9e98d3bffae7e2e8ca8333d5f3ede2044, CI 47489967099 quality 145580305839: all three new regressions failed; 163 existing Rust tests passed; Clippy clean, one test formatter hunk. GREEN pending.; GREEN at 5676594682a0b6b2e4483cc2b6183db835acbde7, run 47490336566 quality job 145581437928: all 169 Rust tests passed, clippy clean, formatting only failed. Nine exact rustfmt hunks applied.; mandatory quality, vendor and security green on formatter-corrected 4988458d51700bf69118c1f0f8838ed1bb3f70bd run 47490600497 job 145582343514.",
+      "remaining_limitations": "Canonical SQLite metadata and recoverable projection implemented; Six regressions and mandatory quality verified. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Verify restart/rollback/projection regression tests; complete reference-epoch binding and reject stale receipts and replay."
+    },
+    {
+      "id": "REV-013",
+      "title": "Artifact ingestion integrity",
+      "spec_refs": [
+        "§12.4",
+        "AT-12"
+      ],
+      "severity": "medium",
+      "status": "partially_fixed",
+      "root_cause": "Content-addressed ingestion required atomic streaming, corruption detection, and staging cleanup.",
+      "remediation": "Preserved atomic streaming and content-addressed verification in Store::add_artifact.",
+      "implementation_refs": [
+        "src/store.rs"
+      ],
+      "reproduction_test": [
+        "tests/export_safety.rs::a_corrupted_store_entry_is_refused_rather_than_recorded"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (quality)",
+      "remaining_limitations": "Single-pass atomic artifact ingestion is retained; concurrent corruption/interruption recovery, orphan cleanup and cross-platform atomicity are not yet established.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "regression_verified",
+      "next_executable_action": "Exercise production concurrent ingestion, interrupted promotion and recovery on supported platforms."
+    },
+    {
+      "id": "REV-014",
+      "title": "Performance and scalability",
+      "spec_refs": [
+        "§11"
+      ],
+      "severity": "medium",
+      "status": "open",
+      "root_cause": "Large-scale profiling at 10k-500k records has not yet been executed.",
+      "remediation": "Query plan regression tests pass; large-scale benchmark profiling remains outstanding.",
+      "implementation_refs": [
+        "tests/query_plans.rs"
+      ],
+      "reproduction_test": [
+        "tests/query_plans.rs"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762 (query_plans: 3 passed)",
+      "remaining_limitations": "10k-500k record scalability benchmarks remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-015",
+      "title": "Repository governance",
+      "spec_refs": [
+        "§11"
+      ],
+      "severity": "medium",
+      "status": "blocked",
+      "root_cause": "Branch protection and release-tag governance require maintainer-level repository administration.",
+      "remediation": "Maintainer-dependent external governance configuration.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "maintainer-governance-check (external)"
+      ],
+      "revert_check": "not_verified",
+      "ci_evidence": "CI run 47455977762",
+      "remaining_limitations": "Requires maintainer authorization to apply branch protection and tag rules.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "not_verified"
+    },
+    {
+      "id": "REV-016",
+      "title": "CI failure enforcement",
+      "spec_refs": [
+        "§11",
+        "AUD-001"
+      ],
+      "severity": "critical",
+      "status": "partially_fixed",
+      "root_cause": "Defective .conclusion checks masked failures in continue-on-error steps.",
+      "remediation": "Corrected in 47c7e17438b5a574d9900b8a5bc88bf3f97dda18 to check .outcome; operationally verified when CI runs 47441444433 and 47443363115 failed quality on formatting/test failures and CI run 47455977762 passed all mandatory jobs.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_workflow_yaml.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "Negative controls: runs 47441444433, 47443363115 (failed quality); positive control: run 47455977762 (all green)",
+      "remaining_limitations": "Historical raw-step enforcement is retained. Current mandatory CI failure, cancellation, unexpected-skip and invalid/missing-artifact negative controls have not all been executed.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified",
+      "next_executable_action": "Verify mandatory failure controls through isolated negative-control workflows and complete test discovery."
+    },
+    {
+      "id": "REV-017",
+      "title": "Generated build artifacts",
+      "spec_refs": [
+        "§11"
+      ],
+      "severity": "medium",
+      "status": "fixed",
+      "root_cause": "Tracked binaries under dist/ were previously committed.",
+      "remediation": "Verified zero tracked files under dist/ and preserved anchored /dist/ rule in .gitignore.",
+      "implementation_refs": [
+        ".gitignore"
+      ],
+      "reproduction_test": [
+        "git ls-files dist/ (empty)"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "git ls-files dist/ empty; CI run 47455977762 (release-rehearsal green)",
+      "remaining_limitations": "",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified"
+    },
+    {
+      "id": "REV-018",
+      "title": "Release-rehearsal artifact provenance",
+      "spec_refs": [
+        "§11",
+        "§13"
+      ],
+      "severity": "high",
+      "status": "partially_fixed",
+      "root_cause": "Release rehearsal needed mandatory artifact existence checks, checksums, and SBOM retention.",
+      "remediation": "Verified release-rehearsal job passes end-to-end in CI run 47455977762.",
+      "implementation_refs": [
+        ".github/workflows/ci.yml",
+        "scripts/release/rehearse.sh"
+      ],
+      "reproduction_test": [
+        "scripts/ci/test_release_workflow.py"
+      ],
+      "revert_check": "verified",
+      "ci_evidence": "CI run 47455977762 (release-rehearsal: success)",
+      "remaining_limitations": "Historical release rehearsal passed including run 47478767737. Exact final candidate, byte reproducibility limits, authenticated build/release provenance and complete SBOM/dependency installation trust remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "verification": "operationally_verified",
+      "next_executable_action": "Verify final candidate artifact identity and SBOM, pin and authenticate supply chain, prepare provenance without publishing."
     }
   ],
   "verification_scale": [
@@ -1156,5 +1664,1347 @@
     "regression_verified",
     "operationally_verified"
   ],
-  "verification_scale_note": "Separate from status, which says whether the defect was addressed. regression_verified means a test fails if the defect is reintroduced; operationally_verified means the behaviour was also observed in a real run (CI or an executed command), not only a test. No finding is accepted: acceptance requires a party other than the one that did the work."
+  "verification_scale_note": "Separate from status, which says whether the defect was addressed. regression_verified means a test fails if the defect is reintroduced; operationally_verified means the behaviour was also observed in a real run (CI or an executed command), not only a test. No finding is accepted: acceptance requires a party other than the one that did the work.",
+  "sonarcloud_inventory": {
+    "note": "Individual scanner identifiers are retained; review_pending is not a classification or closure. A scanner CLOSED status does not establish engineering acceptance. Root-cause references on PR issues are provisional review routing only.",
+    "baseline_revision": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+    "baseline_report": {
+      "run_id": 47478764006,
+      "artifact_id": 15915251532,
+      "sha256": "911473f731650aa0bfec1ca4b35d2a65abd0e20d544f661257b046a03a4ae0d4",
+      "quality_gate": "NONE",
+      "vulnerabilities": 93,
+      "bugs": 3,
+      "code_smells": 22
+    },
+    "historical_artifacts": [
+      {
+        "run_id": 47469387219,
+        "artifact_id": 15910454245,
+        "sha256": "df512b5eb164ad81aa3b3270530dfddcb1566e86022455e563f11208c4e16d39"
+      },
+      {
+        "run_id": 47470816213,
+        "artifact_id": 15911586552,
+        "sha256": "7ffe6a33e201df9c7d73a1691dfa5454c668eca5e6bf7a8790e2f80ca45779e1"
+      },
+      {
+        "run_id": 47493320076,
+        "artifact_id": 15921024051,
+        "sha256": "c2b76f255b01141fa4eb9b5be7f72ed5c0a1ec14918aeea01e077ec61c119fb8",
+        "requested_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+        "analysed_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+        "report_complete": true,
+        "requested_revision_analysed": false,
+        "quality_gate": "ERROR",
+        "vulnerabilities": 4,
+        "bugs": 0,
+        "code_smells": 0
+      }
+    ],
+    "original_issues": [
+      {
+        "key": "AaJDOL_vh2HM2AlQY4o_",
+        "rule": "docker:S6471",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pB",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pA",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pC",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pD",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pF",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pE",
+        "rule": "docker:S8482",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA0h2HM2AlQY4ql",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA0h2HM2AlQY4qk",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qh",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA2h2HM2AlQY4qm",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qe",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qd",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qi",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qa",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qf",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qj",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qg",
+        "rule": "githubactions:S8482",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qb",
+        "rule": "githubactions:S8541",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qc",
+        "rule": "githubactions:S8544",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAdh2HM2AlQY4qF",
+        "rule": "python:S2612",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAYh2HM2AlQY4p9",
+        "rule": "python:S3516",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAjh2HM2AlQY4qP",
+        "rule": "python:S3516",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p4",
+        "rule": "python:S3699",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAdh2HM2AlQY4qG",
+        "rule": "python:S3699",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qQ",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qS",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qT",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qR",
+        "rule": "python:S8786",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pO",
+        "rule": "pythonsecurity:S6350",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qU",
+        "rule": "pythonsecurity:S7044",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pH",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAph2HM2AlQY4qV",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Fh2HM2AlQY4o1",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Lh2HM2AlQY4o7",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pN",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pW",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pe",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pd",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pa",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pf",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pX",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pV",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pY",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pc",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pZ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAfh2HM2AlQY4qI",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pT",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAhh2HM2AlQY4qM",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pP",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pQ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAih2HM2AlQY4qO",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAih2HM2AlQY4qN",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAWh2HM2AlQY4p7",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMALh2HM2AlQY4pn",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMALh2HM2AlQY4pm",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_wh2HM2AlQY4pG",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL__h2HM2AlQY4pU",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMATh2HM2AlQY4p3",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAeh2HM2AlQY4qH",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pb",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pM",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pL",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Nh2HM2AlQY4o8",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Nh2HM2AlQY4o9",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4pp",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4pq",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4po",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAIh2HM2AlQY4pg",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pI",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pJ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pK",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAIh2HM2AlQY4ph",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAXh2HM2AlQY4p8",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pR",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pS",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Hh2HM2AlQY4o3",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Dh2HM2AlQY4o0",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAph2HM2AlQY4qW",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Jh2HM2AlQY4o6",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Jh2HM2AlQY4o5",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL9ph2HM2AlQY4ox",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL9ph2HM2AlQY4oy",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Bh2HM2AlQY4oz",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Fh2HM2AlQY4o2",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Hh2HM2AlQY4o4",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qK",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qJ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qL",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p6",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p5",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qD",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qA",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4p_",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qC",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qE",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qB",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4p-",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Uh2HM2AlQY4o-",
+        "rule": "rust:S7493",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pl",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pr",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4ps",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pt",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pu",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pv",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pw",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pi",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pj",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pk",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4pz",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4p0",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4p1",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qX",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qY",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qZ",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAQh2HM2AlQY4px",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMATh2HM2AlQY4p2",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4py",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      }
+    ],
+    "latest_pr_report": {
+      "run_id": 47493907694,
+      "artifact_id": 15921348558,
+      "sha256": "0575cf6b9d9dd61fb25d9b0416b015cf88c75adaf1e5ebe3fe556493070c88a0",
+      "requested_revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+      "analysed_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "report_complete": true,
+      "requested_revision_analysed": false,
+      "quality_gate": "ERROR",
+      "vulnerabilities": 5,
+      "bugs": 0,
+      "code_smells": 0
+    },
+    "pr_issues": [
+      {
+        "key": "AaJEjLRsNbhlxoEKhISm",
+        "rule": "pythonsecurity:S8705",
+        "path": "acceptance/distribute.py",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISo",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": " Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISp",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISn",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
+      },
+      {
+        "key": "AaJEa2P30J236qz7m707",
+        "rule": "docker:S8482",
+        "path": "acceptance/Containerfile",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJEa2P30J236qz7m708",
+        "rule": "docker:S6506",
+        "path": "acceptance/Containerfile",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJEDkIuSZrswg0dELAF",
+        "rule": "shell:S7688",
+        "path": "scripts/setup-offline-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJEl7jQClya8r18F5F9",
+        "rule": "docker:S8549",
+        "path": "acceptance/Containerfile",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Offline dependency-free probe generates lock then builds --offline --locked. Full image execution pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf0",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOfz",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf1",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf2",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf3",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf4",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf5",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRZWNbhlxoEKiOf6",
+        "rule": "shell:S7688",
+        "path": "scripts/ci/checkout-vendor.sh",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJErRbdNbhlxoEKiOf7",
+        "rule": "githubactions:S8541",
+        "path": ".github/workflows/ci.yml",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-018",
+        "note": "Pinned PyYAML wheel-only installation with --no-deps; artifact hash and interpreter/runner pinning still required. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJE1J-SNbhlxoEKj0Uj",
+        "rule": "rust:S7488",
+        "path": "src/mcp.rs",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-011",
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJE1J-SNbhlxoEKj0Uk",
+        "rule": "rust:S7488",
+        "path": "src/mcp.rs",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-011",
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJE-QSx9R6ojr3U9hRC",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed. Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
+      },
+      {
+        "key": "AaJFEX55uEpsTHUj2zj7",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/distribute.py",
+        "line": 587,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "CLI output root creation: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX55uEpsTHUj2zj6",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/distribute.py",
+        "line": 860,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Distribution report write: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj-",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 159,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Archive source open: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj9",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 232,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Destination directory removal: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj8",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 233,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Stage promotion: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      }
+    ],
+    "next_executable_action": "Obtain exact-HEAD stable Sonar analysis; review all five new S8707 flows individually, then verify remediation; original baseline findings still require disposition."
+  },
+  "remediation_checkpoint": {
+    "observed_at_utc": "2026-12-05",
+    "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+    "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
+    "last_implementation_revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+    "branch": "arena/1a900d57-application-intelligence-mcp",
+    "completed": [
+      {
+        "revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7",
+        "work": "Consolidated role ZIP extraction; six local tests passed; remote quality passed before supersession."
+      },
+      {
+        "revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
+        "work": "SonarCloud PR issue detail export; four new tests failed on original source, all ten exporter tests pass. Actual export 47481224687 completed and returned detailed PR issues, metric catalogue, gate and revision freshness."
+      },
+      {
+        "revision": "65937bed9931a62b27cf624683aff716f0d68156",
+        "work": "REV-004 discovery storage and G01 enforcement implementation, protocol regressions authored; CI prevented from compiling by vendor publication failure."
+      },
+      {
+        "revision": "56d89f5c02cdfc6202541e07033e74429b641884",
+        "work": "Read-only vendor consumption and staged archive integrity enforcement; real vendor job and security job passed at run 47483969764. Six local materialization tests passed. Four obsolete release workflow tests initially failed because they inspected inline code instead of the shared implementation."
+      },
+      {
+        "revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
+        "work": "Delegated release workflow tests to shared checkout contract and added five local Git integration regressions; all five passed locally with exact blob b8ec6edbe4828e4e29736c200daca300475bc135. Run 47484295618 vendor/security passed; quality compilation, clippy and 156 Rust tests passed, including two new discovery regressions, but mandatory rustfmt gate failed."
+      },
+      {
+        "revision": "2a4a5ac095060c0837155e56d24b72766c32ef82",
+        "work": "Exact quality, vendor, security, upstream and release-rehearsal passed at run 47484592744; benchmark frozen-candidate gate failed and release matrix skipped."
+      },
+      {
+        "revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
+        "work": "REV-010 three test-only regressions failed on original implementation (CI 47486409517 quality 145569017784)."
+      },
+      {
+        "revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+        "work": "REV-010 three RED regressions and new deterministic metadata regression green, AT-18 corrected; all 160 Rust tests passed, clippy clean. Formatting only failed. Vendor and security passed."
+      },
+      {
+        "revision": "dadee979ad84dfa11148d13cef5e081f39402851",
+        "work": "REV-010 formatter corrections: quality, vendor, security, upstream and release rehearsal passed at CI 47487228234."
+      },
+      {
+        "revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
+        "work": "REV-011 test-only: 3 intended failures, 160 existing tests passed at CI 47487590469."
+      },
+      {
+        "revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
+        "work": "REV-011 GREEN: all 163 Rust tests passed, clippy clean; formatting only failed. Vendor, security, upstream passed. Release and benchmark skipped."
+      },
+      {
+        "revision": "573095ba2372fa623ecc7b15447c499a37845868",
+        "work": "REV-011 formatting corrected; CI 47489781667 mandatory quality, vendor and security passed."
+      },
+      {
+        "revision": "918e9dd9e98d3bffae7e2e8ca8333d5f3ede2044",
+        "work": "REV-012 three RED regressions reproduced; 163 existing Rust tests passed; Clippy clean."
+      },
+      {
+        "revision": "5676594682a0b6b2e4483cc2b6183db835acbde7",
+        "work": "REV-012 all six new tests green, all 169 Rust tests passed, Clippy clean; formatting only failed. Vendor and security passed."
+      },
+      {
+        "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+        "work": "REV-012 exact formatter-corrected mandatory quality, vendor and security green at run 47490600497. New local archive-source adversarial tests reproduced FIFO hang, symlink acceptance and vendor symlink bypass; corrected exact files passed 8+7+5 local tests."
+      },
+      {
+        "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+        "work": "CI 47490600497 quality, vendor, security, upstream and release rehearsal passed; benchmark not yet terminal at observation."
+      },
+      {
+        "revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
+        "work": "Archive-source hardening and exact local regression evidence. CI 47491049297 failed to parse YAML (zero jobs) due to colon in unquoted pip option. Local PyYAML RED and folded-scalar GREEN reproduce parse issue."
+      },
+      {
+        "revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
+        "work": "CI 47491127128 vendor, upstream, security pass; quality 145583989951 fails installing PyYAML 6.0.2 binary (runner offers 6.0.3, 6.0.4); downstream checks skipped."
+      },
+      {
+        "revision": "c1e4a172ab50710eb781dac9bfcd7f64d2af854e",
+        "work": "CI 47492145862 quality 145587124725 pinned Python and hash-verified PyYAML install passed; role extraction, workflow parsing and vendor tests reached; release workflow static assertion expected obsolete single-bracket Bash syntax and failed. Real Git integration tests retained."
+      },
+      {
+        "revision": "a46c8edee7a05defbe2dc9f7647ac42a1ac6d800",
+        "work": "CI 47492310097 vendor, quality, security, upstream and release-rehearsal pass. Benchmark fails frozen candidate verification; release skipped."
+      },
+      {
+        "revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+        "work": "Hosted RED 47492895697 / 145589475633: 3 distribution proof tests failed, reproducing execution of substituted archives, known-invalid candidate and inherited synthetic credential. Local archive regressions: six original RED, 14 GREEN then LZMA RED/15 GREEN."
+      },
+      {
+        "revision": "f2648fdd010713479c909ac3d098f93736171c07",
+        "work": "Hosted GREEN run 47493320097 / 145590798275: 15 extraction, 3 distribution proof, 15 verifier, 7 materialization, 17 release workflow, 169 Rust tests, fmt/clippy passed. Vendor/security/upstream/release rehearsal passed. Benchmark still running at observation. Sonar artifact 15921024051 hash verified but analysed prior test-only commit; four open findings, gate ERROR."
+      },
+      {
+        "revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+        "work": "Review-only dependency workflow 47493907830 passed, artifact 15921757923 hash verified; 125 unchanged retained, ten additions, zero removals; production locks unchanged. CI 47493907706 quality/vendor/security/upstream/release rehearsal passed, benchmark pending. Scanner report 15921348558 analysed prior f2648fdd0107; all four earlier open issues fixed, five new S8707 findings, gate ERROR."
+      }
+    ],
+    "baseline_ci": {
+      "run": 47478767737,
+      "passed": [
+        "vendor",
+        "quality",
+        "security",
+        "upstream",
+        "release-rehearsal"
+      ],
+      "failed": [
+        "benchmark-apparatus"
+      ],
+      "skipped": [
+        "release matrix"
+      ],
+      "benchmark_failure": "Frozen manifest containerfile and provisioning hashes do not match tracked files; gate correctly rejected them."
+    },
+    "baseline_acceptance": {
+      "run": 47478764018,
+      "passed": [
+        "Build acceptance image"
+      ],
+      "failed": [
+        "Artifact to evidence chain",
+        "Build and prove role bundles"
+      ],
+      "failure": "Rustup at runtime attempts to write /usr/local/rustup/tmp under non-root identity."
+    },
+    "environment_limitations": [
+      "Local sandbox has no checkout, cargo, rustup, Docker or gh; git ls-remote failed with DNS resolution error. GitHub connector reads/writes and artifact retrieval work. Python local tests used source files checked against exact Git blob identities.",
+      "Independent roles and enforceable ground-truth/connector isolation have not been established. No independent acceptance."
+    ],
+    "recovery": [
+      "Read live PR #3 metadata and main ref, compare ancestry, inspect clean git status/index before mutating; never reset or force-push.",
+      "If a local checkout is missing, obtain an authenticated checkout at exact PR head in an execution environment with GitHub access. Verify git objects/index and lockfiles against remote before restoring local changes.",
+      "Restore Rust toolchain and vendor content only from pinned, authenticated identities; verify hashes, actual components, compiler identity and vendor manifest before execution. Do not trust executable startup.",
+      "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
+      "Resume the first outstanding action without treating this checkpoint as final acceptance."
+    ],
+    "next_executable_action": "Review the exact dependency candidate artifact (registry checksums, source/licence and RustSec), obtain specific maintainer authorization before immutable vendor publication; implement verification-only authority and epoch-bound receipts. Continue unrelated remediation meanwhile. Investigate five new scanner findings and close reference-epoch replay paths.",
+    "release_ready": false,
+    "independently_accepted": false,
+    "prior_operational_verification": {
+      "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
+      "ci_run": 47481939598,
+      "acceptance_run": 47481939586,
+      "acceptance": "all three jobs passed; infrastructure rehearsal only",
+      "ci": "vendor, quality, security, upstream, release-rehearsal passed; benchmark candidate gate failed; release matrix skipped",
+      "rust_tests_passed": 154
+    },
+    "blocking_run": {
+      "revision": "65937bed9931a62b27cf624683aff716f0d68156",
+      "run": 47483231089,
+      "job": 145558819615,
+      "outcome": "failure",
+      "cause": "publisher forced PATCH vendor-deps returned HTTP 422; all downstream checks skipped",
+      "verified_existing_tag": "vendor-deps-57a7010eb58adfce6b3c7bf41d4eb7648a6b82cfea6d905157ed491e408368a4",
+      "tag_commit": "4847ad13a0c3eff9499bfd61fe43e4a0ae16c902",
+      "lock_blob": "25546ba6c38dc5bbcf4203dda1738a309d3ac777"
+    },
+    "graphify": {
+      "indexed_revision": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+      "reviewed_pr_revision": "9babe6009225393e241e36527cbc09ce0e834fcd",
+      "review_status": "stale_head",
+      "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
+    },
+    "latest_quality": {
+      "revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+      "run": 47493907706,
+      "job": 145592622895,
+      "job_conclusion": "success",
+      "rust_tests_passed": 169,
+      "rust_tests_failed": 0,
+      "rust_tests_ignored": 0,
+      "distribution_proof_tests_passed": 3,
+      "role_extraction_tests_passed": 15,
+      "approval_dependency_apparatus_tests_passed": 3,
+      "clippy": "success",
+      "format": "success"
+    },
+    "dependency_review": {
+      "run": 47493907830,
+      "job": 145592579075,
+      "artifact_id": 15921757923,
+      "artifact_sha256": "a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23",
+      "candidate_lock_sha256": "4ab044ca5f06904c2ac34899cb812dcfdcb47d63e8afdb7c5a4932a18677dd63",
+      "unchanged_retained": 125,
+      "added": 10,
+      "removed": 0,
+      "independent_review": "pending",
+      "production_changed": false,
+      "vendor_published": false
+    },
+    "latest_operational_verification": {
+      "revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "ci_run": 47493320097,
+      "acceptance_run": 47493320116,
+      "passed": [
+        "vendor",
+        "quality",
+        "security",
+        "upstream",
+        "release rehearsal",
+        "build acceptance image",
+        "artifact to evidence chain"
+      ],
+      "failed": [
+        "benchmark-apparatus",
+        "build and prove role bundles"
+      ],
+      "reason": "Frozen manifest differs from tracked containerfile, provisioning, distribution, acceptance workflow and new extractor identities. Role distribution refused mismatched containerfile; no probes executed. Frozen manifest unchanged."
+    }
+  }
 }

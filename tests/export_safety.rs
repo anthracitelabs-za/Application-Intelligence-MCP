@@ -329,3 +329,152 @@ fn a_corrupted_store_entry_is_refused_rather_than_recorded() {
         "a corrupted store entry is refused: {error}"
     );
 }
+
+/// REV-007: package verification must fail closed on nested `build-package/`, symlinks,
+/// and excessive directory depth — never silently ignoring unlisted files or walk errors.
+#[test]
+fn rev007_verify_package_fails_closed_on_nested_build_package_and_symlinks() {
+    let dir = workspace("rev007");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+
+    let exported = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let pkg_dir = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
+
+    // Baseline: clean package verifies intact.
+    let clean = application_intelligence_mcp::export::verify_package(&pkg_dir).unwrap();
+    assert_eq!(
+        clean["intact"],
+        json!(true),
+        "clean package must be intact: {clean}"
+    );
+
+    // 1. Nested `build-package/` must NOT be silently skipped (REV-007).
+    let nested = pkg_dir.join("build-package");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("smuggled.txt"), b"unlisted payload").unwrap();
+    let with_nested = application_intelligence_mcp::export::verify_package(&pkg_dir).unwrap();
+    assert_eq!(
+        with_nested["intact"],
+        json!(false),
+        "nested build-package/ must fail verification: {with_nested}"
+    );
+    std::fs::remove_dir_all(&nested).unwrap();
+
+    // 2. Symlink inside package must fail closed (REV-007).
+    #[cfg(unix)]
+    {
+        let link = pkg_dir.join("sneaky-link");
+        std::os::unix::fs::symlink(pkg_dir.join("manifest.json"), &link).unwrap();
+        let with_symlink = application_intelligence_mcp::export::verify_package(&pkg_dir).unwrap();
+        assert_eq!(
+            with_symlink["intact"],
+            json!(false),
+            "symlink inside package must fail closed: {with_symlink}"
+        );
+        std::fs::remove_file(&link).unwrap();
+    }
+
+    // 3. Excessive directory depth (> 16) must fail closed (REV-007).
+    let mut deep = pkg_dir.clone();
+    for i in 0..18 {
+        deep = deep.join(format!("d{i}"));
+    }
+    std::fs::create_dir_all(&deep).unwrap();
+    let with_depth = application_intelligence_mcp::export::verify_package(&pkg_dir).unwrap();
+    assert_eq!(
+        with_depth["intact"],
+        json!(false),
+        "excessive directory depth must fail closed: {with_depth}"
+    );
+}
+
+/// REV-008: a generic `manifest.json` is not proof of package ownership, and another
+/// investigation project's directory must never be overwritten.
+#[test]
+fn rev008_generic_manifest_and_other_projects_are_protected_from_export_replacement() {
+    let dir = workspace("rev008");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    create(&mut client, "other");
+
+    // 1. A directory with a generic manifest.json (e.g. a browser extension) must NOT be wiped.
+    let ext_dir = dir.join("browser-ext");
+    std::fs::create_dir_all(&ext_dir).unwrap();
+    std::fs::write(
+        ext_dir.join("manifest.json"),
+        r#"{"name":"my-extension","version":"1.0"}"#,
+    )
+    .unwrap();
+    std::fs::write(ext_dir.join("important.js"), b"console.log('keep me');").unwrap();
+
+    let err = client.call_error(
+        "export",
+        json!({ "slug": "p", "package_dir": "browser-ext", "allow_incomplete": true }),
+    );
+    assert_eq!(
+        err["data"]["code"],
+        json!("conflict"),
+        "generic manifest.json must not authorize replacement: {err}"
+    );
+    assert!(
+        ext_dir.join("important.js").exists(),
+        "protected files in non-package directory must remain intact"
+    );
+
+    // 2. Exporting project `p` into `projects/other/build-package` must be refused.
+    let cross = client.call_error(
+        "export",
+        json!({ "slug": "p", "package_dir": "projects/other/build-package", "allow_incomplete": true }),
+    );
+    assert_eq!(
+        cross["data"]["code"],
+        json!("workspace_violation"),
+        "exporting into another project's directory must be refused: {cross}"
+    );
+}
+
+/// REV-006: internal checksum consistency (`intact`) must be distinguished from
+/// externally established authenticity (`authentic`) via `package_digest`.
+#[test]
+fn rev006_package_identity_distinguishes_internal_consistency_from_authenticity() {
+    let dir = workspace("rev006");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+
+    let exported = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let pkg_dir = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
+    let digest = exported["package_digest"]
+        .as_str()
+        .expect("export must return package_digest")
+        .to_string();
+    assert_eq!(
+        digest.len(),
+        64,
+        "package_digest must be a SHA-256 hex string"
+    );
+
+    // Without an external digest, `intact` is true and `authentic` is null (unknown).
+    let unauthenticated =
+        application_intelligence_mcp::export::verify_package_with_identity(&pkg_dir, None).unwrap();
+    assert_eq!(unauthenticated["intact"], json!(true));
+    assert!(unauthenticated["authentic"].is_null());
+
+    // With the matching external digest, both `intact` and `authentic` are true.
+    let authenticated =
+        application_intelligence_mcp::export::verify_package_with_identity(&pkg_dir, Some(&digest))
+            .unwrap();
+    assert_eq!(authenticated["intact"], json!(true));
+    assert_eq!(authenticated["authentic"], json!(true));
+
+    // With a wrong external digest (e.g. after package + checksums.json substitution),
+    // `authentic` is false even when the package is internally consistent.
+    let wrong_digest = "0".repeat(64);
+    let substituted = application_intelligence_mcp::export::verify_package_with_identity(
+        &pkg_dir,
+        Some(&wrong_digest),
+    )
+    .unwrap();
+    assert_eq!(substituted["intact"], json!(true));
+    assert_eq!(substituted["authentic"], json!(false));
+}

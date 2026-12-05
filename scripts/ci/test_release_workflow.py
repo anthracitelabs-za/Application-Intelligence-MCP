@@ -122,10 +122,6 @@ class ReleaseWorkflow(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VendorArchiveAddressing(unittest.TestCase):
     """AUD-016: the vendor archive must be addressed by content, not by branch tip.
 
@@ -138,28 +134,24 @@ class VendorArchiveAddressing(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        path = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
-        with open(path, encoding="utf-8") as handle:
+        action = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
+        with open(action, encoding="utf-8") as handle:
             self.action = handle.read()
+        path = os.path.join(ROOT, "scripts", "ci", "checkout-vendor.sh")
+        with open(path, encoding="utf-8") as handle:
+            self.checkout = handle.read()
 
     def test_the_archive_is_fetched_by_digest_tag(self) -> None:
-        self.assertRegex(
-            self.action,
-            r"git fetch[^\n]*origin[^\n]*vendor-deps-|refs/tags/vendor-deps-",
-            "the action fetches the mutable branch tip instead of a digest-addressed tag",
-        )
-        # A bare `git fetch origin vendor-deps` follows whatever the branch points
-        # at now; the ref must name a digest.
-        self.assertNotIn(
-            "git fetch -q origin vendor-deps\n",
-            self.action,
-            "a bare `git fetch origin vendor-deps` resolves a mutable ref",
-        )
+        self.assertIn("run: bash scripts/ci/checkout-vendor.sh", self.action)
+        self.assertIn("refs/tags/vendor-deps-$expected", self.checkout)
+        self.assertIn('git fetch origin "$ref:$ref"', self.checkout)
+        self.assertNotRegex(self.checkout, r"git fetch[^\n]*origin\s+vendor-deps\b")
 
     def test_the_digest_check_remains(self) -> None:
-        """Content addressing and the digest check are independent; keep both."""
-        self.assertIn("cargo-lock.digest", self.action)
-        self.assertIn("expected", self.action)
+        self.assertIn("cargo-lock.digest", self.checkout)
+        self.assertIn('if [[ "$published" != "$expected" ]]', self.checkout)
+        self.assertIn("materialize-vendor.py", self.checkout)
+        self.assertIn("verify-vendor.py --strict", self.checkout)
 
 
 class VendorPublisherTagging(unittest.TestCase):
@@ -188,22 +180,12 @@ class VendorPublisherTagging(unittest.TestCase):
         )
 
     def test_the_tag_is_never_moved(self) -> None:
-        """A digest tag names a dependency set, not a commit.
-
-        The vendor job republishes on every push, producing a new commit with
-        identical content, so the tag normally points at an older commit. Refusing
-        that was this file's second bug: it failed the vendor job on every run. The
-        tag must be left where it is, and what gets checked is that it points at an
-        object that actually contains the published archive.
-        """
-        self.assertNotIn(
-            'existing["object"]["sha"] != commit',
-            self.publisher,
-            "comparing commit identity fails a legitimate republish",
-        )
+        """An existing tag is not a publication target, even for identical content."""
         self.assertIn("cargo-lock.digest", self.publisher)
-        self.assertIn('"/git/trees/', self.publisher)
-        self.assertIn("SystemExit", self.publisher)
+        self.assertIn('api("POST", "/git/trees"', self.publisher)
+        self.assertIn("dependency tag already exists; verify it without republishing", self.publisher)
+        self.assertNotRegex(self.publisher, r'api\(\s*"(PATCH|PUT|DELETE)"')
+        self.assertNotIn('"force": True', self.publisher)
 
     def test_the_tag_is_created_on_publish(self) -> None:
         self.assertRegex(
@@ -213,11 +195,15 @@ class VendorPublisherTagging(unittest.TestCase):
         )
 
     def test_a_missing_archive_fails_rather_than_falling_back(self) -> None:
-        path = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
-        with open(path, encoding="utf-8") as handle:
-            action = handle.read()
-        self.assertIn("no vendor archive is published for Cargo.lock", action)
-        self.assertNotIn("git fetch -q origin vendor-deps\n", action)
+        # The executable regression uses a real Git remote containing the mutable
+        # vendor branch but no digest tag; it must refuse the checkout.
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "scripts", "ci", "test_checkout_vendor.py")],
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class AuditRegister(unittest.TestCase):
@@ -241,7 +227,7 @@ class AuditRegister(unittest.TestCase):
         ids = [finding["id"] for finding in register["findings"]]
         self.assertEqual(len(ids), len(set(ids)), "an identifier appears twice")
         for identifier in ids:
-            self.assertRegex(identifier, r"^AUD-\d{3}$")
+            self.assertRegex(identifier, r"^(AUD|REV)-\d{3}$")
 
     def test_every_finding_states_its_evidence(self) -> None:
         """A finding without a reproduction test is a claim, not a finding."""
@@ -277,3 +263,7 @@ class AuditRegister(unittest.TestCase):
             "these findings claim independent acceptance without a reviewer: "
             f"{accepted}. Remove the claim or record who accepted them.",
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

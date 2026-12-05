@@ -8,30 +8,30 @@ authoritative. The narrative in [`AUDIT-REPORT.md`](AUDIT-REPORT.md) records how
 each finding was found and is kept as history; where the two disagree about
 status, the register wins.
 
-**46 unique audit findings.**
+**64 unique audit findings.**
 
 | Status | Count |
 |---|---:|
-| fixed | 43 |
-| partially_fixed | 3 |
-| open | 0 |
-| blocked | 0 |
+| fixed | 39 |
+| partially_fixed | 23 |
+| open | 1 |
+| blocked | 1 |
 | not_a_defect | 0 |
 
 | Severity | Total | Fixed |
 |---|---:|---:|
-| critical | 11 | 11 |
-| high | 26 | 23 |
-| medium | 9 | 9 |
+| critical | 14 | 10 |
+| high | 36 | 20 |
+| medium | 14 | 9 |
 | low | 0 | 0 |
 
 | Verification | Count |
 |---|---:|
-| not_verified | 1 |
-| regression_verified | 40 |
-| operationally_verified | 5 |
+| not_verified | 3 |
+| regression_verified | 52 |
+| operationally_verified | 9 |
 
-**Independently accepted: 0 of 46.**
+**Independently accepted: 0 of 64.**
 Nothing in this repository is accepted until a party other than the agent that
 did the work says so. `not_independently_accepted` is the honest default.
 
@@ -43,14 +43,14 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-002 | critical | fixed | not_independently_accepted | An unexecuted test can be marked passed |
 | AUD-003 | high | fixed | not_independently_accepted | Export path traversal and unverified members |
 | AUD-004 | high | fixed | not_independently_accepted | Readiness gate corrections |
-| AUD-005 | high | fixed | not_independently_accepted | Unexplained exclusions pass as disclosure decisions |
+| AUD-005 | high | partially_fixed | not_independently_accepted | Unexplained exclusions pass as disclosure decisions |
 | AUD-006 | medium | fixed | not_independently_accepted | Quality job did not run all targets |
 | AUD-007 | critical | fixed | not_independently_accepted | REA evidence identity not recomputed |
 | AUD-008 | high | fixed | not_independently_accepted | Reference change invalidated nothing |
 | AUD-009 | high | fixed | not_independently_accepted | Interrupted ingestion left partial records |
 | AUD-010 | critical | fixed | not_independently_accepted | Identity derived from display name |
 | AUD-011 | medium | fixed | not_independently_accepted | Export omitted incoming relationships |
-| AUD-012 | high | fixed | not_independently_accepted | Withheld artifacts could leave through a derived record |
+| AUD-012 | high | partially_fixed | not_independently_accepted | Withheld artifacts could leave through a derived record |
 | AUD-013 | high | fixed | not_independently_accepted | Artifact ingestion hashed bytes it did not store |
 | AUD-014 | high | fixed | not_independently_accepted | Coverage metrics measured nothing |
 | AUD-015 | medium | fixed | not_independently_accepted | Task ordering tolerated cycles |
@@ -59,7 +59,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-018 | critical | fixed | not_independently_accepted | Passes without execution provenance |
 | AUD-019 | critical | fixed | not_independently_accepted | Export destroyed the previous package |
 | AUD-020 | high | fixed | not_independently_accepted | Staleness measured against the wrong thing |
-| AUD-021 | critical | fixed | not_independently_accepted | Approvals obtainable by the investigator |
+| AUD-021 | critical | partially_fixed | not_independently_accepted | Approvals obtainable by the investigator |
 | AUD-022 | high | fixed | not_independently_accepted | Discovery collapsed to one method |
 | AUD-023 | high | fixed | not_independently_accepted | G03 numerator counted optional evidence |
 | AUD-024 | high | fixed | not_independently_accepted | G05 discarded its own failures |
@@ -82,19 +82,38 @@ did the work says so. `not_independently_accepted` is the honest default.
 | AUD-042 | medium | fixed | not_independently_accepted | Reference-version change was documented but never performed |
 | AUD-044 | high | fixed | not_independently_accepted | AT-19 acceptance substituted investigator scoring for independent consumption |
 | AUD-045 | high | partially_fixed | not_independently_accepted | Benchmark isolation was declared in JSON rather than enforced |
-| AUD-046 | medium | fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
+| AUD-046 | medium | partially_fixed | not_independently_accepted | No frozen candidate identity for the acceptance run |
 | AUD-047 | medium | fixed | not_independently_accepted | Verification and provisioning assumed the author's machine |
-| AUD-048 | high | fixed | not_independently_accepted | The acceptance environment was declared, never built; several pins were invented |
+| AUD-048 | high | partially_fixed | not_independently_accepted | The acceptance environment was declared, never built; several pins were invented |
+| REV-001 | critical | partially_fixed | not_independently_accepted | Approval-authority isolation |
+| REV-002 | critical | partially_fixed | not_independently_accepted | Artifact disclosure and information leakage |
+| REV-003 | high | partially_fixed | not_independently_accepted | Trusted execution provenance |
+| REV-004 | high | partially_fixed | not_independently_accepted | Discovery and upstream execution integrity |
+| REV-005 | high | partially_fixed | not_independently_accepted | Comprehensive filesystem confinement |
+| REV-006 | high | partially_fixed | not_independently_accepted | Authenticated Build Package identity |
+| REV-007 | high | partially_fixed | not_independently_accepted | Fail-closed package verification |
+| REV-008 | high | partially_fixed | not_independently_accepted | Safe export and replacement |
+| REV-009 | high | partially_fixed | not_independently_accepted | Cross-platform credential security |
+| REV-010 | high | partially_fixed | not_independently_accepted | Independent acceptance semantics |
+| REV-011 | high | partially_fixed | not_independently_accepted | Cancellation and resource enforcement |
+| REV-012 | medium | partially_fixed | not_independently_accepted | Atomic reference-version transitions |
+| REV-013 | medium | partially_fixed | not_independently_accepted | Artifact ingestion integrity |
+| REV-014 | medium | open | not_independently_accepted | Performance and scalability |
+| REV-015 | medium | blocked | not_independently_accepted | Repository governance |
+| REV-016 | critical | partially_fixed | not_independently_accepted | CI failure enforcement |
+| REV-017 | medium | fixed | not_independently_accepted | Generated build artifacts |
+| REV-018 | high | partially_fixed | not_independently_accepted | Release-rehearsal artifact provenance |
 
 ## Stated limitations
 
 - **AUD-004** — The per-gate measured values are structural, not a substitute for reading each gate's logic.
+- **AUD-005** — Alias-related REV-004: generic discovery transitions and direct ingestion do not yet demonstrate one persisted authorization relationship.
 - **AUD-006** — quality job
-- **AUD-012** — Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.
+- **AUD-012** — Alias-related REV-002: evidence-observation redaction alone does not establish full derived-record disclosure enforcement.
 - **AUD-013** — The stream is single-pass, so the window between hash and copy is closed, but the source is read while it can still be written by another process; the digest describes what was read, which is the strongest claim available without an exclusive lock. Staging files from a killed process are removed on failure but not swept by a later run; they live under artifacts/staging and are never addressable. Concurrent ingestion of the same artifact by two processes is not tested.
 - **AUD-014** — The per-domain breakdown does not enforce applicability; cross-source duplicates are carried by duplicate_identities in the integrity block, not by a coverage metric.
 - **AUD-016** — Signing a tag is only as trustworthy as the account that can push it; the tag is immutable, the credential that created it is not audited here.
-- **AUD-021** — The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.
+- **AUD-021** — Alias-related REV-001: same-identity verifier can read the symmetric secret, so application-level no-mint behavior is not independent authority isolation.
 - **AUD-025** — Live integration is demonstrated in the narrow sense that the pinned upstream scanner executes and its output matches the committed manifest. It is not a complete application investigation: the scan target is a three-file fixture source tree, and it exercises Unwind's inventory and candidate extraction only. No Build Package has been produced from a live scan, and Ghidra analysis of a compiled application, Companion execution and runtime investigation remain outstanding. The script also writes the manifest into the copied source tree during a scan, which later comparisons tolerate.
 - **AUD-028** — An actual tagged release has not been executed: it requires a tag and a configured COSIGN_PRIVATE_KEY. The workflow structure is tested; the execution is not.
 - **AUD-032** — The check proves a link exists, not that the cited test covers the gate. Relevance remains a reading judgement.
@@ -105,10 +124,27 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **AUD-038** — Fourteen scenarios is not coverage. A successor can pass and still be wrong outside them. Only one deliberately defective successor is built during CI; the message-only variant was built by hand and is not reproduced automatically.
 - **AUD-039** — This verifies the apparatus, not AT-19 or AT-20. It has now executed on a clean runner, so the job itself is demonstrated; what it does not demonstrate is any property of the product under an independent agent.
 - **AUD-040** — No isolated environment has been provisioned. Connector, network, shared-conversation and prior-context isolation have not been tested against a real agent. The manifest states this in its own not_established_here field. This is the reason the finding is partially fixed rather than fixed: the requirement is specified and checked for self-consistency, not demonstrated.
-- **AUD-041** — Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.
+- **AUD-041** — Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.
 - **AUD-042** — The harness records a small number of records and exercises the contract and evidence kinds; it does not cover every record kind. A real investigation's transition has not been run.
 - **AUD-044** — No consumer report and no semantic assessment exist, so no package can currently be accepted, which is the correct state. The gate prevents false acceptance; it does not itself demonstrate consumption.
 - **AUD-045** — Filesystem separation is enforced and checked. Network, connector and conversation-context isolation are not, and no container runtime exists in this environment, so the acceptance image has never been built here and no agent has run inside one. REV-001 raises the bar further: because approval keys now live outside the workspace, isolation is what makes the separation real, and a deployment that mounts the owner's config directory into the investigation container defeats the control. That is a deployment property this repository cannot enforce and must be verified in the acceptance run. Bounded by: an independent Level 1 acceptance on isolated infrastructure.
-- **AUD-046** — Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.
+- **AUD-046** — The frozen-candidate verifier correctly fails run 47478767737: Containerfile and provisioning digests differ from the frozen manifest. The role distributor has now also changed. Do not update the frozen manifest merely to make CI pass.
 - **AUD-047** — Reproduced by replaying CI steps in a local clean clone, because job logs and artifacts are served from blob.core.windows.net, which this environment cannot reach. One failure was fixed partly by reading a self-diagnosing CI step rather than a log; the rest were found by replay.
-- **AUD-048** — This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role.
+- **AUD-048** — Acceptance image build succeeds but non-root runtime Rustup tries to write /usr/local/rustup/tmp and fails in both mandatory acceptance jobs; role isolation and independent execution remain outstanding.
+- **REV-001** — Asymmetric verification-only credentials, protected authority provisioning, expiry/replay/revocation and OS identity isolation are mandatory unresolved implementation/deployment requirements.
+- **REV-002** — Decision-specific artifact authorization is retained; structured binding verification and restricted derived-record disclosure across exported representations remain mandatory. Free-text semantic leakage requires an independently controlled review boundary.
+- **REV-003** — Persisted runner fields do not establish trustworthy execution. Authenticated receipts, current failure precedence, replay and mixed-build prevention remain required.
+- **REV-004** — Persisted scope approval and direct ingestion are not yet demonstrated to share one authoritative authorization relationship; G01 and upstream observation provenance remain unresolved.
+- **REV-005** — Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN verified; exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.
+- **REV-006** — Internal digest and expected-digest matching are retained; authenticated producer-to-consumer handoff and independently provisioned trust remain mandatory.
+- **REV-007** — Fail-closed inventory enumeration is retained; complete manifest, directory, file, bytes, schema and deadline budgets remain required.
+- **REV-008** — Editable package manifest ownership is not an authenticated replacement authorization. Dedicated export-root confinement, publication concurrency and recovery remain required.
+- **REV-009** — Windows compilation was verified historically, but approval lifecycle, ACL enforcement, identity separation, rotation/revocation and filesystem recovery are not established.
+- **REV-010** — Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.
+- **REV-011** — Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.
+- **REV-012** — Canonical SQLite metadata and recoverable projection implemented; Six regressions and mandatory quality verified. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.
+- **REV-013** — Single-pass atomic artifact ingestion is retained; concurrent corruption/interruption recovery, orphan cleanup and cross-platform atomicity are not yet established.
+- **REV-014** — 10k-500k record scalability benchmarks remain outstanding.
+- **REV-015** — Requires maintainer authorization to apply branch protection and tag rules.
+- **REV-016** — Historical raw-step enforcement is retained. Current mandatory CI failure, cancellation, unexpected-skip and invalid/missing-artifact negative controls have not all been executed.
+- **REV-018** — Historical release rehearsal passed including run 47478767737. Exact final candidate, byte reproducibility limits, authenticated build/release provenance and complete SBOM/dependency installation trust remain outstanding.

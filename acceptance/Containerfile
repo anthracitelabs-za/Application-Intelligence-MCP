@@ -141,8 +141,26 @@ RUN set -eux; \
 
 # --- Rust ---------------------------------------------------------------------
 # Version comes from rust-toolchain.toml so the image and the repository cannot drift.
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
-ENV PATH=/root/.cargo/bin:${PATH}
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
+# Pin the AMD64 bootstrap binary from the Rust project's official Dockerfile:
+# rust-lang/docker-rust stable/trixie/Dockerfile Git blob
+# 4e13924d26baea6f319af2d018f1d900b320a00b (rustup 1.29.3).
+# Other downloads in this image also target x86-64; reject other architectures.
+ENV PATH=/usr/local/cargo/bin:${PATH}
+COPY rust-toolchain.toml /opt/acceptance-toolchain/rust-toolchain.toml
+RUN set -eux; \
+    test "$(dpkg --print-architecture)" = amd64; \
+    tmp="$(mktemp -d)"; \
+    trap 'rm -rf "$tmp"' EXIT; \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
+      https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init \
+      -o "$tmp/rustup-init"; \
+    echo "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  $tmp/rustup-init" | sha256sum -c -; \
+    chmod 0700 "$tmp/rustup-init"; \
+    "$tmp/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none; \
+    python3 -c 'import subprocess, tomllib; t=tomllib.load(open("/opt/acceptance-toolchain/rust-toolchain.toml", "rb"))["toolchain"]; subprocess.run(["rustup", "toolchain", "install", t["channel"], "--profile", "minimal", *[arg for c in t.get("components", []) for arg in ("--component", c)]], check=True); subprocess.run(["rustup", "default", t["channel"]], check=True)'; \
+    chmod -R a+rX,go-w /usr/local/rustup /usr/local/cargo
 
 # --- Upstream components at the pinned revisions ------------------------------
 # REA is installed from npm at the exact version in upstream.lock.json. The companion
@@ -155,5 +173,26 @@ RUN chmod +x /usr/local/bin/install-upstream.sh && install-upstream.sh
 
 COPY acceptance/verify-environment.sh /usr/local/bin/verify-environment.sh
 RUN chmod +x /usr/local/bin/verify-environment.sh
+
+# Run acceptance workloads as a non-root user (SonarCloud docker:S6471).
+RUN useradd -m -s /bin/bash investigator \
+    && mkdir -p /work \
+    && chown investigator:investigator /work
+USER investigator
+# Registry and build caches are writable by the runtime identity, not shared
+# with the root-owned compiler installation. A checkout must not modify it.
+ENV CARGO_HOME=/home/investigator/.cargo
+
+# Exercise the actual repository toolchain selection under the final identity.
+# Network isolation makes accidental runtime downloads fail during image build.
+RUN --network=none set -eux; \
+    cd /opt/acceptance-toolchain; \
+    rustc -Vv; cargo --version; cargo fmt --version; cargo clippy --version; \
+    mkdir -p "$CARGO_HOME"; test -w "$CARGO_HOME"; \
+    test ! -w "$RUSTUP_HOME"; \
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
+    cargo init --bin --name acceptance_toolchain_probe "$tmp"; \
+    cd "$tmp"; cargo generate-lockfile --offline; cargo build --offline --locked; \
+    ./target/debug/acceptance_toolchain_probe
 
 WORKDIR /work

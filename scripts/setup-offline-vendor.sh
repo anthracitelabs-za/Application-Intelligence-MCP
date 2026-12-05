@@ -28,9 +28,10 @@ else
     "https://github.com/${TOOLCHAIN_REPO}" "$workdir/toolchain"
   git -C "$workdir/toolchain" sparse-checkout set "toolchains/${TOOLCHAIN_VERSION}"
   git -C "$workdir/toolchain" checkout -q
-  archive="$workdir/rust.tar.xz"
-  cat "$workdir"/toolchain/toolchains/"${TOOLCHAIN_VERSION}"/rust-*.tar.xz.part* > "$archive"
-  ( cd "$workdir/toolchain/toolchains/${TOOLCHAIN_VERSION}" \
+  archive_dir="$workdir/toolchain/toolchains/${TOOLCHAIN_VERSION}"
+  archive="${archive_dir}/rust-${TOOLCHAIN_VERSION}.tar.xz"
+  cat "${archive_dir}"/rust-*.tar.xz.part* > "$archive"
+  ( cd "$archive_dir" \
       && sha256sum --check rust-*.tar.xz.sha256 --status ) \
     || { echo "toolchain archive failed its published checksum" >&2; exit 1; }
   mkdir -p "$workdir/dist"
@@ -44,27 +45,6 @@ fi
 
 export PATH="${TOOLCHAIN_PREFIX}/bin:${PATH}"
 
-[ -d vendor ] || {
-  echo "materialising vendor/ from vendor-deps"
-  git fetch -q origin vendor-deps
-  tmp="$(mktemp -d)"
-  git show FETCH_HEAD:vendor-deps.tar > "$tmp/vendor-deps.tar"
-  tar --extract --file "$tmp/vendor-deps.tar" --directory .
-  rm -rf "$tmp"
-}
-
-if [ ! -f .cargo/config.toml ]; then
-  mkdir -p .cargo
-  cat > .cargo/config.toml <<'EOF'
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "vendor"
-
-[net]
-offline = true
-EOF
-fi
+bash scripts/ci/checkout-vendor.sh
 
 echo "offline build environment ready; run: cargo test --offline"

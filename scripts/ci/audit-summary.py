@@ -40,8 +40,11 @@ def validate(register: dict) -> list[str]:
         if identifier in seen:
             problems.append(f"{identifier} appears twice")
         seen.add(identifier)
-        if not identifier.startswith("AUD-") or not identifier[4:].isdigit():
-            problems.append(f"{identifier} is not a well-formed AUD-NNN identifier")
+        if not (
+            (identifier.startswith("AUD-") or identifier.startswith("REV-"))
+            and identifier[4:].isdigit()
+        ):
+            problems.append(f"{identifier} is not a well-formed AUD-NNN or REV-NNN identifier")
         if finding["status"] not in statuses:
             problems.append(f"{identifier}: unknown status {finding['status']!r}")
         if finding["severity"] not in ORDER:

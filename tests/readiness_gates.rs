@@ -2374,3 +2374,299 @@ fn an_imported_bundle_without_a_recorded_run_is_not_evidence_the_tool_ran() {
         "the live run satisfies the method: {g01_after}"
     );
 }
+
+#[test]
+fn discovery_scope_requires_persisted_decision_for_current_reference() {
+    let dir = workspace("discovery-scope");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let legacy = owner.token(
+        "scope_exclusion",
+        "discovery:static_analysis",
+        Some("1.0.0 (1)"),
+    );
+    for status in ["authorised_exclusion", "not_applicable"] {
+        let refused = client.call_error(
+            "ingest",
+            json!({"slug": "full", "action": "obligation", "params": {
+                "name": "Static analysis", "method": "static_analysis",
+                "rationale": "Native analysis excluded by owner", "status": status,
+                "approval_token": legacy
+            }}),
+        );
+        assert_eq!(refused["data"]["code"], "unauthorized", "{refused}");
+    }
+    let record = record_id(&ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis", "method": "static_analysis",
+            "rationale": "Native analysis excluded by owner", "status": "pending"
+        }),
+    ));
+    for status in ["authorised_exclusion", "not_applicable"] {
+        let refused = client.call_error(
+            "ingest",
+            json!({"slug": "full", "action": "status", "params": {"id": record, "status": status}}),
+        );
+        assert_eq!(refused["data"]["code"], "unauthorized", "{refused}");
+    }
+    let token = owner.token(
+        "scope_exclusion",
+        &format!("{record}:authorised_exclusion"),
+        Some("1.0.0 (1)"),
+    );
+    let wrong = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "scope_approval", "params": {
+            "record": record, "decision": "not_applicable", "approved_by": "owner",
+            "rationale": "Approved for this reference only", "approval_token": token
+        }}),
+    );
+    assert_eq!(wrong["data"]["code"], "unauthorized", "{wrong}");
+    ingest(
+        &mut client,
+        "full",
+        "scope_approval",
+        json!({
+            "record": record, "decision": "authorised_exclusion", "approved_by": "owner",
+            "rationale": "Approved for this reference only", "approval_token": token
+        }),
+    );
+    let wrong = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "status", "params": {
+            "id": record, "status": "not_applicable"
+        }}),
+    );
+    assert_eq!(wrong["data"]["code"], "unauthorized", "{wrong}");
+    ingest(
+        &mut client,
+        "full",
+        "status",
+        json!({"id": record, "status": "authorised_exclusion"}),
+    );
+    let report = validate(&mut client, "full");
+    assert!(
+        !gate(&report, "G01")["failures"]
+            .to_string()
+            .contains("static_analysis"),
+        "{report}"
+    );
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "full", "reference_build": "2.0.0"}),
+    );
+    let report = validate(&mut client, "full");
+    let failures = gate(&report, "G01")["failures"].to_string();
+    assert!(
+        failures.contains("static_analysis") && failures.contains("approval"),
+        "{failures}"
+    );
+    let stale = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "status", "params": {
+            "id": record, "status": "authorised_exclusion"
+        }}),
+    );
+    assert_eq!(stale["data"]["code"], "unauthorized", "{stale}");
+}
+
+#[test]
+fn failed_or_unattributed_upstream_runs_do_not_satisfy_discovery() {
+    let dir = workspace("failed-observation");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis", "method": "static_analysis",
+            "rationale": "Attempted Ghidra analysis", "status": "completed"
+        }),
+    );
+    for (outcome, runner_id, at) in [
+        ("failed", Some("runner"), "2026-12-02T09:00:00Z"),
+        ("blocked", Some("runner"), "2026-12-02T10:00:00Z"),
+        ("succeeded", None, "2026-12-02T11:00:00Z"),
+    ] {
+        let recorded = ingest(
+            &mut client,
+            "full",
+            "upstream_run",
+            json!({
+                "tool": "ghidra", "kind": "live", "tool_version": "11.4.2",
+                "runner_id": runner_id, "executed_at": at, "input": "reference",
+                "outcome": outcome
+            }),
+        );
+        assert_eq!(recorded["observes_reference"], false, "{recorded}");
+        let report = validate(&mut client, "full");
+        assert!(
+            gate(&report, "G01")["failures"]
+                .to_string()
+                .contains("static_analysis"),
+            "{report}"
+        );
+    }
+    ingest(
+        &mut client,
+        "full",
+        "upstream_run",
+        json!({
+            "tool": "ghidra", "kind": "live", "tool_version": "11.4.2",
+            "runner_id": "runner", "executed_at": "2026-12-02T12:00:00Z",
+            "input": "reference", "outcome": "succeeded"
+        }),
+    );
+    let report = validate(&mut client, "full");
+    assert!(
+        !gate(&report, "G01")["failures"]
+            .to_string()
+            .contains("static_analysis"),
+        "{report}"
+    );
+}
+
+fn package_approval_params(owner: &OwnerKey, digest: &str) -> Value {
+    json!({
+        "package_digest": digest,
+        "accepted_by": "fixture-reviewer",
+        "rationale": "Reviewed this exact package for handoff",
+        "approval_token": owner.token("package_acceptance", digest, Some("1.0.0 (1)"))
+    })
+}
+
+#[test]
+fn package_acceptance_rejects_a_signed_but_never_exported_digest() {
+    let dir = workspace("acceptance-unknown");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+    let params = package_approval_params(&owner, &"a".repeat(64));
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"], false,
+        "{report}"
+    );
+}
+
+#[test]
+fn package_acceptance_is_revoked_by_a_same_reference_rename() {
+    let dir = workspace("acceptance-rename");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let test = complete_investigation(&mut client);
+    let first = client.call("export", json!({"slug": "full"}));
+    let digest = first["package_digest"].as_str().unwrap();
+    let params = package_approval_params(&owner, digest);
+    ingest(&mut client, "full", "package_acceptance", params.clone());
+    let before = validate(&mut client, "full");
+    assert_eq!(
+        before["acceptance_states"]["independent_package_accepted"], true,
+        "{before}"
+    );
+    assert_eq!(before["acceptance_states"]["successor_verified"], false);
+    ingest(
+        &mut client,
+        "full",
+        "rename",
+        json!({"id": test, "name": "Updated parity test display name"}),
+    );
+    let after = validate(&mut client, "full");
+    assert_eq!(
+        after["acceptance_states"]["independent_package_accepted"], false,
+        "{after}"
+    );
+    assert_eq!(after["acceptance_states"]["release_accepted"], false);
+    let stale = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(stale["data"]["code"], "conflict", "{stale}");
+}
+
+#[test]
+fn package_acceptance_rechecks_published_bytes_and_rejects_drafts() {
+    let dir = workspace("acceptance-bytes");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let draft = client.call("export", json!({"slug": "full", "allow_incomplete": true}));
+    let params = package_approval_params(&owner, draft["package_digest"].as_str().unwrap());
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+    complete_investigation(&mut client);
+    let exported = client.call("export", json!({"slug": "full", "package_dir": "accepted"}));
+    let params = package_approval_params(&owner, exported["package_digest"].as_str().unwrap());
+    ingest(&mut client, "full", "package_acceptance", params.clone());
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        true
+    );
+    let package = std::path::PathBuf::from(exported["package_dir"].as_str().unwrap());
+    std::fs::write(package.join("MASTER.md"), "changed after acceptance").unwrap();
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"], false,
+        "{report}"
+    );
+    assert_eq!(report["acceptance_states"]["package_integrity"], false);
+    assert_eq!(report["acceptance_states"]["release_accepted"], false);
+    let refused = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "package_acceptance", "params": params}),
+    );
+    assert_eq!(refused["data"]["code"], "conflict", "{refused}");
+}
+
+#[test]
+fn unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it() {
+    let dir = workspace("acceptance-metadata");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+    let first = client.call("export", json!({"slug": "full"}));
+    let params = package_approval_params(&owner, first["package_digest"].as_str().unwrap());
+    ingest(&mut client, "full", "package_acceptance", params);
+    let second = client.call("export", json!({"slug": "full", "package_dir": "second"}));
+    assert_eq!(first["package_digest"], second["package_digest"]);
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        true
+    );
+    assert_eq!(report["acceptance_states"]["package_integrity"], true);
+    assert_eq!(report["acceptance_states"]["package_authenticity"], true);
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "full", "name": "Changed project"}),
+    );
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false
+    );
+    let third = client.call("export", json!({"slug": "full", "package_dir": "third"}));
+    assert_ne!(third["package_digest"], second["package_digest"]);
+    let report = validate(&mut client, "full");
+    assert_eq!(
+        report["acceptance_states"]["independent_package_accepted"],
+        false
+    );
+}

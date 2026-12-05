@@ -97,6 +97,30 @@ pub struct Revalidation {
     pub by_kind: Vec<Value>,
 }
 
+/// REV-010: explicit separation of the seven distinct acceptance lifecycle states.
+///
+/// Structural readiness (`package_ready`) must never be mistaken for independent
+/// audit (`independent_package_accepted`), and successor verification
+/// (`successor_verified`) must never block legitimate pre-implementation package
+/// readiness.
+#[derive(Debug, Clone, Serialize)]
+pub struct AcceptanceStates {
+    /// 1. Investigation completeness (G01 and G02 passed).
+    pub investigation_complete: bool,
+    /// 2. Structural and evidentiary package readiness (G01–G07 passed).
+    pub package_ready: bool,
+    /// 3. Package integrity (verified at export/verify via `checksums.json` `intact`).
+    pub package_integrity: Option<bool>,
+    /// 4. Package authenticity (verified against external `package_digest` `authentic`).
+    pub package_authenticity: Option<bool>,
+    /// 5. Independent package acceptance (requires external independent acceptance record).
+    pub independent_package_accepted: bool,
+    /// 6. Successor functional verification (all mandatory tests executed & passed).
+    pub successor_verified: bool,
+    /// 7. Final release acceptance (ready + independently accepted + successor verified).
+    pub release_accepted: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ValidationReport {
     pub gates: Vec<GateResult>,
@@ -110,10 +134,24 @@ pub struct ValidationReport {
     pub lifecycle: LifecycleState,
     pub successor: SuccessorVerification,
     pub revalidation: Revalidation,
+    pub acceptance_states: AcceptanceStates,
 }
 
 /// Computes the full report.
 pub fn validate(project: &Project) -> Result<ValidationReport> {
+    let tx = project.store.conn.unchecked_transaction()?;
+    let report = validate_inner(project, true)?;
+    tx.commit()?;
+    Ok(report)
+}
+
+/// Canonical package content never contains the acceptance of its own digest.
+/// Callers hold the export/acceptance transaction for this internal evaluation.
+pub(crate) fn validate_for_export(project: &Project) -> Result<ValidationReport> {
+    validate_inner(project, false)
+}
+
+fn validate_inner(project: &Project, check_package: bool) -> Result<ValidationReport> {
     let store = &project.store;
     let mut notes = Vec::new();
 
@@ -296,10 +334,26 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                                     format!(" ({recorded} recorded as fixture, contract test or imported output)")
                                 }
                             ));
+                        } else if !observing
+                            .iter()
+                            .any(|r| r.tool_version.as_deref().is_some_and(|v| !v.trim().is_empty()))
+                        {
+                            g01_failures.push(format!(
+                                "discovery method '{}' has {tool} observing runs but none record a non-empty tool_version (REV-004)",
+                                method.as_str()
+                            ));
                         }
                     }
                 }
                 "not_applicable" | "authorised_exclusion" => {
+                    if let Some(obligation) = recorded
+                        && !store.has_scope_approval(&obligation.id, Some(state))?
+                    {
+                        g01_failures.push(format!(
+                            "discovery method '{}' is marked {state} without a current persisted approval",
+                            method.as_str()
+                        ));
+                    }
                     if rationale.trim().is_empty() {
                         g01_failures.push(format!(
                             "discovery method '{}' is marked {state} without a reason",
@@ -322,6 +376,11 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     // above are per-method by construction, so the only cross-method leniency to
     // reject is an obligation whose state is completed while its own method never
     // produced anything and no rationale explains the inversion.
+    if discovery_blockers > 0 {
+        g01_failures.push(format!(
+            "{discovery_blockers} open discovery blocker(s) remain unresolved (REV-004)"
+        ));
+    }
     let g01_passed = g01_failures.is_empty();
 
     // G02 — Investigation: all known inventory items accounted for and every
@@ -984,6 +1043,25 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     } else {
         LifecycleState::Investigating
     };
+    let gate_passed = |id: &str| gates.iter().any(|g| g.id == id && g.passed);
+    let investigation_complete = gate_passed("G01") && gate_passed("G02");
+    let structural_ready = ["G01", "G02", "G03", "G04", "G05", "G06", "G07"]
+        .iter()
+        .all(|id| gate_passed(id));
+    let package = if check_package {
+        crate::package_state::inspect(project, package_ready)?
+    } else {
+        crate::package_state::PackageState::default()
+    };
+    let acceptance_states = AcceptanceStates {
+        investigation_complete,
+        package_ready: structural_ready,
+        package_integrity: package.integrity,
+        package_authenticity: package.authenticity,
+        independent_package_accepted: package.accepted,
+        successor_verified: successor.verified,
+        release_accepted: package_ready && package.accepted && successor.verified,
+    };
     Ok(ValidationReport {
         ready: package_ready,
         blocking_gates,
@@ -994,6 +1072,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         lifecycle,
         successor,
         revalidation,
+        acceptance_states,
     })
 }
 

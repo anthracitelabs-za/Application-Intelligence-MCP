@@ -810,10 +810,13 @@ fn at_18_exporting_an_unchanged_revision_is_deterministic() {
     entity(&mut client, "p", "Compress PDF", "capability");
     let first = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
     let first_dir = std::path::PathBuf::from(first["package_dir"].as_str().unwrap());
-    let second = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let second = client.call(
+        "export",
+        json!({"slug": "p", "allow_incomplete": true, "package_dir": "second-package"}),
+    );
     let second_dir = std::path::PathBuf::from(second["package_dir"].as_str().unwrap());
-    // Re-exporting to the same directory replaces it atomically; the
-    // authoritative content must still be byte-identical.
+    assert_eq!(first["package_digest"], second["package_digest"]);
+    // Compare separate directories, not a file to itself after replacement.
     for file in [
         "knowledge.jsonl",
         "requirements.jsonl",
@@ -936,8 +939,39 @@ fn an_artifact_is_not_exported_without_a_disclosure_decision() {
         "a token bound to another artifact must not release this one: {cross}"
     );
 
-    // An explicit approval does release the bytes.
-    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
+    // REV-002: a token minted to WITHHOLD this exact artifact must NEVER authorize
+    // disclosing it.
+    let withhold_token = owner.token(
+        "artifact_disclosure",
+        &format!("withhold:{sha256}"),
+        Some(reference_build),
+    );
+    let substituted = client.call_error(
+        "ingest",
+        json!({
+            "slug": "p",
+            "action": "disclosure",
+            "params": {
+                "sha256": sha256,
+                "decision": "disclose",
+                "decided_by": "product owner",
+                "rationale": "trying to substitute a withhold token for disclosure",
+                "approval_token": withhold_token
+            }
+        }),
+    );
+    assert_eq!(
+        substituted["data"]["code"],
+        json!("unauthorized"),
+        "a token minted for withhold must never authorize disclose: {substituted}"
+    );
+
+    // An explicit approval bound to `disclose:<sha256>` does release the bytes.
+    let token = owner.token(
+        "artifact_disclosure",
+        &format!("disclose:{sha256}"),
+        Some(reference_build),
+    );
     let approved = ingest(
         &mut client,
         "p",
@@ -980,7 +1014,11 @@ fn an_explicitly_withheld_artifact_stays_out_of_the_package() {
     // claim it had done nothing (REV-002).
     let owner = OwnerKey::new("p", &dir);
     let reference_build = "1.0.0 (1)";
-    let token = owner.token("artifact_disclosure", &sha256, Some(reference_build));
+    let token = owner.token(
+        "artifact_disclosure",
+        &format!("withhold:{sha256}"),
+        Some(reference_build),
+    );
     ingest(
         &mut client,
         "p",
@@ -1329,4 +1367,81 @@ fn the_audit_register_does_not_contradict_itself() {
             "the register claims {claimed} tests; update it when the suite changes: {line}"
         );
     }
+}
+
+#[test]
+fn reference_transition_recovers_after_database_commit_before_json_publish() {
+    let dir = workspace("reference-recovery");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    entity(&mut client, "p", "Compress PDF", "capability");
+    drop(client);
+
+    // Simulate termination at the old persistence boundary: the SQLite
+    // transition committed, but project.json still describes the old build.
+    let ws = application_intelligence_mcp::project::Workspace::open(&dir).unwrap();
+    let mut project = application_intelligence_mcp::project::Project::open(&ws, "p").unwrap();
+    project
+        .store
+        .transition_reference_build("2.0.0 (1)")
+        .unwrap();
+    drop(project);
+
+    let mut client = McpClient::start(&dir);
+    let opened = client.call("project", json!({"action": "open", "slug": "p"}));
+    assert_eq!(opened["project"]["reference_build"], "2.0.0 (1)");
+    let listed = client.call("project", json!({"action": "list"}));
+    assert_eq!(listed["projects"][0]["reference_build"], "2.0.0 (1)");
+    let exported = client.call("export", json!({"slug": "p", "allow_incomplete": true}));
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(exported["package_dir"].as_str().unwrap()).join("manifest.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["reference_build"], "2.0.0 (1)");
+    let report = client.call("validate", json!({"slug": "p"}));
+    assert!(report["revalidation"]["pending"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn project_reopens_when_metadata_projection_is_missing() {
+    let dir = workspace("reference-missing-projection");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    entity(&mut client, "p", "Compress PDF", "capability");
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "p", "reference_build": "2.0.0 (1)", "name": "Updated"}),
+    );
+    drop(client);
+    let path = dir.join("projects/p/project.json");
+    std::fs::remove_file(&path).unwrap();
+
+    let mut client = McpClient::start(&dir);
+    let opened = client.call("project", json!({"action": "open", "slug": "p"}));
+    assert_eq!(opened["project"]["reference_build"], "2.0.0 (1)");
+    assert_eq!(opened["project"]["name"], "Updated");
+    assert_eq!(opened["records"], 1);
+    let mirror: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(mirror["reference_build"], "2.0.0 (1)");
+}
+
+#[test]
+fn first_reference_declaration_invalidates_unbound_findings() {
+    let dir = workspace("reference-unbound");
+    let mut client = McpClient::start(&dir);
+    client.call(
+        "project",
+        json!({"action": "create", "slug": "p", "reference_application": "Fixture"}),
+    );
+    entity(&mut client, "p", "Compress PDF", "capability");
+    let changed = client.call(
+        "project",
+        json!({"action": "update", "slug": "p", "reference_build": "1.0.0 (1)"}),
+    );
+    assert_eq!(changed["invalidated_records"], 1);
+    let report = client.call("validate", json!({"slug": "p"}));
+    assert_eq!(report["revalidation"]["pending"], 1);
 }

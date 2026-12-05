@@ -54,6 +54,16 @@ for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")
 ci_path = os.path.join(root, ".github", "workflows", "ci.yml")
 with open(ci_path, encoding="utf-8") as handle:
     ci = yaml.safe_load(handle)
+vendor = ci["jobs"]["vendor"]
+if vendor.get("permissions", {}).get("contents") != "read":
+    print("FAIL vendor: ordinary CI must be read-only")
+    failures += 1
+if any("publish-vendor" in str(step) for step in vendor["steps"]):
+    print("FAIL vendor: ordinary CI must not publish dependencies")
+    failures += 1
+if not any(step.get("uses") == "./.github/actions/checkout-vendor" for step in vendor["steps"]):
+    print("FAIL vendor: mandatory dependency verification missing")
+    failures += 1
 quality = ci["jobs"]["quality"]["steps"]
 gate = next(step for step in quality if step.get("name") == "Every check must pass")
 required = ("wfparse", "fmt", "lints")

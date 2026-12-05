@@ -275,6 +275,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         UPDATE artifact_disclosure SET token_verified = 0;
         "#,
     ),
+    (
+        "0013_package_identity",
+        include_str!("migrations/0013_package_identity.sql"),
+    ),
 ];
 
 /// Copies `source` to `destination`, hashing the bytes as they are written.
@@ -931,7 +935,7 @@ impl Store {
         Ok(self
             .upstream_runs()?
             .into_iter()
-            .filter(|run| run.tool == tool && run.kind.observes_reference())
+            .filter(|run| run.tool == tool && run.reports_successful_observation())
             .collect())
     }
 
@@ -944,7 +948,7 @@ impl Store {
         &self,
     ) -> Result<std::collections::BTreeMap<String, crate::model::RecordedObligation>> {
         let mut statement = self.conn.prepare(
-            "SELECT json_extract(body, '$.method'), json_extract(body, '$.rationale'), status
+            "SELECT json_extract(body, '$.method'), json_extract(body, '$.rationale'), status, id
              FROM records
              WHERE project = ?1 AND kind = 'obligation'",
         )?;
@@ -953,15 +957,17 @@ impl Store {
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let mut obligations = std::collections::BTreeMap::new();
         for row in rows {
-            let (method, rationale, state) = row?;
+            let (method, rationale, state, id) = row?;
             if let Some(method) = method {
                 obligations.insert(
                     method,
                     crate::model::RecordedObligation {
+                        id,
                         state,
                         rationale: rationale.unwrap_or_default(),
                     },
@@ -1043,12 +1049,24 @@ impl Store {
         // A scope exclusion needs an approving decision (AUD-005).
         if record.kind == RecordKind::Inventory
             && matches!(status, "excluded" | "inaccessible")
-            && !self.has_scope_approval(id)?
+            && !self.has_scope_approval(id, None)?
         {
             return Err(Error::unauthorized(format!(
                 "inventory {id} cannot be marked '{status}' without an approved scope \
                  decision: record the decision in project.json scope_decisions (or as a \
                  decision record) and call ingest action=scope_approval"
+            )));
+        }
+        // PR3-003 / REV-004: a discovery obligation cannot be transitioned to
+        // `authorised_exclusion` via generic status updates without an owner-signed
+        // scope approval.
+        if record.kind == RecordKind::Obligation
+            && matches!(status, "authorised_exclusion" | "not_applicable")
+            && !self.has_scope_approval(id, Some(status))?
+        {
+            return Err(Error::unauthorized(format!(
+                "discovery obligation {id} cannot be marked '{status}' \
+                 without an owner-approved scope decision for the current reference (REV-004)"
             )));
         }
         self.conn.execute(
@@ -1344,6 +1362,16 @@ impl Store {
     /// it is reused: a pre-existing file at the content address is not evidence that it
     /// holds the content.
     pub fn add_artifact(&mut self, source: &Path, original_name: Option<&str>) -> Result<Artifact> {
+        // REV-001: never allow approval credentials to be ingested into the artifact store.
+        if let (Ok(canon_src), Ok(approval_dir)) = (
+            std::fs::canonicalize(source),
+            crate::approval::approval_root().map(|p| std::fs::canonicalize(&p).unwrap_or(p)),
+        ) && canon_src.starts_with(&approval_dir)
+        {
+            return Err(Error::unauthorized(
+                "refusing to ingest a file from the approval credential directory (REV-001)",
+            ));
+        }
         let metadata = std::fs::metadata(source).map_err(|e| {
             Error::invalid(format!("cannot read artifact {}: {e}", source.display()))
         })?;
@@ -1454,7 +1482,7 @@ impl Store {
                (project, test, outcome, result_id, executed_at, reference_build,
                 successor_build, observed, recorded_at, stale, runner_id,
                 environment, test_revision)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 self.project,
                 result.test,
@@ -1466,6 +1494,9 @@ impl Store {
                 result.observed,
                 now(),
                 result.staleness.is_some() as i64,
+                result.runner_id,
+                result.environment,
+                result.test_revision,
             ],
         )?;
         Ok(())
@@ -1574,6 +1605,73 @@ impl Store {
         Ok(changed)
     }
 
+    /// Transition the authoritative build and its dependent state within the
+    /// caller's transaction. On a genuine transition, no previously current
+    /// finding or verdict is silently carried into the new reference epoch.
+    pub(crate) fn transition_reference_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        current_build: &str,
+    ) -> Result<(usize, usize)> {
+        if current_build.trim().is_empty() {
+            return Err(Error::invalid("reference_build must not be empty"));
+        }
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'reference_build'",
+                params![project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if old.as_deref() == Some(current_build) {
+            return Ok((0, 0));
+        }
+        let invalidated_records = tx.execute(
+            "UPDATE records SET revalidate = 1
+             WHERE project = ?1 AND revalidate = 0 AND kind <> 'result'",
+            params![project],
+        )?;
+        let invalidated_verdicts = tx.execute(
+            "UPDATE verdicts SET stale = 1 WHERE project = ?1 AND stale = 0",
+            params![project],
+        )?;
+        Self::write_meta_in(tx, project, "reference_build", current_build)?;
+        Ok((invalidated_records, invalidated_verdicts))
+    }
+
+    /// Direct store transitions also maintain the canonical project description
+    /// if it has been initialized. The on-disk JSON projection can be repaired
+    /// on next project open without replaying the transition.
+    pub fn transition_reference_build(&mut self, current_build: &str) -> Result<(usize, usize)> {
+        let current_build = current_build.trim();
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changed = Self::transition_reference_in(&tx, &self.project, current_build)?;
+        let metadata: Option<String> = tx
+            .query_row(
+                "SELECT value FROM project_meta WHERE project = ?1 AND key = 'project_info.canonical'",
+                params![self.project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(metadata) = metadata {
+            let mut info: crate::project::ProjectInfo = serde_json::from_str(&metadata)?;
+            if info.reference_build.as_deref() != Some(current_build) {
+                info.reference_build = Some(current_build.to_owned());
+                info.updated_at = now();
+                Self::write_meta_in(
+                    &tx,
+                    &self.project,
+                    "project_info.canonical",
+                    &serde_json::to_string(&info)?,
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
     /// Records awaiting revalidation, with their identifiers.
     ///
     /// A count tells the investigator that work remains; the identifiers tell them
@@ -1675,35 +1773,75 @@ impl Store {
     // Scope approvals (AUD-005)
     // -----------------------------------------------------------------------
 
-    pub fn has_scope_approval(&self, record_id: &str) -> Result<bool> {
+    fn scope_binding(
+        &self,
+        record_id: &str,
+        decision: Option<&str>,
+    ) -> Result<crate::approval::ApprovalBinding> {
+        let record = self.get(record_id)?;
+        let subject = match (record.kind, decision) {
+            (RecordKind::Inventory, None) => record_id.to_string(),
+            (
+                RecordKind::Obligation,
+                Some(status @ ("authorised_exclusion" | "not_applicable")),
+            ) => {
+                format!("{record_id}:{status}")
+            }
+            _ => {
+                return Err(Error::invalid(
+                    "scope approval requires an inventory record, or an obligation with decision authorised_exclusion or not_applicable",
+                ));
+            }
+        };
+        Ok(crate::approval::ApprovalBinding {
+            project: self.project.clone(),
+            action: crate::approval::ApprovalAction::ScopeExclusion,
+            subject,
+            reference_build: self.meta("reference_build")?,
+        })
+    }
+
+    pub fn has_scope_approval(&self, record_id: &str, decision: Option<&str>) -> Result<bool> {
+        let binding = self.scope_binding(record_id, decision)?;
         let found: Option<i64> = self
             .conn
             .query_row(
-                "SELECT 1 FROM scope_approvals WHERE project = ?1 AND record_id = ?2",
-                params![self.project, record_id],
+                "SELECT 1 FROM scope_approvals
+                 WHERE project = ?1 AND record_id = ?2 AND binding = ?3
+                   AND action = 'scope_exclusion' AND token_verified = 1
+                   AND COALESCE(reference_build, '') = COALESCE(?4, '')",
+                params![
+                    self.project,
+                    record_id,
+                    binding.canonical(),
+                    binding.reference_build
+                ],
                 |row| row.get(0),
             )
             .optional()?;
         Ok(found.is_some())
     }
 
-    /// Record a scope exclusion the owner signed.
-    ///
-    /// The caller has already verified the token; `binding` is recorded beside the
-    /// decision so the verification can be reproduced later without the key, and so an
-    /// auditor can see exactly what was authorized rather than being told that
-    /// *something* was.
+    /// Verify at the storage boundary before persisting the approval.
     pub fn approve_scope(
         &mut self,
         record_id: &str,
         approved_by: &str,
         rationale: &str,
-        reference_build: Option<&str>,
-        binding: &str,
+        decision: Option<&str>,
+        token: &str,
     ) -> Result<()> {
-        let record = self.get(record_id)?;
-        if record.kind != RecordKind::Inventory {
-            return Err(Error::invalid("scope approvals apply to inventory items"));
+        if approved_by.trim().is_empty() || rationale.trim().len() < 12 {
+            return Err(Error::invalid(
+                "scope approval requires approver and substantive rationale",
+            ));
+        }
+        let binding = self.scope_binding(record_id, decision)?;
+        let secret = self.approval_secret()?;
+        if !crate::approval::verify(&secret, &binding, token) {
+            return Err(Error::unauthorized(
+                "approval_token does not authorize this record, decision and current reference",
+            ));
         }
         self.conn.execute(
             "INSERT OR REPLACE INTO scope_approvals
@@ -1716,9 +1854,9 @@ impl Store {
                 approved_by,
                 rationale,
                 now(),
-                reference_build,
-                crate::approval::ApprovalAction::ScopeExclusion.as_str(),
-                binding,
+                binding.reference_build,
+                binding.action.as_str(),
+                binding.canonical(),
             ],
         )?;
         Ok(())
@@ -1817,16 +1955,30 @@ impl Store {
     /// the difference between "the owner released this" and "somebody wrote release into
     /// the table", and only the first may release bytes (REV-002).
     pub fn artifact_disclosure(&self, sha256: &str) -> Result<Option<String>> {
-        Ok(self
+        let row: Option<(String, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT decision FROM artifact_disclosure
+                "SELECT decision, binding FROM artifact_disclosure
                  WHERE project = ?1 AND sha256 = ?2 AND token_verified = 1
                    AND action = 'artifact_disclosure'",
                 params![self.project, sha256],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .optional()?)
+            .optional()?;
+        match row {
+            Some((decision, Some(binding))) => {
+                // REV-002: verify that the stored binding actually committed to this
+                // exact decision (`disclose:<sha256>` or `withhold:<sha256>`).
+                let expected_subject = format!("{decision}:{sha256}");
+                let expected_line = format!("{}:{expected_subject}\n", expected_subject.len());
+                if binding.contains(&expected_line) {
+                    Ok(Some(decision))
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Artifacts an export may copy out of the project.
@@ -1879,10 +2031,40 @@ impl Store {
     }
 
     pub fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
+        Self::write_meta_in(&self.conn, &self.project, key, value)
+    }
+
+    pub(crate) fn write_meta_in(
+        conn: &Connection,
+        project: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<()> {
+        conn.execute(
             "INSERT INTO project_meta(project, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-            params![self.project, key, value, now()],
+             ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE project_meta.value <> excluded.value",
+            params![project, key, value, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Canonical mutations advance this revision in the same SQLite transaction.
+    pub(crate) fn content_generation(&self) -> Result<(i64, String)> {
+        Ok(self.conn.query_row(
+            "SELECT generation, changed_at FROM content_generation WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    /// Project JSON changes are outside SQLite. Invalidate the previous receipt
+    /// before replacing the metadata file, conservatively even on write failure.
+    pub(crate) fn bump_content_generation(&self) -> Result<()> {
+        self.conn.execute(
+            "UPDATE content_generation SET generation = generation + 1,
+             changed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE singleton = 1",
+            [],
         )?;
         Ok(())
     }
@@ -2285,6 +2467,12 @@ fn ingest_row(
     status: &str,
 ) -> Result<(String, bool)> {
     let kind = body.kind();
+    if kind == RecordKind::Obligation && matches!(status, "authorised_exclusion" | "not_applicable")
+    {
+        return Err(Error::unauthorized(
+            "record the discovery obligation first, then obtain a record-bound scope_approval and use status",
+        ));
+    }
     let existing_id: Option<String> = transaction
         .query_row(
             "SELECT id FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",

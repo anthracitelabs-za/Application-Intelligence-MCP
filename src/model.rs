@@ -605,9 +605,26 @@ pub struct UpstreamRun {
     pub detail: String,
 }
 
+impl UpstreamRun {
+    /// A reported successful observation, not independently authenticated execution.
+    pub fn reports_successful_observation(&self) -> bool {
+        self.kind.observes_reference()
+            && self.outcome == "succeeded"
+            && self
+                .tool_version
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+            && self
+                .runner_id
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+    }
+}
+
 /// What the database holds for one discovery obligation.
 #[derive(Debug, Clone)]
 pub struct RecordedObligation {
+    pub id: String,
     pub state: String,
     pub rationale: String,
 }

@@ -38,6 +38,7 @@ pub enum Action {
     Disclosure,
     /// Changes display metadata while keeping the permanent identifier (AT-04).
     Rename,
+    PackageAcceptance,
 }
 
 impl Action {
@@ -68,6 +69,7 @@ impl Action {
             "upstream_run" => Self::UpstreamRun,
             "rename" => Self::Rename,
             "disclosure" => Self::Disclosure,
+            "package_acceptance" => Self::PackageAcceptance,
             other => {
                 return Err(Error::invalid(format!(
                     "unknown ingest action '{other}'; expected one of entity, claim, evidence, \
@@ -93,10 +95,8 @@ pub fn run(
 
 /// AUD-041: the same ingestion with a cooperative deadline.
 ///
-/// `deadline` is checked before the write begins and again before any multi-step
-/// work commits. A checkpoint that fails returns `LimitExceeded` before the
-/// transaction is committed, so the store is left as it was and the caller is told
-/// that nothing was written.
+/// Check the budget before the ingestion action. Opening a project may have
+/// already migrated its database, so this checkpoint cannot prove a rollback.
 pub fn run_with_deadline(
     project: &mut Project,
     workspace: &Workspace,
@@ -132,6 +132,7 @@ pub fn run_with_deadline(
         Action::Revalidate => revalidate(project, params),
         Action::UpstreamRun => upstream_run(project, params),
         Action::Disclosure => disclosure(project, params),
+        Action::PackageAcceptance => package_acceptance(project, params),
         Action::Rename => rename(project, params),
     }
 }
@@ -284,9 +285,11 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
         BodyKind::Test => {
             Body::Test(serde_json::from_value(params.clone()).map_err(body_error("test"))?)
         }
-        BodyKind::Obligation => Body::Obligation(
-            serde_json::from_value(params.clone()).map_err(body_error("obligation"))?,
-        ),
+        BodyKind::Obligation => {
+            let obligation: crate::model::ObligationBody =
+                serde_json::from_value(params.clone()).map_err(body_error("obligation"))?;
+            Body::Obligation(obligation)
+        }
         BodyKind::Result => {
             let result: crate::model::ResultBody =
                 serde_json::from_value(params.clone()).map_err(body_error("result"))?;
@@ -590,15 +593,16 @@ fn upstream_run(project: &mut Project, params: &Value) -> Result<Value> {
         ));
     }
     project.store.record_upstream_run(&run)?;
+    let observes = run.reports_successful_observation();
     Ok(json!({
         "tool": run.tool,
         "kind": run.kind.as_str(),
         "outcome": run.outcome,
-        "observes_reference": run.kind.observes_reference(),
-        "note": if run.kind.observes_reference() {
-            "recorded as a run that observed the reference application"
+        "observes_reference": observes,
+        "note": if observes {
+            "recorded as a claimed successful observation; execution authenticity remains unverified"
         } else {
-            "recorded, but this did not observe the reference application; it does not satisfy a discovery obligation that requires the tool to run against it"
+            "recorded, but not a successful attributable observation; it does not satisfy a discovery obligation"
         }
     }))
 }
@@ -639,47 +643,19 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
             "a scope approval must name the approver and give a substantive rationale (at least 12 characters)",
         ));
     }
-    // AUD-021 / REV-001: an approval the investigating agent can write is not an
-    // approval, and a workspace-wide token is not much better — it would let one signed
-    // decision authorize every future exclusion in the project.
-    //
-    // The token commits to this project, this action, this record and the reference build
-    // the exclusion is being made against. A token minted to approve item A cannot approve
-    // item B, and one issued against 1.0.0 stops working when the reference moves to
-    // 1.1.0 — which is the behaviour AUD-020 asked for, now enforced by the credential
-    // rather than by a column comparison.
-    let reference_build = project.store.meta("reference_build")?;
-    let binding = crate::approval::ApprovalBinding {
-        project: project.store.project.clone(),
-        action: crate::approval::ApprovalAction::ScopeExclusion,
-        subject: record.clone(),
-        reference_build: reference_build.clone(),
-    };
-    let secret = project.store.approval_secret()?;
-    let supplied = params.get("approval_token").and_then(Value::as_str);
-    match supplied {
-        Some(token) if crate::approval::verify(&secret, &binding, token) => {}
-        Some(_) => {
-            return Err(Error::unauthorized(
-                "the approval_token does not authorise this exclusion. A token is bound to \
-                 one project, action, record and reference build; a token issued for another \
-                 subject or another reference will not verify here (AUD-021).",
-            ));
-        }
-        None => {
-            return Err(Error::unauthorized(
-                "approving an exclusion requires an approval_token issued by the owner from \
-                 outside the investigation workspace. The investigating agent cannot obtain \
-                 one, which is the point (AUD-021).",
-            ));
-        }
-    }
+    let decision = optional_str(params, "decision");
+    let token = params
+        .get("approval_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            Error::unauthorized("scope approval requires an owner-issued approval_token")
+        })?;
     project.store.approve_scope(
         &record,
         &approved_by,
         &rationale,
-        reference_build.as_deref(),
-        &binding.canonical(),
+        decision.as_deref(),
+        token,
     )?;
     Ok(json!({
         "record": record,
@@ -717,14 +693,13 @@ fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
     // freely could suppress an inconvenient artifact and then "disclose" it on its own
     // say-so, and an agent that could disclose freely could exfiltrate one.
     //
-    // The token binds to the exact artifact hash, so a decision about one artifact cannot
-    // be replayed against another. A withheld artifact therefore stays withheld through
-    // every export representation — the export copies only what this table marks
-    // disclosed, and nothing in an export can promote it.
+    // The token binds to BOTH the exact disclosure decision (`disclose` vs `withhold`) AND
+    // the exact artifact hash, so an approval to withhold can NEVER authorize disclosure,
+    // and a decision about one artifact cannot be replayed against another.
     let binding = crate::approval::ApprovalBinding {
         project: project.store.project.clone(),
         action: crate::approval::ApprovalAction::ArtifactDisclosure,
-        subject: sha256.clone(),
+        subject: format!("{decision}:{sha256}"),
         reference_build: project.store.meta("reference_build")?,
     };
     let secret = project.store.approval_secret()?;
@@ -732,16 +707,17 @@ fn disclosure(project: &mut Project, params: &Value) -> Result<Value> {
         Some(token) if crate::approval::verify(&secret, &binding, token) => {}
         Some(_) => {
             return Err(Error::unauthorized(
-                "the approval_token does not authorise a decision about this artifact. A \
-                 token is bound to one artifact hash; a token for another artifact will not \
-                 verify here (REV-002).",
+                "the approval_token does not authorise this disclosure decision for this \
+                 artifact. A token is bound to one decision ('disclose' or 'withhold'), \
+                 one artifact hash, and one reference build; a token for another decision \
+                 or artifact will not verify here (REV-002).",
             ));
         }
         None => {
             return Err(Error::unauthorized(
                 "recording a disclosure decision requires the owner's approval_token, bound \
-                 to this artifact hash. An investigating agent cannot authorize the release \
-                 of the artifacts it is analysing (REV-002).",
+                 to this decision and artifact hash. An investigating agent cannot authorize \
+                 the release of the artifacts it is analysing (REV-002).",
             ));
         }
     }
@@ -781,4 +757,38 @@ fn rename(project: &mut Project, params: &Value) -> Result<Value> {
     }
     let record = project.store.rename(&id, trimmed)?;
     Ok(record_response(&record, false))
+}
+
+/// Records approval of the current verified export (REV-010).
+/// The package-state boundary enforces the exact digest and canonical generation.
+fn package_acceptance(project: &mut Project, params: &Value) -> Result<Value> {
+    let package_digest = require_str(params, "package_digest")?;
+    let accepted_by = require_str(params, "accepted_by")?;
+    let rationale = require_str(params, "rationale")?;
+    let digest = package_digest.trim().to_ascii_lowercase();
+    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Error::invalid(
+            "package_digest must be a 64-character lowercase SHA-256 hex digest",
+        ));
+    }
+    if accepted_by.trim().is_empty() || rationale.trim().len() < 12 {
+        return Err(Error::invalid(
+            "package acceptance must name accepted_by and give a substantive rationale (at least 12 characters)",
+        ));
+    }
+    let token = params
+        .get("approval_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            Error::unauthorized("package acceptance requires an owner/reviewer approval_token")
+        })?;
+    crate::package_state::accept(project, &digest, &accepted_by, &rationale, token)?;
+    let reference_build = project.store.meta("reference_build")?;
+    Ok(json!({
+        "accepted": true,
+        "package_digest": digest,
+        "accepted_by": accepted_by.trim(),
+        "reference_build": reference_build,
+        "token_verified": true,
+    }))
 }

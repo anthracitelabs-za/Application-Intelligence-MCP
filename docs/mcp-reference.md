@@ -30,6 +30,15 @@ Start the server with `application-intelligence-mcp --workspace <dir>` (or
 `authorization` should record, in the user's terms, what they allowed investigating. It is
 kept with the project and exported in the package manifest.
 
+Project metadata, reference transitions and custom metadata fields commit together
+in SQLite. The `project.json` description is a recoverable projection: reopening
+an existing database repairs a missing or stale projection. Legacy projects
+adopt their SQLite reference build rather than silently trusting stale JSON.
+A missing database is not recreated from JSON alone. An actual reference build
+change marks existing non-result findings and current verdicts for revalidation,
+including previously unbound findings. A failed projection publication after
+commit reports the committed outcome; reopen to repair the projection.
+
 ## `ingest`
 
 `action` plus `params`. Idempotent: re-ingesting an identical item returns
@@ -50,6 +59,9 @@ kept with the project and exported in the package manifest.
 | `result` | `name`, `test`, `outcome`, `observed`; `executed_at` required when `outcome` is `passed` |
 | `relate` | `source`, `type`, `target` |
 | `status` | `id`, `status` |
+| `obligation` | `name`, `method`, `rationale`, optional `status` |
+| `scope_approval` | `record`, `approved_by`, `rationale`, `approval_token`; for a discovery obligation, `decision` is required |
+| `package_acceptance` | `package_digest`, `accepted_by`, `rationale`, `approval_token` for the latest ready export |
 | `artifact` | `path` (workspace-relative), optional `name` |
 | `import_rea_bundle` | `path` to an REA format-2 evidence bundle or single record |
 | `import_unwind_inventory` | `path` to an Unwind `scan-manifest.json` |
@@ -71,6 +83,15 @@ Status vocabularies are closed:
 | task | `todo`, `in_progress`, `done`, `blocked` |
 | test | `defined`, `passed`, `failed`, `not_run` |
 | result | `passed`, `failed`, `blocked`, `not_run` |
+
+Discovery exclusions and not-applicable decisions must start as a recorded obligation.
+The owner issues a scope-exclusion token for subject `record-id:authorised_exclusion`
+or `record-id:not_applicable` and the current reference build. Submit `scope_approval`
+with the matching `decision`, then use `status`. Direct terminal-state ingestion is
+refused. G01 verifies the persisted decision and current reference independently of the
+status label. Existing inventory approval subjects are unchanged. These controls still
+use the legacy symmetric authority; independent signing and trusted execution receipts
+remain outstanding.
 
 Relationship types: `contains`, `implemented_by`, `depends_on`, `invokes`, `consumes`,
 `produces`, `reads_from`, `writes_to`, `triggers`, `transitions_to`, `restricted_by`,
@@ -103,6 +124,16 @@ deterministic gap list plus current inventory coverage. See
 `slug`, optional `scope`. Returns the eight gates with their measured numbers, the integrity
 report, and `ready`. Optional `package_dir` verifies an exported package's checksums
 instead of the database.
+
+Package acceptance is separate from readiness and successor verification. A successful
+export records its digest, canonical generation and project-metadata digest locally.
+The owner/reviewer must approve the exact digest for the current reference build;
+unknown, draft, stale and changed packages are refused. Validation re-verifies the
+published bytes and current approval proof. Any canonical database mutation or project
+metadata update invalidates prior acceptance. Identical re-exports retain the same digest;
+acceptance records are not embedded in the package they approve. Existing legacy acceptance
+metadata is not treated as authority. The legacy symmetric approval mechanism is not yet
+independent signing; OS-level concurrent filesystem writers remain outside this control.
 
 ## `export`
 

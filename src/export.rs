@@ -26,6 +26,8 @@ struct Manifest<'a> {
     exported_at: String,
     /// Content revision: equal revisions must produce equal files.
     revision: i64,
+    content_generation: i64,
+    project_info_digest: String,
     schema_version: String,
     validation: Value,
     contents: BTreeMap<String, usize>,
@@ -37,6 +39,9 @@ struct Manifest<'a> {
 #[derive(Debug, Serialize)]
 pub struct ExportReport {
     pub package_dir: String,
+    /// Deterministic SHA-256 of `checksums.json`, uniquely identifying the entire
+    /// package tree for external authenticated handoff (REV-006).
+    pub package_digest: String,
     pub files: Vec<String>,
     pub total_bytes: u64,
     pub coverage_pct: u32,
@@ -48,7 +53,12 @@ pub struct ExportReport {
 /// Exports the Build Package. Refuses to export when validation fails, because a
 /// package that claims readiness while gates fail would be worse than no export.
 pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Result<ExportReport> {
-    let report = crate::validate::validate(project)?;
+    let transaction = rusqlite::Transaction::new_unchecked(
+        &project.store.conn,
+        rusqlite::TransactionBehavior::Immediate,
+    )?;
+    let snapshot = crate::package_state::snapshot(project)?;
+    let report = crate::validate::validate_for_export(project)?;
     let allow_incomplete = params
         .get("allow_incomplete")
         .and_then(Value::as_bool)
@@ -329,8 +339,12 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         platforms: &project.info.platforms,
         reference_build: project.info.reference_build.as_deref(),
         created_at: &project.info.created_at,
-        exported_at: crate::store::now_public(),
+        // Stable across exports of the same canonical generation. This is the
+        // generation's change time, not a wall-clock export event.
+        exported_at: snapshot.changed_at.clone(),
         revision: store.revision()?,
+        content_generation: snapshot.generation,
+        project_info_digest: snapshot.info_digest.clone(),
         schema_version: store.schema_version()?,
         validation: json!({
             "ready": report.ready,
@@ -366,6 +380,7 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             "files": checksums,
         }))?
     );
+    let package_digest = crate::ids::sha256_hex(checksum_text.as_bytes());
     crate::store::write_atomic(
         &package_dir.join("checksums.json"),
         checksum_text.as_bytes(),
@@ -373,16 +388,29 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
     files.push("checksums.json".to_string());
 
     // The package is complete: verify what was written, then swap it into place.
-    let verified = verify_package(package_dir)?;
-    if verified.get("intact").and_then(Value::as_bool) != Some(true) {
+    let verified = verify_package_with_identity(package_dir, Some(&package_digest))?;
+    if verified.get("intact").and_then(Value::as_bool) != Some(true)
+        || verified.get("authentic").and_then(Value::as_bool) != Some(true)
+    {
         return Err(Error::internal(format!(
             "the staged package did not verify and was not published: {verified}"
         )));
     }
+    crate::package_state::record_export(
+        project,
+        &snapshot,
+        &package_digest,
+        &destination,
+        report.ready,
+    )?;
     commit_package(package_dir, &destination)?;
+    // Filesystem publication and SQLite cannot commit atomically together.
+    // If this commit fails, the published bytes do not acquire a new receipt.
+    transaction.commit()?;
 
     Ok(ExportReport {
         package_dir: destination.display().to_string(),
+        package_digest,
         files,
         total_bytes,
         coverage_pct: report.coverage_pct,
@@ -422,12 +450,16 @@ fn ensure_replaceable(
             "the workspace root cannot be used as a build package directory",
         ));
     }
-    // Never a project root: it holds the database and the evidence store.
+    // Never a project root or another project's directory: it holds databases and evidence.
+    // REV-008: inside `projects/`, only the current project's own `build-package` is allowed.
     let projects = workspace.root().join("projects");
-    if destination == projects || projects.starts_with(destination) {
+    if destination == projects
+        || projects.starts_with(destination)
+        || (destination.starts_with(&projects) && destination != project.paths().build_package())
+    {
         return Err(Error::new(
             crate::error::ErrorCode::WorkspaceViolation,
-            "the projects directory cannot be used as a build package directory",
+            "the projects directory and other investigation projects cannot be used as a build package directory (REV-008)",
         ));
     }
     for protected in [
@@ -464,11 +496,36 @@ fn ensure_replaceable(
             destination.display()
         )));
     }
-    // An existing package is replaceable, but only deliberately.
-    let existing = std::fs::read_to_string(&marker).unwrap_or_default();
-    let existing_ready = serde_json::from_str::<Value>(&existing)
-        .ok()
-        .and_then(|manifest| manifest.get("ready").and_then(Value::as_bool))
+    // REV-008: a generic `manifest.json` (e.g. a web app or browser extension manifest)
+    // is NOT proof of Build Package ownership. Require our schema identifier and the
+    // matching project slug before allowing replacement.
+    let existing = std::fs::read_to_string(&marker).map_err(|e| {
+        Error::conflict(format!(
+            "cannot read {PACKAGE_MARKER} in {}: {e}",
+            destination.display()
+        ))
+    })?;
+    let parsed: Value = serde_json::from_str(&existing).map_err(|_| {
+        Error::conflict(format!(
+            "{} contains a {PACKAGE_MARKER} that is not valid JSON; refusing to replace it (REV-008)",
+            destination.display()
+        ))
+    })?;
+    let schema = parsed.get("schema").and_then(Value::as_str);
+    let owner_project = parsed.get("project").and_then(Value::as_str);
+    if schema != Some("application-intelligence/build-package@1")
+        || owner_project != Some(project.store.project.as_str())
+    {
+        return Err(Error::conflict(format!(
+            "{} contains a {PACKAGE_MARKER} that does not belong to project {:?} \
+             (schema={schema:?}, project={owner_project:?}); refusing to replace it (REV-008)",
+            destination.display(),
+            project.store.project
+        )));
+    }
+    let existing_ready = parsed
+        .get("ready")
+        .and_then(Value::as_bool)
         .unwrap_or(false);
     if !allow_incomplete && !existing_ready {
         return Err(Error::conflict(
@@ -537,14 +594,30 @@ fn commit_package(staging: &Path, destination: &Path) -> Result<()> {
 
 /// Re-verifies an exported package against its own checksums.json (AT-13).
 ///
+/// Checks internal checksum consistency (`intact`). To also verify external
+/// authenticity against an expected package digest (REV-006), call
+/// [`verify_package_with_identity`].
+pub fn verify_package(package_dir: &Path) -> Result<Value> {
+    verify_package_with_identity(package_dir, None)
+}
+
+/// Re-verifies an exported package against both its own `checksums.json` (`intact`)
+/// and an optional externally supplied `expected_digest` (`authentic`, REV-006).
+///
 /// The manifest is untrusted input: it is a file a receiving agent could edit.
 /// Every entry is therefore confined to the package directory *after* symlink
 /// resolution, the mandatory package members must all be present and hashed, and
 /// a manifest that verifies nothing is a failure rather than an empty success.
-pub fn verify_package(package_dir: &Path) -> Result<Value> {
+/// Internal consistency (`intact: true`) is never conflated with external
+/// authenticity (`authentic: true`), which requires a matching `expected_digest`.
+pub fn verify_package_with_identity(
+    package_dir: &Path,
+    expected_digest: Option<&str>,
+) -> Result<Value> {
     let checksum_path = package_dir.join("checksums.json");
     let checksums = std::fs::read_to_string(&checksum_path)
         .map_err(|e| Error::invalid(format!("cannot read {}: {e}", checksum_path.display())))?;
+    let package_digest = crate::ids::sha256_hex(checksums.as_bytes());
     let parsed: Value = serde_json::from_str(&checksums)?;
     let files = parsed
         .get("files")
@@ -625,22 +698,28 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
     }
 
     // Unlisted files mean the manifest does not describe the package.
-    if let Ok(entries) = walk_files(&root) {
-        for path in entries {
-            let relative = path
-                .strip_prefix(&root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            if relative == "checksums.json" || seen.contains(&relative) {
-                continue;
+    // REV-007: fail closed on enumeration errors, symlinks, non-regular objects,
+    // depth/count bounds, and any unexpected member (including nested `build-package/`).
+    match walk_files_bounded(&root, MAX_PACKAGE_WALK_DEPTH, MAX_PACKAGE_WALK_FILES) {
+        Ok(entries) => {
+            for path in entries {
+                let relative = path
+                    .strip_prefix(&root)
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                if relative == "checksums.json" || seen.contains(&relative) {
+                    continue;
+                }
+                failures.push(json!({
+                    "file": relative,
+                    "problem": "present in the package but absent from its checksum manifest"
+                }));
             }
-            // A nested build-package tree is not part of this manifest.
-            if relative.starts_with("build-package/") {
-                continue;
-            }
+        }
+        Err(error) => {
             failures.push(json!({
-                "file": relative,
-                "problem": "present in the package but absent from its checksum manifest"
+                "file": ".",
+                "problem": format!("package enumeration failed closed (REV-007): {error}")
             }));
         }
     }
@@ -653,10 +732,38 @@ pub fn verify_package(package_dir: &Path) -> Result<Value> {
         }));
     }
 
+    // REV-006: distinguish internal consistency (`intact`) from external authenticity
+    // (`authentic`). A tampered package with a recomputed `checksums.json` may be
+    // internally consistent, but its `package_digest` will NOT match the externally
+    // supplied `expected_digest`.
+    let authentic: Value = match expected_digest {
+        Some(expected) => {
+            let expected_norm = expected.trim().to_ascii_lowercase();
+            let digest_matches = expected_norm.len() == package_digest.len()
+                && expected_norm
+                    .bytes()
+                    .zip(package_digest.bytes())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0;
+            if !digest_matches {
+                failures.push(json!({
+                    "file": "checksums.json",
+                    "problem": format!(
+                        "package_digest mismatch (REV-006): expected {expected_norm}, got {package_digest}"
+                    )
+                }));
+            }
+            json!(intact && digest_matches)
+        }
+        None => Value::Null,
+    };
+
     Ok(json!({
         "verified": verified,
         "failures": failures,
         "intact": intact,
+        "package_digest": package_digest,
+        "authentic": authentic,
     }))
 }
 
@@ -689,19 +796,62 @@ fn safe_relative_path(path: &str) -> bool {
     })
 }
 
+/// Maximum directory nesting allowed inside a Build Package (REV-007).
+const MAX_PACKAGE_WALK_DEPTH: usize = 16;
+
+/// Maximum number of files allowed inside a Build Package during verification (REV-007).
+const MAX_PACKAGE_WALK_FILES: usize = 100_000;
+
 /// Every regular file under `root`, for the unlisted-file check.
-fn walk_files(root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+///
+/// REV-007: fails closed on any symlink, special filesystem object, excessive
+/// directory depth, excessive file count, or I/O error.
+fn walk_files_bounded(
+    root: &Path,
+    max_depth: usize,
+    max_files: usize,
+) -> std::io::Result<Vec<std::path::PathBuf>> {
     let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(directory) = stack.pop() {
+    let mut stack: Vec<(std::path::PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((directory, depth)) = stack.pop() {
         for entry in std::fs::read_dir(&directory)? {
             let entry = entry?;
             let path = entry.path();
-            let metadata = entry.metadata()?;
-            if metadata.is_dir() {
-                stack.push(path);
-            } else if metadata.is_file() {
+            let metadata = std::fs::symlink_metadata(&path)?;
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("symlink rejected inside package: {}", path.display()),
+                ));
+            }
+            if file_type.is_dir() {
+                if depth >= max_depth {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!(
+                            "package directory depth exceeds limit ({max_depth}): {}",
+                            path.display()
+                        ),
+                    ));
+                }
+                stack.push((path, depth + 1));
+            } else if file_type.is_file() {
+                if files.len() >= max_files {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("package file count exceeds limit ({max_files})"),
+                    ));
+                }
                 files.push(path);
+            } else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "non-regular filesystem object rejected inside package: {}",
+                        path.display()
+                    ),
+                ));
             }
         }
     }

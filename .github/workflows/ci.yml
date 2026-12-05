@@ -17,62 +17,15 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
-  # The build environment for this project is GitHub Actions: the authoring
-  # sandbox cannot reach crates.io. This job vendors the exact dependency set and
-  # publishes it to the maintainer-owned `vendor-deps` branch, which is checked
-  # out as `vendor/` in the other jobs. See docs/development.md.
+  # PR builds consume a reviewed, immutable dependency set; they never publish it.
+  # A missing tag is a maintainer prerequisite, not authority to rewrite a branch.
   vendor:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - name: Fetch crates and vendor them
-        run: |
-          set -uo pipefail
-          # The workflow log is the only diagnostics channel in this environment.
-          exec > >(tee /tmp/job-log.txt) 2>&1
-          set -x
-          # The working tree must resolve from the registry, not from a vendor
-          # directory that does not exist yet. Crates patched onto local paths in
-          # Cargo.toml are compiled from their source trees, not fetched.
-          rm -f .cargo/config.toml
-          status=0
-          for attempt in 1 2 3 4 5; do
-            cargo fetch && break
-            status=$?
-            echo "cargo fetch attempt $attempt failed; retrying in 15s"
-            sleep 15
-            [ "$attempt" = 5 ] && break
-          done
-          if [ "$status" != 0 ]; then
-            echo "::error::cargo fetch failed"
-            tail -c 3000 /tmp/job-log.txt | tr '\n' ' '
-          else
-            rm -rf vendor
-            cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
-          fi
-          echo "$status" > /tmp/status
-      # Publish through the API: this environment cannot download step logs, and
-      # git is the only reliable channel for diagnostics.
-      - name: Publish dependency set
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -uo pipefail
-          cp /tmp/job-log.txt ./vendor-log.txt
-          echo "== publish" >> ./vendor-log.txt
-          # A shallow single-branch checkout may not have `origin/main`; any base
-          # commit is a valid parent for the dependency branch.
-          base="$(git rev-parse --verify --quiet origin/main^{commit} || git rev-parse HEAD)"
-          echo "base=$base" >> ./vendor-log.txt
-          out=/tmp/publish-out.txt
-          if ! ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" >"$out" 2>&1; then
-            cat "$out" >> ./vendor-log.txt
-            echo "::error::publish failed: $(tail -c 3000 "$out" | tr '\n' ' ' | sed 's/::error:://g')"
-            exit 1
-          fi
-          cat "$out" >> ./vendor-log.txt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/checkout-vendor
 
   quality:
     runs-on: ubuntu-latest
@@ -85,13 +38,29 @@ jobs:
       # adversarial tests run before anything is built with the vendor tree.
       # A workflow that does not parse produces a run with zero jobs, which looks like
       # an outage. This check costs seconds and catches it before the runner does.
+      - name: Set up pinned Python for quality checks
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.13.18'
+          architecture: x64
+          check-latest: false
       - name: Install the workflow parser
-        run: python3 -m pip install --quiet pyyaml
+        run: >-
+          python3 -m pip install --quiet --no-cache-dir --only-binary=:all:
+          --no-deps --require-hashes -r scripts/ci/requirements.lock
       - name: Workflow files parse
         id: wfparse
         run: python3 scripts/ci/test_workflow_yaml.py
+      - name: Role-bundle extraction adversarial tests
+        run: python3 scripts/ci/test_role_extraction.py
+      - name: Distribution proof adversarial tests
+        run: python3 scripts/ci/test_distribution_proof.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
+      - name: Approval dependency review apparatus tests
+        run: python3 scripts/ci/test_prepare_approval_deps.py
+      - name: Vendor materialization adversarial tests
+        run: python3 scripts/ci/test_materialize_vendor.py
       # The release pipeline's claims are checked here, because a release job that
       # reports success without producing a verifiable artefact is worse than one
       # that fails (AUD-028).
@@ -270,14 +239,15 @@ jobs:
           set -euo pipefail
           docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/image-build.log 2>&1 \
             || { tail -40 /tmp/image-build.log; exit 1; }
-          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
-            bash -c 'cargo build --release --locked \
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL \
+            --security-opt no-new-privileges -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+            bash -c 'HOME="$(mktemp -d)"; export HOME CARGO_HOME="$HOME/.cargo"; \
+                     cargo build --release --locked \
                      && cd benchmark/level1 \
                      && ./build-reference.sh --build-only \
                      && ./build-1.1.0.sh --build-only' 2>&1 | tee /tmp/build-artifacts.log
-          # The container writes as root; the runner user reads these next.
-          sudo chown -R "$(id -u):$(id -g)" target benchmark/level1/reference/target \
-                                              benchmark/level1/versions/1.1.0/target || true
+          # The construction process uses the runner UID; no root-owned outputs
+          # or privileged ownership repair are required.
           # Fail here, loudly, if the build produced nothing. The suite would also fail,
           # but a build failure and a verification failure are different diagnoses.
           test -x target/release/application-intelligence-mcp

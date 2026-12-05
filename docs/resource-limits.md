@@ -20,7 +20,7 @@ None of these exists to declare an investigation "too big".
 | `max_query_results` | 100 000 | Entries in one unpaged response |
 | `max_extraction_bytes` | 512 MiB | Bytes one archive extraction may write |
 | `max_export_bytes` | 2 GiB | Size of one exported package |
-| `max_operation_seconds` | 600 | Wall-clock ceiling for one tool call |
+| `max_operation_seconds` | 600 | Cooperative time budget for one tool call |
 | `max_concurrent_operations` | 1 | Concurrent tool calls |
 
 ## Setting them
@@ -48,10 +48,10 @@ The call fails with the MCP error code `limit_exceeded` and structured detail:
 }
 ```
 
-The operation is refused **before any change is written**, so a refused call never
-leaves a partial transaction. Nothing is silently truncated: a response that would
-have carried more items than the ceiling is refused outright, because an agent that
-receives 100 of 10 000 gaps believes it has seen the investigation.
+Payload limits reject before dispatch. Response limits apply even after successful
+work; an oversized response does not mean that a transaction was rolled back.
+No oversized response is silently truncated. Inspect durable state before retrying
+a completed mutation whose response was refused.
 
 ## Paging is not truncation
 
@@ -73,41 +73,29 @@ substance in the description. See
 
 ## The operation deadline
 
-`max_operation_seconds` is enforced by **cooperative checkpoints**, not by
-measuring elapsed time after the fact.
+The deadline is cooperative, not a hard wall-clock guarantee. Before requested
+work starts, an explicit pre-work checkpoint can establish that nothing was
+committed. Later checkpoints cannot establish rollback from their names.
+Selected SQLite connections have a watchdog requesting interruption at expiry;
+an interrupt request alone proves neither cancellation nor rollback.
 
-Handlers receive a `Deadline` and call `Deadline::check(stage)` before beginning a
-write and again before committing one. A checkpoint past the budget returns
-`limit_exceeded`, which unwinds through the normal error path; because each write is
-a single SQLite transaction that is dropped rather than committed on error, the
-store is left exactly as it was.
-
-The error distinguishes the two outcomes precisely:
-
-| field | meaning |
+| Field | Meaning |
 |---|---|
-| `cancelled` | `true` when a checkpoint aborted the work before it committed |
-| `rolled_back` | `true` when a transaction was dropped rather than committed |
-| `committed_nothing` | `true` when the call wrote nothing |
-| `aborted_at` | the checkpoint that stopped it, e.g. `before-ingest` |
+| `operation_outcome` | completed, stopped_at_checkpoint, or error |
+| `commit_outcome` | not_started at an explicit pre-work refusal, otherwise unknown when not proven |
+| `cancelled` | true for pre-work refusal, false for completion, null if unknown |
+| `rolled_back` | false for pre-work refusal, null when unproven |
+| `committed_nothing` | true for pre-work refusal, null when unproven |
+| `aborted_at` | observed deadline event, not proof of rollback |
+| `interrupt_requested` | whether the SQLite watchdog requested interruption |
 
-### What is genuinely not covered
+Late successful handlers return their real result with deadline diagnostics, subject
+to the same response limits. Unknown deadline-error outcomes prevent further calls
+on that session; reconnect and inspect durable state before retrying.
 
-This is a cooperative deadline, and the limits of that are stated rather than
-implied:
-
-- **A single long SQL statement cannot be interrupted.** Checkpoints sit between
-  statements, so one pathological query runs to completion. No statement in this
-  schema is expected to take minutes; that is an expectation, not a bound.
-- **A handler that reaches no checkpoint is not stopped.** The post-body check
-  reports such a call as `deadline_overrun_ms` with `cancelled: false`, which is
-  accurate: the work completed, late. It is not described as a timeout.
-- **Pre-emptive cancellation is not implemented.** There is no way to interrupt a
-  synchronous Rust body from outside without leaving it running over shared state,
-  which is worse than letting it finish.
-
-Requirements that remain outstanding from P11-05/P11-06 are listed in
-`docs/outstanding-status.md` rather than being counted as met.
+Hard cancellation of filesystem operations, complete mutation/publication tracking,
+compound-operation rollback, and cumulative resource enforcement remain outstanding.
+The watchdog cannot guarantee that every SQL statement will be interrupted.
 
 ### Covered by tests
 
