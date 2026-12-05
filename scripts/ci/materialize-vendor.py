@@ -9,21 +9,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "acceptance"))
+from extract_bundle import extract
 
 
-def materialize(archive: Path, root: Path) -> None:
+def materialize(archive: Path, root: Path, source_root: Path) -> None:
     root = root.resolve(strict=True)
     destination = root / "vendor"
     if os.path.lexists(destination):
         raise ValueError("vendor destination already exists; verify or remove it explicitly")
     with tempfile.TemporaryDirectory(prefix=".vendor-stage-", dir=root) as temp:
         stage = Path(temp) / "extracted"
-        subprocess.run(
-            [sys.executable, str(ROOT / "acceptance/extract-bundle.py"), str(archive), str(stage)],
-            check=True, timeout=120,
-        )
+        extract(archive, stage, source_root=source_root, destination_root=Path(temp))
         vendor = stage / "vendor"
         if set(stage.iterdir()) != {vendor} or not vendor.is_dir():
             raise ValueError("dependency archive must contain only the vendor directory")
@@ -46,8 +46,8 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args()
     try:
-        materialize(args.archive.absolute(), args.root)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        materialize(args.archive, args.root, Path.cwd())
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         print(f"vendor materialization refused: {error}", file=sys.stderr)
         return 1
     return 0

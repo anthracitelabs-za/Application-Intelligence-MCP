@@ -26,7 +26,7 @@ class CheckoutVendor(unittest.TestCase):
         self.git(self.remote, "init", "-q")
         self.git(self.root, "init", "-q")
         self.git(self.root, "remote", "add", "origin", str(self.remote))
-        for relative in ("scripts/ci/checkout-vendor.sh", "scripts/ci/materialize-vendor.py", "scripts/ci/verify-vendor.py", "acceptance/extract-bundle.py"):
+        for relative in ("scripts/ci/checkout-vendor.sh", "scripts/ci/materialize-vendor.py", "scripts/ci/verify-vendor.py", "acceptance/extract_bundle.py"):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)

@@ -39,11 +39,14 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+
+from extract_bundle import extract, plain_directory
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -571,13 +574,21 @@ def resolve(source: str | None, destination: str, bundle_name: str) -> str | Non
     }.get(destination)
 
 
-def build(out: str, recording_host_flag: bool = False) -> int:
+def build(out: str, recording_host_flag: bool = False) -> dict:
     manifest = frozen_manifest()
     plan = composition(manifest)
     pinned = {key: value["sha256"] for key, value in manifest["artifacts"].items()
               if isinstance(value, dict) and "sha256" in value}
 
-    os.makedirs(out, exist_ok=True)
+    output = Path(os.path.abspath(out))
+    for parent in reversed(output.parents):
+        plain_directory(parent)
+    try:
+        output.mkdir(mode=0o700)
+    except FileExistsError:
+        plain_directory(output)
+    if any(output.iterdir()):
+        raise ValueError("distribution output directory must be empty")
     report = {
         "schema": DIST_SCHEMA,
         "candidate": manifest["candidate"],
@@ -586,161 +597,149 @@ def build(out: str, recording_host_flag: bool = False) -> int:
         "problems": [],
     }
 
-    for name in BUNDLES:
-        spec = plan[name]
-        stage = os.path.join(out, "stage", name)
-        if os.path.exists(stage):
-            shutil.rmtree(stage)
-        os.makedirs(stage)
+    with tempfile.TemporaryDirectory(prefix=".role-build-", dir=output) as stage_root:
+        for name in BUNDLES:
+            spec = plan[name]
+            stage = os.path.join(stage_root, name)
+            os.makedirs(stage, mode=0o700)
 
-        entries = []
-        for destination, source, key in spec["files"]:
-            target = os.path.join(stage, destination)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
+            entries = []
+            for destination, source, key in spec["files"]:
+                target = os.path.join(stage, destination)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
 
-            generated = resolve(source, destination, name)
-            if generated is None and source:
-                origin = os.path.join(ROOT, source)
-                if not os.path.exists(origin):
-                    report["problems"].append(f"{name}: missing source {source}")
-                    continue
-                shutil.copy2(origin, target)
-                digest = sha256(target)
-                if key and key in pinned and pinned[key] != digest:
-                    # Same rule as everywhere else: byte equality with the candidate can
-                    # only be required of the environment that recorded it. A bundle built
-                    # elsewhere ships the binary it has and records that digest, and its
-                    # own verifier checks that — a check that can succeed and therefore
-                    # means something. Failing here made distribution impossible anywhere
-                    # except one host.
-                    if recording_host_flag:
+                generated = resolve(source, destination, name)
+                if generated is None and source:
+                    origin = os.path.join(ROOT, source)
+                    if not os.path.exists(origin):
+                        report["problems"].append(f"{name}: missing source {source}")
+                        continue
+                    shutil.copy2(origin, target)
+                    digest = sha256(target)
+                    if key and key in pinned and pinned[key] != digest:
                         report["problems"].append(
                             f"{name}: {destination} hashes {digest[:12]} but the frozen "
-                            f"candidate records {pinned[key][:12]} for {key}, and this IS "
-                            f"the recording host — the file is wrong for this candidate")
-                    else:
-                        report.setdefault("recorded_elsewhere", []).append(
-                            f"{name}: {destination} {digest[:12]} vs frozen "
-                            f"{pinned[key][:12]}")
-                entries.append({"path": destination, "sha256": digest,
-                                "bytes": os.path.getsize(target),
-                                "manifest_key": key,
-                                "frozen_match": (pinned.get(key) == digest) if key else None})
-            elif generated == "mcp-config.json":
-                with open(target, "w", encoding="utf-8") as handle:
-                    # Paths are written for the extracted location, which the recipient
-                    # controls; they are rebased by verify.py at run time.
-                    handle.write(mcp_config("."))
-                entries.append({"path": destination, "sha256": sha256(target),
-                                "bytes": os.path.getsize(target), "manifest_key": None,
-                                "frozen_match": None})
-            elif generated:
-                with open(target, "w", encoding="utf-8") as handle:
-                    handle.write(generated)
-                entries.append({"path": destination, "sha256": sha256(target),
-                                "bytes": os.path.getsize(target), "manifest_key": None,
-                                "frozen_match": None})
-            else:
-                report["problems"].append(f"{name}: no source and no generator for {destination}")
+                            f"candidate records {pinned[key][:12]} for {key}; "
+                            "not eligible for candidate proof or independent acceptance")
+                    entries.append({"path": destination, "sha256": digest,
+                                    "bytes": os.path.getsize(target),
+                                    "manifest_key": key,
+                                    "frozen_match": (pinned.get(key) == digest) if key else None})
+                elif generated == "mcp-config.json":
+                    with open(target, "w", encoding="utf-8") as handle:
+                        # Paths are written for the extracted location, which the recipient
+                        # controls; they are rebased by verify.py at run time.
+                        handle.write(mcp_config("."))
+                    entries.append({"path": destination, "sha256": sha256(target),
+                                    "bytes": os.path.getsize(target), "manifest_key": None,
+                                    "frozen_match": None})
+                elif generated:
+                    with open(target, "w", encoding="utf-8") as handle:
+                        handle.write(generated)
+                    entries.append({"path": destination, "sha256": sha256(target),
+                                    "bytes": os.path.getsize(target), "manifest_key": None,
+                                    "frozen_match": None})
+                else:
+                    report["problems"].append(f"{name}: no source and no generator for {destination}")
 
-        for directory in spec["directories"]:
-            keep = os.path.join(stage, directory, ".gitkeep")
-            os.makedirs(os.path.dirname(keep), exist_ok=True)
-            open(keep, "w").close()
+            for directory in spec["directories"]:
+                keep = os.path.join(stage, directory, ".gitkeep")
+                os.makedirs(os.path.dirname(keep), exist_ok=True)
+                open(keep, "w").close()
 
-        # The verifier is shipped in every bundle so a recipient can check what they were
-        # given without trusting the sender's word for it.
-        shutil.copy2(os.path.join(ROOT, "acceptance", "verify-bundle.py"),
-                     os.path.join(stage, "verify.py"))
+            # The verifier is shipped in every bundle so a recipient can check what they were
+            # given without trusting the sender's word for it.
+            shutil.copy2(os.path.join(ROOT, "acceptance", "verify-bundle.py"),
+                         os.path.join(stage, "verify.py"))
 
-        # Separation of duties, asserted against the actual file list.
-        shipped = {e["path"] for e in entries} | {"verify.py"}
-        leaked = sorted(key for key in WITHHELD
-                        if any(e.get("manifest_key") == key for e in entries))
-        if name in ("investigation-agent", "package-consumer", "reconstruction-agent"):
-            if leaked:
-                report["problems"].append(
-                    f"{name}: ships withheld material {leaked}")
+            # Separation of duties, asserted against the actual file list.
+            shipped = {e["path"] for e in entries} | {"verify.py"}
+            leaked = sorted(key for key in WITHHELD
+                            if any(e.get("manifest_key") == key for e in entries))
+            if name in ("investigation-agent", "package-consumer", "reconstruction-agent"):
+                if leaked:
+                    report["problems"].append(
+                        f"{name}: ships withheld material {leaked}")
 
-        # Verification has to work inside the bundle. bundle-manifest.json says what was
-        # placed here; frozen-identities.json says which of it the candidate pins, and
-        # only for artifacts this role is permitted to know. A recipient can therefore
-        # establish that the file they hold is the frozen one, without receiving the
-        # ground-truth digest or the reference source digest.
-        permitted = None if name in ("maintainer-control", "independent-evaluator") else \
-            {key for key in pinned if key not in WITHHELD}
-        # A binary in this bundle that this host built carries this host's digest, and
-        # that is the digest recorded here — otherwise the shipped verifier would reject
-        # the bundle it was shipped in. The candidate's recorded digest is kept beside it,
-        # so a recipient can see both and know which they hold.
-        shipped_digests = {}
-        for entry in entries:
-            if entry.get("manifest_key"):
-                shipped_digests[entry["manifest_key"]] = entry["sha256"]
-        # A recipient must be able to tell a substituted binary from the one that was
-        # shipped. So the record carries three things, and the verifier requires the
-        # shipped file to match the *bundle's* record, while the bundle's record is
-        # compared with the candidate's whenever this bundle was built by the candidate's
-        # producer. A host that built different bytes declares that, and the declaration is
-        # a property of the build, not of the file — so rewriting the bundle manifest to
-        # match a planted binary no longer launders it.
-        identities = {
-            "schema": "application-intelligence/bundle-identities@1",
-            "role": name,
-            "candidate_commit": manifest["candidate"]["commit"],
-            "candidate_digest": manifest["digest"],
-            "source_tree_sha256": manifest["candidate"].get("source_tree_sha256"),
-            "producer": (manifest.get("build_outputs_recorded") or {}).get("producer"),
-            "built_by_this_host": recording_host_flag,
-            "build_outputs": {key: {"candidate_sha256": pinned[key],
-                                    "built_sha256": shipped_digests.get(key)}
+            # Verification has to work inside the bundle. bundle-manifest.json says what was
+            # placed here; frozen-identities.json says which of it the candidate pins, and
+            # only for artifacts this role is permitted to know. A recipient can therefore
+            # establish that the file they hold is the frozen one, without receiving the
+            # ground-truth digest or the reference source digest.
+            permitted = None if name in ("maintainer-control", "independent-evaluator") else \
+                {key for key in pinned if key not in WITHHELD}
+            # A binary in this bundle that this host built carries this host's digest, and
+            # that is the digest recorded here — otherwise the shipped verifier would reject
+            # the bundle it was shipped in. The candidate's recorded digest is kept beside it,
+            # so a recipient can see both and know which they hold.
+            shipped_digests = {}
+            for entry in entries:
+                if entry.get("manifest_key"):
+                    shipped_digests[entry["manifest_key"]] = entry["sha256"]
+            # A recipient must be able to tell a substituted binary from the one that was
+            # shipped. So the record carries three things, and the verifier requires the
+            # shipped file to match the *bundle's* record, while the bundle's record is
+            # compared with the candidate's whenever this bundle was built by the candidate's
+            # producer. A host that built different bytes declares that, and the declaration is
+            # a property of the build, not of the file — so rewriting the bundle manifest to
+            # match a planted binary no longer launders it.
+            identities = {
+                "schema": "application-intelligence/bundle-identities@1",
+                "role": name,
+                "candidate_commit": manifest["candidate"]["commit"],
+                "candidate_digest": manifest["digest"],
+                "source_tree_sha256": manifest["candidate"].get("source_tree_sha256"),
+                "producer": (manifest.get("build_outputs_recorded") or {}).get("producer"),
+                "built_by_this_host": recording_host_flag,
+                "build_outputs": {key: {"candidate_sha256": pinned[key],
+                                        "built_sha256": shipped_digests.get(key)}
+                                  for key in pinned
+                                  if key in shipped_digests},
+                "artifacts": {key: {"sha256": shipped_digests.get(key, pinned[key])}
                               for key in pinned
-                              if key in shipped_digests},
-            "artifacts": {key: {"sha256": shipped_digests.get(key, pinned[key])}
-                          for key in pinned
-                          if (permitted is None or key in permitted)
-                          and (key in shipped_digests or key not in WITHHELD)},
-        }
-        with open(os.path.join(stage, "frozen-identities.json"), "w",
-                  encoding="utf-8") as h:
-            json.dump(identities, h, indent=2)
-            h.write("\n")
+                              if (permitted is None or key in permitted)
+                              and (key in shipped_digests or key not in WITHHELD)},
+            }
+            with open(os.path.join(stage, "frozen-identities.json"), "w",
+                      encoding="utf-8") as h:
+                json.dump(identities, h, indent=2)
+                h.write("\n")
 
-        bundle_manifest = {
-            "schema": SCHEMA,
-            "role": name,
-            "candidate_commit": manifest["candidate"]["commit"],
-            "candidate_digest": manifest["digest"],
-            "files": sorted(entries, key=lambda e: e["path"]),
-        }
-        with open(os.path.join(stage, "bundle-manifest.json"), "w", encoding="utf-8") as h:
-            json.dump(bundle_manifest, h, indent=2, sort_keys=False)
-            h.write("\n")
+            bundle_manifest = {
+                "schema": SCHEMA,
+                "role": name,
+                "candidate_commit": manifest["candidate"]["commit"],
+                "candidate_digest": manifest["digest"],
+                "files": sorted(entries, key=lambda e: e["path"]),
+            }
+            with open(os.path.join(stage, "bundle-manifest.json"), "w", encoding="utf-8") as h:
+                json.dump(bundle_manifest, h, indent=2, sort_keys=False)
+                h.write("\n")
 
-        archive = os.path.join(out, f"{name}.zip")
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
-            for base, _, files in os.walk(stage):
-                for filename in sorted(files):
-                    full = os.path.join(base, filename)
-                    arcname = os.path.relpath(full, stage)
-                    info = zipfile.ZipInfo.from_file(full, arcname)
-                    # ZipInfo.from_file drops the mode, so a binary extracted from the
-                    # bundle arrives without +x and cannot be run. The proof pass caught
-                    # this: "Permission denied: bin/ledgerctl".
-                    mode = os.stat(full).st_mode
-                    info.external_attr = (mode & 0xFFFF) << 16
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    with open(full, "rb") as source_file:
-                        bundle.writestr(info, source_file.read())
+            archive = os.path.join(out, f"{name}.zip")
+            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as bundle:
+                for base, _, files in os.walk(stage):
+                    for filename in sorted(files):
+                        full = os.path.join(base, filename)
+                        arcname = os.path.relpath(full, stage)
+                        info = zipfile.ZipInfo.from_file(full, arcname)
+                        # ZipInfo.from_file drops the mode, so a binary extracted from the
+                        # bundle arrives without +x and cannot be run. The proof pass caught
+                        # this: "Permission denied: bin/ledgerctl".
+                        mode = os.stat(full).st_mode
+                        info.external_attr = (mode & 0xFFFF) << 16
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        with open(full, "rb") as source_file, bundle.open(info, "w") as writer:
+                            shutil.copyfileobj(source_file, writer, length=1 << 20)
 
-        report["bundles"][name] = {
-            "archive": os.path.basename(archive),
-            "sha256": sha256(archive),
-            "bytes": os.path.getsize(archive),
-            "files": len(entries) + 1,
-            "frozen_matches": sum(1 for e in entries if e["frozen_match"] is True),
-            "frozen_checked": sum(1 for e in entries if e["frozen_match"] is not None),
-        }
+            report["bundles"][name] = {
+                "archive": os.path.basename(archive),
+                "sha256": sha256(archive),
+                "bytes": os.path.getsize(archive),
+                "files": len(entries) + 1,
+                "frozen_matches": sum(1 for e in entries if e["frozen_match"] is True),
+                "frozen_checked": sum(1 for e in entries if e["frozen_match"] is not None),
+            }
 
     return report
 
@@ -770,39 +769,57 @@ ROLE_PROBES = {
 }
 
 
-def extract(archive: str, destination: str) -> None:
-    """Use the same extraction policy as the recipient workflow."""
-    subprocess.run(
-        [sys.executable, os.path.join(ROOT, "acceptance", "extract-bundle.py"),
-         archive, destination], check=True, timeout=120,
-    )
+def probe_environment(scratch: Path) -> dict[str, str]:
+    """Do not pass the parent process's credentials/configuration to bundle code.
+
+    This is environment minimization, not an OS sandbox. Independent acceptance
+    still requires distinct identities, mounts, network policy and isolated agents.
+    """
+    environment = {"PATH": os.environ.get("PATH", os.defpath), "PYTHONNOUSERSITE": "1"}
+    for name in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"):
+        if name in os.environ:
+            environment[name] = os.environ[name]
+    for name in ("HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP"):
+        environment[name] = str(scratch)
+    return environment
 
 
 def prove(out: str, report: dict) -> None:
-    """Run each bundle's own documented commands with no repository in sight."""
+    """Verify the sealed archive snapshot before running its documented commands."""
+    if report["problems"]:
+        return
+    source_root = Path(os.path.abspath(out))
     for name, probes in ROLE_PROBES.items():
         if not probes:
             continue
-        archive = os.path.join(out, f"{name}.zip")
+        archive = source_root / f"{name}.zip"
         with tempfile.TemporaryDirectory(prefix=f"proof-{name}-") as scratch:
-            extract(archive, scratch)
+            scratch_root = Path(scratch)
+            recipient = scratch_root / "recipient"
+            try:
+                extract(archive, recipient, source_root=source_root,
+                        destination_root=scratch_root,
+                        expected_sha256=report["bundles"][name]["sha256"])
+            except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, KeyError) as error:
+                report["problems"].append(f"{name}: sealed archive refused: {error}")
+                return
             for label, command, expected in probes:
-                environment = dict(os.environ)
-                environment.pop("AI_MCP_WORKSPACE", None)
                 try:
-                    result = subprocess.run(command, cwd=scratch, capture_output=True,
-                                            text=True, timeout=120, env=environment)
+                    result = subprocess.run(command, cwd=recipient, capture_output=True,
+                                            text=True, timeout=120,
+                                            env=probe_environment(scratch_root))
                 except (OSError, subprocess.SubprocessError) as error:
                     report["problems"].append(f"{name}: {label} could not run: {error}")
-                    continue
+                    return
                 if result.returncode != expected:
                     detail = (result.stderr or result.stdout).strip().splitlines()
                     report["problems"].append(
                         f"{name}: {label} exited {result.returncode}, expected {expected}"
                         + (f": {detail[-1]}" if detail else ""))
-                else:
-                    report["bundles"][name].setdefault("probes", []).append(
-                        {"probe": label, "result": "pass"})
+                    return
+                report["bundles"][name].setdefault("probes", []).append(
+                    {"probe": label, "result": "pass"})
+
 
 
 def main() -> int:
@@ -815,27 +832,24 @@ def main() -> int:
 
     frozen = frozen_manifest()
     reproduced = reproduction(frozen)
-    report = build(out, recording_host_flag=bool(reproduced.get("recording_host")))
+    try:
+        report = build(out, recording_host_flag=bool(reproduced.get("recording_host")))
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
+        print(f"distribution refused: {error}", file=sys.stderr)
+        return 1
     report["recording_host"] = bool(reproduced.get("recording_host"))
     report["reproduction"] = reproduced
-    # A binary that differs from the recorded digest is only a problem on the host that
-    # recorded it. Everywhere else the build simply is not byte-reproducible, and the
-    # bundle records the digests it actually ships — the verifier then checks those
-    # against the bundle manifest, which is a check that can succeed and therefore means
-    # something. Refusing to build on a non-producing host made the suite impossible to
-    # run anywhere except the one machine that had matched last.
     binary_checks = {k: v for k, v in reproduced.items() if k != "recording_host"}
-    if reproduced.get("recording_host") and not all(c["matches"] for c in binary_checks.values()):
-        bad = [k for k, v in binary_checks.items() if not v["matches"]]
+    bad = [k for k, v in binary_checks.items() if not v["matches"]]
+    if bad:
         report["problems"].append(
-            "this IS the host that recorded the frozen artifacts, yet " + ", ".join(bad)
-            + " do not match. That is a real mismatch — the binaries were replaced or the "
-              "manifest was edited — not a rebuilding artefact. Do not distribute.")
-    elif not reproduced.get("recording_host"):
+            "frozen executable identity mismatch: " + ", ".join(bad)
+            + "; do not distribute as this candidate")
+    if not reproduced.get("recording_host"):
         report["notes"] = [
-            "this host is not the one that recorded the frozen binaries; the bundles ship "
-            "the binaries built here and record their actual digests. Byte equality with "
-            "the candidate is checked only in the recording environment."]
+            "this host is not the recorded binary producer; only an exact byte "
+            "match may be used for candidate proof. Different bytes require a new "
+            "verified candidate, not a substituted identity."]
     if not args.skip_proof:
         prove(out, report)
     else:
@@ -843,7 +857,7 @@ def main() -> int:
 
     report["complete"] = not report["problems"]
     report_path = os.path.join(out, "distribution.json")
-    with open(report_path, "w", encoding="utf-8") as handle:
+    with open(report_path, "x", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
         handle.write("\n")
 

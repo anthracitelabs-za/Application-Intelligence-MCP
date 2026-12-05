@@ -40,7 +40,7 @@ class VendorMaterializationTest(unittest.TestCase):
         with zipfile.ZipFile(self.archive, "w") as bundle:
             for path, data in (self.entries | (extra or {})).items():
                 bundle.writestr(path, data)
-        return subprocess.run([sys.executable, str(MATERIALIZE), str(self.archive), "--root", str(self.root)], capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, str(MATERIALIZE), str(self.archive), "--root", str(self.root)], cwd=self.root, capture_output=True, text=True, timeout=30)
 
     def assert_clean(self):
         self.assertEqual((self.root / "Cargo.lock").read_text(), self.lock)
@@ -84,7 +84,7 @@ class VendorMaterializationTest(unittest.TestCase):
             for path, data in self.entries.items():
                 bundle.writestr(path, data)
         self.archive.symlink_to(actual)
-        result = subprocess.run([sys.executable, str(MATERIALIZE), str(self.archive), "--root", str(self.root)], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([sys.executable, str(MATERIALIZE), str(self.archive), "--root", str(self.root)], cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assert_clean()
 

@@ -126,3 +126,24 @@ The author of the reference application cannot be any of the roles in steps 4–
 cannot evaluate in step 7. This is not a formality: the author knows the contracts by
 construction, so an "investigation" it performs measures its memory of writing the
 application rather than the product's ability to discover behaviour.
+
+## Sealed role ZIP extraction
+
+Run the extractor from the trusted private handoff directory that contains both
+archive and destination. Paths outside that directory, parent traversal, linked
+parents, special files, malformed or excessive ZIP directories and unsupported
+compression methods are rejected. The destination must be new or empty.
+
+```sh
+cd /srv/accept/handoff
+python3 /opt/ai-mcp/acceptance/extract-bundle.py dist/investigation-agent.zip \
+    recipient/investigation-agent --sha256 "$EXPECTED_ARCHIVE_SHA256"
+```
+
+Create the recipient parent beforehand. Obtain the expected digest from an
+independently authenticated channel; a digest copied from an unauthenticated
+archive or editable manifest does not authenticate its producer. Extraction and
+local probe execution are not an OS sandbox. The source and destination roots
+must be protected from concurrent untrusted writers. The distribution output
+must be new or empty; nonmatching frozen artifacts are diagnostic only and
+prevent proof and a complete distribution verdict.

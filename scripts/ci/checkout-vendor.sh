@@ -35,7 +35,7 @@ else
     fi
     git show "$object" >> "$tmp/vendor-deps.zip"
   done
-  python3 scripts/ci/materialize-vendor.py "$tmp/vendor-deps.zip"
+  (cd "$tmp" && python3 "$root/scripts/ci/materialize-vendor.py" vendor-deps.zip --root "$root")
 fi
 
 mkdir -p .cargo

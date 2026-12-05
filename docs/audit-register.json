@@ -1288,12 +1288,16 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Workspace::confine lexical traversal check computed depth against the full joined path rather than relative to workspace root, and did not reject NUL bytes explicitly.",
-      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks. Reject archive symlinks and special files before open; nonblocking/no-follow flags where available; verify opened file identity, type and size. Vendor materializer preserves archive pathname rather than resolving away symlinks.",
+      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks. Reject archive symlinks and special files before open; nonblocking/no-follow flags where available; verify opened file identity, type and size. Vendor materializer preserves archive pathname rather than resolving away symlinks. Extractor now requires trusted caller-owned source and destination roots, rejects lexical escapes and linked parents, bounds ordinary ZIP directory before parsing, permits only stored/deflated members, copies a private bounded snapshot and optionally verifies the expected SHA-256. Distributor and vendor materializer call it directly; proof refuses mismatched archives or known-invalid candidate and passes a minimized environment. Distribution output must be new/empty, uses private stages and exclusive creation, and refuses mismatched frozen artifacts rather than reporting completion.",
       "implementation_refs": [
         "src/project.rs",
         "acceptance/extract-bundle.py",
         "acceptance/distribute.py",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        "acceptance/extract_bundle.py",
+        "scripts/ci/materialize-vendor.py",
+        ".github/workflows/acceptance-environment.yml",
+        "acceptance/freeze.py"
       ],
       "reproduction_test": [
         "src/project.rs",
@@ -1301,14 +1305,15 @@
         "scripts/ci/test_role_extraction.py",
         "scripts/ci/test_role_extraction.py::test_fifo_archive_refused_without_waiting_for_writer",
         "scripts/ci/test_role_extraction.py::test_symlink_archive_refused",
-        "scripts/ci/test_materialize_vendor.py::test_symlink_archive_refused"
+        "scripts/ci/test_materialize_vendor.py::test_symlink_archive_refused",
+        "scripts/ci/test_distribution_proof.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.",
-      "remaining_limitations": "Role ZIP extraction and archive-source type/identity checks are locally regression verified (8 extraction, 7 vendor materialization, 5 real Git checkout tests). Complete source/destination authority, archive authenticity, central-directory bounds, same-identity filesystem races, Windows reparse/ACL and interruption recovery remain unverified or unresolved.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.",
+      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN and exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
-      "next_executable_action": "Review PR scanner findings; test both role extraction production paths; consolidate vendor and installer extraction, enforce operation-level confinement and external identity isolation.",
+      "next_executable_action": "Verify hosted proof regressions, full vendor and quality checks; verify scanner exact revision. Complete independently authenticated archive identity and OS boundary enforcement.",
       "last_verified_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7"
     },
     {
@@ -2529,8 +2534,9 @@
         "path": "acceptance/distribute.py",
         "line": 775,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-005"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
       },
       {
         "key": "AaJEjLTeNbhlxoEKhISo",
@@ -2548,8 +2554,9 @@
         "path": "acceptance/extract-bundle.py",
         "line": 143,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-005"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
       },
       {
         "key": "AaJEjLTeNbhlxoEKhISn",
@@ -2557,8 +2564,9 @@
         "path": "acceptance/extract-bundle.py",
         "line": 144,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-005"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-005",
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
       },
       {
         "key": "AaJEa2P30J236qz7m707",
@@ -2713,9 +2721,9 @@
         "path": "acceptance/extract-bundle.py",
         "line": 87,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
+        "engineering_disposition": "remediation_pending_scanner_verification",
         "root_cause_id": "REV-005",
-        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed."
+        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed. Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
       }
     ],
     "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
@@ -2724,7 +2732,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+    "last_implementation_revision": "a46c8edee7a05defbe2dc9f7647ac42a1ac6d800",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2802,6 +2810,14 @@
       {
         "revision": "c1e4a172ab50710eb781dac9bfcd7f64d2af854e",
         "work": "CI 47492145862 quality 145587124725 pinned Python and hash-verified PyYAML install passed; role extraction, workflow parsing and vendor tests reached; release workflow static assertion expected obsolete single-bracket Bash syntax and failed. Real Git integration tests retained."
+      },
+      {
+        "revision": "a46c8edee7a05defbe2dc9f7647ac42a1ac6d800",
+        "work": "CI 47492310097 vendor, quality, security, upstream and release-rehearsal pass. Benchmark fails frozen candidate verification; release skipped."
+      },
+      {
+        "revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+        "work": "Hosted RED 47492895697 / 145589475633: 3 distribution proof tests failed, reproducing execution of substituted archives, known-invalid candidate and inherited synthetic credential. Local archive regressions: six original RED, 14 GREEN then LZMA RED/15 GREEN."
       }
     ],
     "baseline_ci": {
@@ -2843,13 +2859,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Verify mandatory quality; then continue archive source/destination confinement and authenticated authority; do not freeze prematurely.",
+    "next_executable_action": "Verify hosted quality and fresh scanner. Next approval-authority isolation with reviewed cryptographic dependency and independently provisioned trust; no vendor tag or release publication without authorization.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "c1e4a172ab50710eb781dac9bfcd7f64d2af854e",
-      "work": "Update static assertion to match actual Bash conditional; preserve dynamic checks. Record verified latest scanner inventory (four open vulnerabilities on prior revision).",
-      "verification": "Mandatory quality and exact-head scanner still required."
+      "parent_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+      "work": "Explicit extraction roots, bounded ZIP preflight and private snapshot digest, compression restriction, in-process proof and vendor consumers, minimized probe environment, exclusive output/private stages, strict frozen artifact comparison. Add extractor identities to future freeze; leave existing manifest untouched.",
+      "verification": "Local exact 15 role tests green; earlier vendor 7 and Git integration 5 green. Three hosted proof RED tests require GREEN; full CI, platform and exact scanner pending."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2876,15 +2892,14 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
-      "run": 47490600497,
-      "job": 145582343514,
-      "rust_tests_passed": 169,
-      "rust_tests_failed": 0,
-      "rust_tests_ignored": 0,
-      "clippy": "success",
-      "format": "success",
-      "job_conclusion": "success"
+      "revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+      "run": 47492895697,
+      "job": 145589475633,
+      "job_conclusion": "failure",
+      "purpose": "RED distribution proof",
+      "distribution_tests_passed": 0,
+      "distribution_tests_failed": 3,
+      "rust_tests": "skipped"
     }
   }
 }

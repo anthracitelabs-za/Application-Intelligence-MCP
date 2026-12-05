@@ -309,7 +309,9 @@ jobs:
                       reconstruction-agent independent-evaluator; do
             into="$RUNNER_TEMP/recipient/$name"
             mkdir -p "$into"
-            python3 acceptance/extract-bundle.py "$RUNNER_TEMP/dist/$name.zip" "$into"
+            digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bundles"][sys.argv[2]]["sha256"])' "$RUNNER_TEMP/dist/distribution.json" "$name")"
+            ( cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/acceptance/extract-bundle.py" \
+                "dist/$name.zip" "recipient/$name" --sha256 "$digest" )
             ( cd "$into" && python3 verify.py >/tmp/verify-$name.txt 2>&1 ) \
               || { echo "::error title=$name::failed self-verification"; cat /tmp/verify-$name.txt; exit 1; }
             printf '%-24s %s\n' "$name" "verified"
