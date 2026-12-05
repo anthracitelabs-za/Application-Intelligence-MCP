@@ -53,6 +53,8 @@ jobs:
         run: python3 scripts/ci/test_workflow_yaml.py
       - name: Role-bundle extraction adversarial tests
         run: python3 scripts/ci/test_role_extraction.py
+      - name: Distribution proof adversarial tests
+        run: python3 scripts/ci/test_distribution_proof.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
       - name: Vendor materialization adversarial tests
