@@ -143,8 +143,8 @@ RUN set -eux; \
 # Version comes from rust-toolchain.toml so the image and the repository cannot drift.
 ENV RUSTUP_HOME=/usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1 \
-    && chmod -R a+rX /usr/local/rustup /usr/local/cargo
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
+RUN chmod -R a+rX /usr/local/rustup /usr/local/cargo
 ENV PATH=/usr/local/cargo/bin:${PATH}
 
 # --- Upstream components at the pinned revisions ------------------------------
