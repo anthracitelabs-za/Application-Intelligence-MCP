@@ -2783,6 +2783,10 @@
       {
         "revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
         "work": "Archive-source hardening and exact local regression evidence. CI 47491049297 failed to parse YAML (zero jobs) due to colon in unquoted pip option. Local PyYAML RED and folded-scalar GREEN reproduce parse issue."
+      },
+      {
+        "revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
+        "work": "CI 47491127128 vendor, upstream, security pass; quality 145583989951 fails installing PyYAML 6.0.2 binary (runner offers 6.0.3, 6.0.4); downstream checks skipped."
       }
     ],
     "baseline_ci": {
@@ -2824,13 +2828,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Verify CI and fresh scanner at exact head. Preserve committed projection outcomes through MCP deadline reporting; close reference-epoch replay and independent signing/runner receipt gaps; continue individual issue dispositions and candidate verification.",
+    "next_executable_action": "Verify mandatory quality; then continue archive source/destination confinement and authenticated authority; do not freeze prematurely.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
-      "work": "Encode pip command as folded YAML scalar, retaining exact binary-only command. Previous local archive-source tests passed; remote CI and scanner remain required.",
-      "verification": "Local PyYAML reproduces bad scalar, corrected scalar decodes exact command. Fresh CI required."
+      "parent_revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
+      "work": "Pin setup-python v6.1.0 commit 83679a892e2d95755f2dac6acb0bfd1e9ac5d548 and CPython 3.13.18 x64 (published actions/python-versions release 3.13.18-40336726450); hash-pin existing PyYAML 6.0.2 cp313 manylinux x64 wheel from PyPI, use require-hashes and binary-only no-deps installation.",
+      "verification": "Fresh CI required; setup-python interpreter artifact trust and complete runner pinning remain outstanding."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
