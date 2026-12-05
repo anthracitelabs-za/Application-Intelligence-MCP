@@ -563,11 +563,16 @@ impl ApplicationIntelligence {
                         detail["rolled_back"] = Value::Null;
                         detail["committed_nothing"] = Value::Null;
                     }
-                    error.message.push_str("; handler completed; inspect durable state before retrying");
+                    error
+                        .message
+                        .push_str("; handler completed; inspect durable state before retrying");
                     return Err(to_mcp_error(error));
                 }
                 if overrun && let Some(object) = value.as_object_mut() {
-                    object.insert("deadline_overrun_ms".into(), json!(elapsed.as_millis() as u64));
+                    object.insert(
+                        "deadline_overrun_ms".into(),
+                        json!(elapsed.as_millis() as u64),
+                    );
                     object.insert("cancelled".into(), json!(false));
                     object.insert("operation_outcome".into(), json!("completed"));
                     object.insert("interrupt_requested".into(), json!(interrupt_requested));
@@ -758,7 +763,8 @@ mod tests {
         let limits = crate::limits::Limits::default().with_max_operation_seconds(0);
         let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE writes (id INTEGER);").unwrap();
+        conn.execute_batch("CREATE TABLE writes (id INTEGER);")
+            .unwrap();
         let error = server
             .execute(|deadline| {
                 conn.execute("INSERT INTO writes VALUES (1)", [])?;
@@ -783,7 +789,8 @@ mod tests {
         let limits = crate::limits::Limits::default().with_max_operation_seconds(0);
         let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE writes (id INTEGER);").unwrap();
+        conn.execute_batch("CREATE TABLE writes (id INTEGER);")
+            .unwrap();
         let response = server
             .execute(|deadline| {
                 conn.execute("INSERT INTO writes VALUES (1)", [])?;

@@ -981,7 +981,7 @@
         "late_completion_still_enforces_response_budget"
       ],
       "revert_check": "verified by ignoring the ingest checkpoint: the abort test fails",
-      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.",
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.; GREEN regression execution at 476d82fab525b2b7d882b4b0654b2f51114dfbf1, run 47488219350 job 145574805715: 163 Rust tests passed, clippy clean; formatting only failed. Exact formatter hunks applied.",
       "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
       "independent_acceptance": "not_independently_accepted",
       "next_executable_action": "Verify production correction in CI, then track exact durable mutation/publication outcomes and cumulative budgets."
@@ -1466,7 +1466,7 @@
         "late_completion_still_enforces_response_budget"
       ],
       "revert_check": "verified",
-      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.",
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.; GREEN regression execution at 476d82fab525b2b7d882b4b0654b2f51114dfbf1, run 47488219350 job 145574805715: 163 Rust tests passed, clippy clean; formatting only failed. Exact formatter hunks applied.",
       "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
@@ -2672,7 +2672,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "dadee979ad84dfa11148d13cef5e081f39402851",
+    "last_implementation_revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2714,6 +2714,10 @@
       {
         "revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
         "work": "REV-011 test-only: 3 intended failures, 160 existing tests passed at CI 47487590469."
+      },
+      {
+        "revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
+        "work": "REV-011 GREEN: all 163 Rust tests passed, clippy clean; formatting only failed. Vendor, security, upstream passed. Release and benchmark skipped."
       }
     ],
     "baseline_ci": {
@@ -2755,13 +2759,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Verify REV-011 correction in CI; continue exact mutation/publication outcomes, cumulative limits, REV-012 reconciliation, signing/receipts, scanner dispositions. Independent acceptance and frozen candidate gate remain outstanding.",
+    "next_executable_action": "Complete REV-012 reference-build reconciliation and regression coverage; track exact mutation/publication outcome and remaining security remediation. No candidate refresh or acceptance.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
-      "work": "REV-011 outcome reporting, watchdog and response limit correction; exact durable effects remain unknown beyond explicit pre-work refusal.",
-      "verification": "Fresh CI required."
+      "parent_revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
+      "work": "Apply exact rustfmt hunks from CI; no behavioral changes.",
+      "verification": "Fresh mandatory quality check required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2788,14 +2792,15 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
-      "run": 47487590469,
-      "job": 145572811213,
-      "rust_tests_passed": 160,
-      "rust_tests_failed": 3,
+      "revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
+      "run": 47488219350,
+      "job": 145574805715,
+      "rust_tests_passed": 163,
+      "rust_tests_failed": 0,
       "rust_tests_ignored": 0,
-      "job_conclusion": "failure",
-      "purpose": "RED regressions"
+      "clippy": "success",
+      "format": "failure",
+      "job_conclusion": "failure"
     }
   }
 }

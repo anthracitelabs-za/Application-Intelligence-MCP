@@ -29,7 +29,10 @@ impl OperationState {
         if let Ok(mut slot) = self.event.lock()
             && slot.is_none()
         {
-            *slot = Some(("sqlite interrupt requested".into(), elapsed.as_millis() as u64));
+            *slot = Some((
+                "sqlite interrupt requested".into(),
+                elapsed.as_millis() as u64,
+            ));
         }
     }
 
@@ -44,7 +47,10 @@ impl OperationState {
 
     pub fn aborted_stage(&self) -> Option<String> {
         self.aborted().map(|(reason, _)| {
-            reason.strip_prefix("deadline passed at ").unwrap_or(&reason).to_string()
+            reason
+                .strip_prefix("deadline passed at ")
+                .unwrap_or(&reason)
+                .to_string()
         })
     }
 }
@@ -107,7 +113,8 @@ impl Deadline {
             return Ok(());
         }
         let elapsed = self.elapsed();
-        self.state.record_checkpoint(format!("deadline passed at {stage}"), elapsed);
+        self.state
+            .record_checkpoint(format!("deadline passed at {stage}"), elapsed);
         let explanation = if before_work {
             "requested work did not start"
         } else {
@@ -207,7 +214,9 @@ mod tests {
     fn a_checkpoint_past_budget_aborts_and_says_nothing_was_written() {
         let mut deadline = Deadline::new(Duration::from_millis(0));
         std::thread::sleep(Duration::from_millis(2));
-        let error = deadline.check_before_work("before-work").expect_err("must abort");
+        let error = deadline
+            .check_before_work("before-work")
+            .expect_err("must abort");
         assert_eq!(error.code, ErrorCode::LimitExceeded);
         assert!(error.message.contains("requested work did not start"));
         let detail = error.detail.expect("structured detail");
