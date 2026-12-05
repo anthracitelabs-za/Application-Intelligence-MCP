@@ -13,8 +13,8 @@ status, the register wins.
 | Status | Count |
 |---|---:|
 | fixed | 39 |
-| partially_fixed | 23 |
-| open | 1 |
+| partially_fixed | 24 |
+| open | 0 |
 | blocked | 1 |
 | not_a_defect | 0 |
 
@@ -27,8 +27,8 @@ status, the register wins.
 
 | Verification | Count |
 |---|---:|
-| not_verified | 3 |
-| regression_verified | 52 |
+| not_verified | 2 |
+| regression_verified | 53 |
 | operationally_verified | 9 |
 
 **Independently accepted: 0 of 64.**
@@ -98,7 +98,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | REV-011 | high | partially_fixed | not_independently_accepted | Cancellation and resource enforcement |
 | REV-012 | medium | partially_fixed | not_independently_accepted | Atomic reference-version transitions |
 | REV-013 | medium | partially_fixed | not_independently_accepted | Artifact ingestion integrity |
-| REV-014 | medium | open | not_independently_accepted | Performance and scalability |
+| REV-014 | medium | partially_fixed | not_independently_accepted | Performance and scalability |
 | REV-015 | medium | blocked | not_independently_accepted | Repository governance |
 | REV-016 | critical | partially_fixed | not_independently_accepted | CI failure enforcement |
 | REV-017 | medium | fixed | not_independently_accepted | Generated build artifacts |
@@ -144,7 +144,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **REV-011** — Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.
 - **REV-012** — Canonical SQLite metadata and recoverable projection implemented; Six regressions and mandatory quality verified. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.
 - **REV-013** — Single-pass atomic artifact ingestion is retained; concurrent corruption/interruption recovery, orphan cleanup and cross-platform atomicity are not yet established.
-- **REV-014** — 10k-500k record scalability benchmarks remain outstanding.
+- **REV-014** — Only 10k and 20k synthetic scales have been profiled in the current hosted run. No 50k-500k profile, formal statistical repeatability, real-application performance/acceptance, independently reviewed artifact or independent acceptance is established.
 - **REV-015** — Requires maintainer authorization to apply branch protection and tag rules.
 - **REV-016** — Historical raw-step enforcement is retained. Current mandatory CI failure, cancellation, unexpected-skip and invalid/missing-artifact negative controls have not all been executed.
 - **REV-018** — Historical release rehearsal passed including run 47478767737. Exact final candidate, byte reproducibility limits, authenticated build/release provenance and complete SBOM/dependency installation trust remain outstanding.
