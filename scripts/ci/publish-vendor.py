@@ -212,30 +212,34 @@ def main():
     # new dependency is pinned in the same commit it is introduced, and a
     # swapped archive is visible against the previous register.
     register()
-    archive_entries("vendor", "/tmp/vendor-deps.zip")
-    entries = [
-        {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
-        {"path": "vendor.lock.json", "mode": "100644", "type": "blob", "sha": blob(open("vendor.lock.json", "rb").read())},
-        {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open("vendor-log.txt", "rb").read())},
-    ]
-    # GitHub rejects blobs above ~100 MB; 16 MB chunks stay well inside the limit
-    # and keep each request short enough not to hit the API gateway timeout. The
-    # chunk count is stored in its own small file so the consumer needs no index.
-    with open("/tmp/vendor-deps.zip", "rb") as archive:
-        index = 0
-        while True:
-            chunk = archive.read(16 * 1024 * 1024)
-            if not chunk:
-                break
-            entries.append(
-                {
-                    "path": f"vendor-deps.zip.part{index:03d}",
-                    "mode": "100644",
-                    "type": "blob",
-                    "sha": blob(chunk),
-                }
-            )
-            index += 1
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="vendor-deps-") as tmpdir:
+        archive_path = os.path.join(tmpdir, "vendor-deps.zip")
+        archive_entries("vendor", archive_path)
+        entries = [
+            {"path": "Cargo.lock", "mode": "100644", "type": "blob", "sha": blob(open("Cargo.lock", "rb").read())},
+            {"path": "vendor.lock.json", "mode": "100644", "type": "blob", "sha": blob(open("vendor.lock.json", "rb").read())},
+            {"path": "vendor-log.txt", "mode": "100644", "type": "blob", "sha": blob(open("vendor-log.txt", "rb").read())},
+        ]
+        # GitHub rejects blobs above ~100 MB; 16 MB chunks stay well inside the limit
+        # and keep each request short enough not to hit the API gateway timeout. The
+        # chunk count is stored in its own small file so the consumer needs no index.
+        with open(archive_path, "rb") as archive:
+            index = 0
+            while True:
+                chunk = archive.read(16 * 1024 * 1024)
+                if not chunk:
+                    break
+                entries.append(
+                    {
+                        "path": f"vendor-deps.zip.part{index:03d}",
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": blob(chunk),
+                    }
+                )
+                index += 1
     entries.append(
         {
             "path": "vendor-deps.zip.parts",

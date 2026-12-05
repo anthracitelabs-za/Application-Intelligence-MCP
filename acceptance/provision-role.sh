@@ -24,7 +24,10 @@ role="${1:-}"; out="${2:-}"
 allowlist="acceptance/isolation-allowlist.json"
 [ -f "$allowlist" ] || { echo "missing $allowlist" >&2; exit 1; }
 
-python3 - "$allowlist" "$role" > "/tmp/provision-plan.$$" <<'PY'
+plan="$(mktemp)"
+trap 'rm -f "$plan"' EXIT
+
+python3 - "$allowlist" "$role" > "$plan" <<'PY'
 import json, sys
 allow = json.load(open(sys.argv[1]))
 role = sys.argv[2]
@@ -38,8 +41,6 @@ for path in entry["directories"]:
 for path in entry["required"]:
     print("REQUIRED", path)
 PY
-plan="/tmp/provision-plan.$$"
-trap 'rm -f "$plan"' EXIT
 
 if [ -e "$out" ]; then
     echo "refusing: $out already exists; remove it deliberately" >&2

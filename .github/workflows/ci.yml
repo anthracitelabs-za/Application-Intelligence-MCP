@@ -270,7 +270,7 @@ jobs:
           set -euo pipefail
           docker build -f acceptance/Containerfile -t ai-mcp-acceptance:ci . >/tmp/image-build.log 2>&1 \
             || { tail -40 /tmp/image-build.log; exit 1; }
-          docker run --rm -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo ai-mcp-acceptance:ci \
             bash -c 'cargo build --release --locked \
                      && cd benchmark/level1 \
                      && ./build-reference.sh --build-only \
