@@ -1091,9 +1091,9 @@
       ],
       "revert_check": "verified by tampering with a ground-truth file and by changing freeze.py",
       "ci_evidence": "local run: frozen candidate verified, 19 artifacts",
-      "remaining_limitations": "The frozen-candidate verifier correctly fails run 47478767737: Containerfile and provisioning digests differ from the frozen manifest. The role distributor has now also changed. Do not update the frozen manifest merely to make CI pass.",
+      "remaining_limitations": "Exact source-only check at 7c19fb879d22cb9cdc69051e1e0db6f52034ce0a reports these frozen identity differences: Containerfile current dbf6490a77155d94... versus recorded efbf4ff10b2cfd03...; provisioning current a524d35e78ee94f5... versus 22921bf4eb4f2d54...; distribution current c7993d9fe8bba382... versus ccb8abe7cf109b8c...; acceptance workflow current b8ae596c395416c4... versus 1503b335111d5854...; role_extractor and role_extractor_cli exist now but are absent from the manifest. Hosted distribution proof also refused the Containerfile mismatch. The local source-only check could not verify the frozen commit ancestry (missing from shallow checkout), binaries or actual toolchain, so it is diagnostic, not full candidate proof. Do not refresh the manifest without maintainer authorization.",
       "independent_acceptance": "not_independently_accepted",
-      "next_executable_action": "Freeze a clean, verified exact candidate after critical trust remediation; independently authenticate the frozen identities."
+      "next_executable_action": "Obtain maintainer authorization for an explicit candidate identity and scope decision. Only then prepare and review a new frozen manifest for the intended sources, environment, distribution and extractor; retain old evidence as tied to the old candidate and rerun full verification."
     },
     {
       "id": "AUD-047",
@@ -3225,6 +3225,52 @@
       "ci_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47555272900",
       "ci": "vendor, quality, security, upstream and release-rehearsal passed; benchmark-apparatus failed frozen candidate verification; release matrix skipped",
       "acceptance": "Infrastructure rehearsal only; no independent acceptance."
+    },
+    "frozen_candidate_source_audit_7c19fb8": {
+      "revision": "7c19fb879d22cb9cdc69051e1e0db6f52034ce0a",
+      "command": "python3 acceptance/freeze.py --verify acceptance/manifest.json --source-only",
+      "exit_code": 1,
+      "mismatches": [
+        {
+          "key": "containerfile",
+          "current_sha256": "dbf6490a77155d94a2df8e5b9f2439ef58ab6062b03a6c71cf7ed974b41a30bd",
+          "frozen_sha256": "efbf4ff10b2cfd03a31d56bca9335f97c3902d1356ab8b02033b255d436c7751"
+        },
+        {
+          "key": "provisioning",
+          "current_sha256": "a524d35e78ee94f5c283e63052a1606cd89ef9d159c551a691b6c233bbcbb36c",
+          "frozen_sha256": "22921bf4eb4f2d54b8420a813bbd131f8ea12adbe4ce031cab66d9ac9783f5b0"
+        },
+        {
+          "key": "distribution",
+          "current_sha256": "c7993d9fe8bba382e18095d059d15382e6e9f9d10269a47bfe60d352b0049dea",
+          "frozen_sha256": "ccb8abe7cf109b8cf24f273057d1f62a53ba6496d6ae01bd9c5c378ba7c88b51"
+        },
+        {
+          "key": "acceptance_workflow",
+          "current_sha256": "b8ae596c395416c4ae82a2b4ce818afae1903f04afdcf6792292f68ae9145148",
+          "frozen_sha256": "1503b335111d5854f963264d4bd5c898871cee4a80716b139e8536ae609f2a9d"
+        },
+        {
+          "key": "role_extractor",
+          "state": "present in source; not recorded in manifest"
+        },
+        {
+          "key": "role_extractor_cli",
+          "state": "present in source; not recorded in manifest"
+        }
+      ],
+      "limitations": [
+        "frozen commit 6de188b unavailable in shallow local checkout; ancestry not checked",
+        "reference/MCP build outputs absent; binary identities not checked",
+        "toolchain is recorded from acceptance image, not executed by local sandbox"
+      ],
+      "hosted_crosscheck": {
+        "acceptance_environment_run": 47555272903,
+        "distribution_result": "failed closed on Containerfile mismatch dbf6490a7715... versus efbf4ff10b2c..."
+      },
+      "manifest_changed": false,
+      "disposition": "No auto-refresh; request maintainer candidate-identity authorization."
     }
   }
 }
