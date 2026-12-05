@@ -121,7 +121,7 @@
         "\u00a713"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "`excluded` and `inaccessible` artifacts needed no recorded approval, so omitting evidence looked like a decision.",
       "remediation": "Both require a recorded approval; `unapproved_exclusions` is measured in G08.",
       "implementation_refs": [
@@ -133,9 +133,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "quality job",
-      "remaining_limitations": "",
+      "remaining_limitations": "Alias-related REV-004: generic discovery transitions and direct ingestion do not yet demonstrate one persisted authorization relationship.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete authoritative discovery authorization and G01 verification under REV-004."
     },
     {
       "id": "AUD-006",
@@ -279,7 +280,7 @@
         "\u00a713"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "The artifact copy honoured the disclosure decision, but only the artifact copy. `knowledge.jsonl` carries every record's body, and an evidence record's `observation` is free text the investigating agent writes, so it can quote the withheld bytes; `raw` can carry the upstream payload that contains them verbatim. Listing a hash as withheld while shipping the content inside a neighbouring record is disclosure with extra steps. Separately, a decision could be recorded by any caller without an authority check, so neither direction of the decision was the owner's.",
       "remediation": "A disclosure decision now requires the owner's bound token, so release and suppression are both the owner's (REV-002, shared with AUD-021). At export, every evidence record whose artifact is not released has its observation replaced with a statement that it was withheld and its `raw` payload dropped; provenance \u2014 tool, version, locator, hash, limitations \u2014 is kept so the receiving party can see the package is incomplete. The withheld set is the complement of the disclosed set, so an artifact nobody decided about is treated as withheld.",
       "implementation_refs": [
@@ -295,9 +296,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "ci run 47405577296 at e68662b, quality green. Locally the regression fails with knowledge.jsonl named when the redaction is reverted, and passes with it.",
-      "remaining_limitations": "Redaction targets evidence records. A claim or decision body that paraphrases withheld content is not detected, and cannot be: deciding whether arbitrary prose reproduces protected bytes is not a structural property. The package states that the artifact was withheld, so a receiving party knows the material is incomplete. Independent acceptance of this control has not been performed.",
+      "remaining_limitations": "Alias-related REV-002: evidence-observation redaction alone does not establish full derived-record disclosure enforcement.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete REV-002 across all exported representations."
     },
     {
       "id": "AUD-013",
@@ -492,7 +494,7 @@
         "\u00a712"
       ],
       "severity": "critical",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "The approver was a free-text string the investigating agent wrote, so an agent could approve the reduction of its own audit scope. The first correction required a token derived from `<workspace>/.approval-key`, but that key lived inside the directory the investigated agent is given: the separation rested on no tool returning the file, which constrains the tool surface and not access. An agent with a shell, a file-reading connector or a workspace backup held the authority. The token was also workspace-wide, so one signed approval covered every future exclusion, and artifact disclosure had no authority check at all.",
       "remediation": "Approval keys live in the owner's per-user configuration directory, outside any workspace ($AI_MCP_APPROVAL_HOME, else XDG_CONFIG_HOME or APPDATA), 0600 on Unix and icacls-restricted on Windows, created only by `approval init` in the owner's terminal. A token is SHA-256 over a domain-separated, length-prefixed canonical binding of project, action, subject and reference build, compared in constant time. `approval rotate` is the revocation primitive. Scope approvals and artifact disclosure both require a bound token; readiness and export accept only rows whose token_verified flag is set, so a row written before signing is history rather than authority. Project creation no longer mints a key: the trust root is not established by the party it constrains.",
       "implementation_refs": [
@@ -511,9 +513,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "ci run 47405577296 at e68662b: quality job green (fmt, clippy --all-targets -D warnings, full suite), upstream and benchmark-apparatus green. Local: 148 tests passed, 0 failed.",
-      "remaining_limitations": "The key's storage is an operational control: the repository enforces that the investigation cannot read or mint it, not how the owner protects their own home directory. Filesystem isolation is what separates the parties; if the approval directory is mounted into the investigation container, the separation is gone and no code here can detect that. Bound-token verification has been exercised by unit and integration tests and by CI at the candidate commit, but not yet by an independent party.",
+      "remaining_limitations": "Alias-related REV-001: same-identity verifier can read the symmetric secret, so application-level no-mint behavior is not independent authority isolation.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Complete REV-001 and independently verify separate authority."
     },
     {
       "id": "AUD-022",
@@ -976,8 +979,9 @@
       ],
       "revert_check": "verified by ignoring the ingest checkpoint: the abort test fails",
       "ci_evidence": "resource_limits suite, 11 tests, run in the quality job of CI run 47062265283",
-      "remaining_limitations": "Cooperative, not pre-emptive. A single long SQL statement cannot be interrupted, a handler reaching no checkpoint is reported as deadline_overrun_ms with cancelled=false rather than stopped, there is no cancellation of external subprocesses from within the server, and no total-database-storage or sustained-ingestion budget is enforced beyond the per-operation bounds. P11-05 and P11-06 remain partial.",
-      "independent_acceptance": "not_independently_accepted"
+      "remaining_limitations": "Alias-related REV-011: selected SQL statements now support interruption, but the outer MCP cancellation path incorrectly claims rollback regardless of actual commit outcome. Cumulative resource and sustained workload limits remain outstanding.",
+      "independent_acceptance": "not_independently_accepted",
+      "next_executable_action": "Complete REV-011 actual transaction outcomes and resource enforcement."
     },
     {
       "id": "AUD-042",
@@ -1071,7 +1075,7 @@
         "\u00a719"
       ],
       "severity": "medium",
-      "status": "fixed",
+      "status": "partially_fixed",
       "verification": "regression_verified",
       "root_cause": "Acceptance evidence had no candidate to attach to. Artifacts, ground truth and toolchain could change between a run and its review with nothing recording that they had, so a result could not be tied to what produced it.",
       "remediation": "acceptance/freeze.py records the commit and tree, 19 artifacts with sha256, five upstream revisions, toolchain versions and the acceptance configuration, sealed with a digest. --verify re-derives everything and fails on any change, including a dirty tree.",
@@ -1084,8 +1088,9 @@
       ],
       "revert_check": "verified by tampering with a ground-truth file and by changing freeze.py",
       "ci_evidence": "local run: frozen candidate verified, 19 artifacts",
-      "remaining_limitations": "Verification requires the frozen commit to be an ancestor with no code changed since, so the manifest can only ever describe a candidate, never the working tree. It is not wired into CI yet.",
-      "independent_acceptance": "not_independently_accepted"
+      "remaining_limitations": "The frozen-candidate verifier correctly fails run 47478767737: Containerfile and provisioning digests differ from the frozen manifest. The role distributor has now also changed. Do not update the frozen manifest merely to make CI pass.",
+      "independent_acceptance": "not_independently_accepted",
+      "next_executable_action": "Freeze a clean, verified exact candidate after critical trust remediation; independently authenticate the frozen identities."
     },
     {
       "id": "AUD-047",
@@ -1127,7 +1132,7 @@
         "\u00a719"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "verification": "operationally_verified",
       "independent_acceptance": "not_independently_accepted",
       "root_cause": "The Containerfile was written from memory. Three of its pins were wrong: Java 21 against Ghidra's declared application.java.min=25, Ghidra 11.3.2 which does not exist, and Node 22.23.4 in a release line that entered maintenance in October 2025. Environment verification searched Ghidra's output for its own name, which a broken installation also prints. Provisioning assumed the MCP binary was built. The maintainer README documented evaluator flags that do not exist. None of this could be discovered without building the image, and the development sandbox has no container runtime, so it never was.",
@@ -1148,7 +1153,8 @@
       ],
       "revert_check": "each image defect was reproduced by the workflow run before its fix",
       "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796.",
-      "remaining_limitations": "This is an infrastructure rehearsal by the development agent, not an independent investigation. Network, connector and conversation-context isolation remain unenforced. The image is not published to any registry, and no independent agent has executed any role."
+      "remaining_limitations": "Acceptance image build succeeds but non-root runtime Rustup tries to write /usr/local/rustup/tmp and fails in both mandatory acceptance jobs; role isolation and independent execution remain outstanding.",
+      "next_executable_action": "Provision complete pinned toolchain at image construction and writable per-user build cache; run non-root chain and role bundles."
     },
     {
       "id": "REV-001",
@@ -1173,9 +1179,13 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17",
-      "remaining_limitations": "Asymmetric verifier/signer separation and OS-level multi-user container isolation remain deployment/architecture follow-up.",
+      "remaining_limitations": "Asymmetric verification-only credentials, protected authority provisioning, expiry/replay/revocation and OS identity isolation are mandatory unresolved implementation/deployment requirements.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Implement signed, structured, replay-protected authorization decisions with separately provisioned trust roots; test production mutation paths.",
+      "related_identifiers": [
+        "AUD-021"
+      ]
     },
     {
       "id": "REV-002",
@@ -1186,7 +1196,7 @@
         "AUD-012"
       ],
       "severity": "critical",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "ArtifactDisclosure tokens bound only to sha256 without binding the decision ('disclose' vs 'withhold'), allowing a withhold token to authorize disclosure.",
       "remediation": "src/ingest.rs::disclosure now binds ApprovalBinding.subject to '{decision}:{sha256}', and src/store.rs::artifact_disclosure verifies the stored canonical binding commits to the exact decision before releasing bytes.",
       "implementation_refs": [
@@ -1198,9 +1208,13 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
-      "remaining_limitations": "Comprehensive derived-knowledge taint analysis across all free-text fields remains defense-in-depth.",
+      "remaining_limitations": "Decision-specific artifact authorization is retained; structured binding verification and restricted derived-record disclosure across exported representations remain mandatory. Free-text semantic leakage requires an independently controlled review boundary.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Implement complete structured approval verification and review evidence, claims, requirements, contracts, tasks, names, metadata, Markdown, JSONL, raw output and fixtures.",
+      "related_identifiers": [
+        "AUD-012"
+      ]
     },
     {
       "id": "REV-003",
@@ -1221,9 +1235,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality); commit cf4669e",
-      "remaining_limitations": "Cryptographically signed external runner receipts for AT-16/AT-20 remain to be added.",
+      "remaining_limitations": "Persisted runner fields do not establish trustworthy execution. Authenticated receipts, current failure precedence, replay and mixed-build prevention remain required.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Implement trusted runner receipt validation and test actual verdict mutation and AT-16/AT-20 gates."
     },
     {
       "id": "REV-004",
@@ -1233,7 +1248,7 @@
         "\u00a712.1"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
       "remediation": "Hardened G01 in src/validate.rs (requires observing upstream runs with non-empty tool_version, fails on open discovery_blockers), hardened src/ingest.rs (requires owner approval_token for authorised_exclusion), and closed PR3-003 in src/store.rs::set_status (blocks generic status transitions of Obligation records to authorised_exclusion without scope approval).",
       "implementation_refs": [
@@ -1245,9 +1260,15 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47472483657 (quality, security, vendor green); commits d775fd0, 80a369e, 45fd4b4, 6623eba",
-      "remaining_limitations": "",
+      "remaining_limitations": "Persisted scope approval and direct ingestion are not yet demonstrated to share one authoritative authorization relationship; G01 and upstream observation provenance remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Unify storage authorization and provenance, including stale/failed/not-applicable observations and alternative mutation paths.",
+      "related_identifiers": [
+        "AUD-005",
+        "AUD-022",
+        "AUD-025"
+      ]
     },
     {
       "id": "REV-005",
@@ -1259,19 +1280,25 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Workspace::confine lexical traversal check computed depth against the full joined path rather than relative to workspace root, and did not reject NUL bytes explicitly.",
-      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths.",
+      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks.",
       "implementation_refs": [
-        "src/project.rs"
+        "src/project.rs",
+        "acceptance/extract-bundle.py",
+        "acceptance/distribute.py",
+        ".github/workflows/ci.yml"
       ],
       "reproduction_test": [
         "src/project.rs",
-        "tests/mcp_protocol.rs"
+        "tests/mcp_protocol.rs",
+        "scripts/ci/test_role_extraction.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a",
-      "remaining_limitations": "OS-level openat/O_NOFOLLOW confinement for TOCTOU defense remains follow-up.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.",
+      "remaining_limitations": "Role ZIP extraction is consolidated and six local adversarial tests passed. Broader filesystem confinement, archive authenticity, dependency extraction, bounded central-directory parsing, shared-identity race protection, Windows ACL/reparse and interruption recovery remain unverified or unresolved. New Sonar issue records require individual review.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Review PR scanner findings; test both role extraction production paths; consolidate vendor and installer extraction, enforce operation-level confinement and external identity isolation.",
+      "last_verified_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7"
     },
     {
       "id": "REV-006",
@@ -1282,7 +1309,7 @@
         "AT-19"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Package verification checked only internal checksums.json consistency without exposing a deterministic package_digest or distinguishing internal consistency from external authenticity.",
       "remediation": "ExportReport and MCP export return deterministic package_digest = SHA-256(checksums.json); verify_package_with_identity separates intact from authentic; MCP validate exposes expected_digest.",
       "implementation_refs": [
@@ -1294,9 +1321,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47472483657 (quality green); commits 9d873fb, 2d18f17, 4c48da9",
-      "remaining_limitations": "External detached signature / handoff channel remains consumer-side.",
+      "remaining_limitations": "Internal digest and expected-digest matching are retained; authenticated producer-to-consumer handoff and independently provisioned trust remain mandatory.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Bind package digest, candidate, reference and investigation revision to authenticated producer and verify out-of-band trust."
     },
     {
       "id": "REV-007",
@@ -1306,7 +1334,7 @@
         "AT-13"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "verify_package used `if let Ok(entries) = walk_files(&root)` (failing open on enumeration errors), followed symlinks via entry.metadata(), lacked depth/file-count bounds, and exempted nested `build-package/`.",
       "remediation": "Replaced with fail-closed walk_files_bounded (depth <= 16, files <= 100,000) using symlink_metadata to reject symlinks and non-regular filesystem objects, removed the build-package/ exemption, and recorded enumeration errors as verification failures.",
       "implementation_refs": [
@@ -1317,9 +1345,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
-      "remaining_limitations": "",
+      "remaining_limitations": "Fail-closed inventory enumeration is retained; complete manifest, directory, file, bytes, schema and deadline budgets remain required.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Enforce budgets before parsing and hashing, with production verifier adversarial tests."
     },
     {
       "id": "REV-008",
@@ -1329,7 +1358,7 @@
         "AT-13"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "ensure_replaceable treated any directory containing a generic manifest.json as replaceable and did not block exporting into another investigation project under projects/.",
       "remediation": "ensure_replaceable now blocks any path under projects/ except the current project's own build-package, and parses manifest.json to require schema=='application-intelligence/build-package@1' and project==<current slug>.",
       "implementation_refs": [
@@ -1340,9 +1369,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality); commit af52aff",
-      "remaining_limitations": "",
+      "remaining_limitations": "Editable package manifest ownership is not an authenticated replacement authorization. Dedicated export-root confinement, publication concurrency and recovery remain required.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Implement authenticated replacement and staged publication; exercise interruptions at each boundary."
     },
     {
       "id": "REV-009",
@@ -1352,7 +1382,7 @@
         "AUD-021"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Windows RtlGenRandom FFI block in src/approval.rs used `extern \"system\"` instead of Rust 2024 `unsafe extern \"system\"`, causing x86_64-pc-windows-msvc builds to fail.",
       "remediation": "Updated src/approval.rs to `unsafe extern \"system\"`; verified x86_64-pc-windows-msvc build and tests pass in Platform rehearsal.",
       "implementation_refs": [
@@ -1363,9 +1393,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "Platform rehearsal runs 47439463427 and 47441444413 (build x86_64-pc-windows-msvc: success); commit cf4669e",
-      "remaining_limitations": "",
+      "remaining_limitations": "Windows compilation was verified historically, but approval lifecycle, ACL enforcement, identity separation, rotation/revocation and filesystem recovery are not established.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "operationally_verified"
+      "verification": "operationally_verified",
+      "next_executable_action": "Execute functional Windows lifecycle and adversarial tests, not only compilation."
     },
     {
       "id": "REV-010",
@@ -1377,7 +1408,7 @@
         "AT-20"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
       "remediation": "Added AcceptanceStates to ValidationReport separating all 7 lifecycle states and added signed, attributable package_acceptance action in src/ingest.rs bound to package_digest and reference_build (automatically invalidated on reference-version transition).",
       "implementation_refs": [
@@ -1389,9 +1420,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794",
-      "remaining_limitations": "Full G01-G08 state separation remains outstanding.",
+      "remaining_limitations": "Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Replace basic acceptance record checks with independently authenticated revision-bound decision validation."
     },
     {
       "id": "REV-011",
@@ -1400,7 +1432,7 @@
         "\u00a711"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
       "remediation": "Added Deadline::arm_sqlite_interrupt (RAII SqliteInterruptGuard using core rusqlite::Connection::get_interrupt_handle), connected it to production MCP handlers (ingest, validate, export), and made rolled_back/committed_nothing accurate by checkpoint stage.",
       "implementation_refs": [
@@ -1414,9 +1446,13 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47472483657 (quality green); commits 0d19dc1, 45fd4b4, b289769",
-      "remaining_limitations": "Hard SQLite interrupt hooks and sustained-ingestion concurrency budgets remain follow-up.",
+      "remaining_limitations": "SQLite interrupt hooks are present for selected handlers. At reviewed HEAD, ApplicationIntelligence::execute still unconditionally asserted cancelled=true, rolled_back=true and committed_nothing=true at aborted checkpoints; actual transaction outcome and cumulative budgets are unresolved.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Track actual mutation and publication outcome at authoritative boundaries; test cancellation before, during and after commits.",
+      "related_identifiers": [
+        "AUD-041"
+      ]
     },
     {
       "id": "REV-012",
@@ -1426,7 +1462,7 @@
         "AUD-008"
       ],
       "severity": "medium",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Reference-build updates executed invalidate_records, set_meta, and invalidate_verdicts as three separate non-transactional SQLite statements.",
       "remediation": "Added Store::transition_reference_build wrapping record invalidation, project_meta update (with updated_at), and verdict invalidation in a single BEGIN IMMEDIATE ... COMMIT transaction, wired into src/mcp.rs.",
       "implementation_refs": [
@@ -1438,9 +1474,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality); commit 740059a",
-      "remaining_limitations": "",
+      "remaining_limitations": "Atomic SQLite reference transition is retained; reconciliation with project.json and complete revision-bound invalidation are not yet verified.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Make SQLite authoritative and test restart at every persistence boundary."
     },
     {
       "id": "REV-013",
@@ -1450,7 +1487,7 @@
         "AT-12"
       ],
       "severity": "medium",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Content-addressed ingestion required atomic streaming, corruption detection, and staging cleanup.",
       "remediation": "Preserved atomic streaming and content-addressed verification in Store::add_artifact.",
       "implementation_refs": [
@@ -1461,9 +1498,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality)",
-      "remaining_limitations": "",
+      "remaining_limitations": "Single-pass atomic artifact ingestion is retained; concurrent corruption/interruption recovery, orphan cleanup and cross-platform atomicity are not yet established.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "regression_verified"
+      "verification": "regression_verified",
+      "next_executable_action": "Exercise production concurrent ingestion, interrupted promotion and recovery on supported platforms."
     },
     {
       "id": "REV-014",
@@ -1517,7 +1555,7 @@
         "AUD-001"
       ],
       "severity": "critical",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Defective .conclusion checks masked failures in continue-on-error steps.",
       "remediation": "Corrected in 47c7e17438b5a574d9900b8a5bc88bf3f97dda18 to check .outcome; operationally verified when CI runs 47441444433 and 47443363115 failed quality on formatting/test failures and CI run 47455977762 passed all mandatory jobs.",
       "implementation_refs": [
@@ -1528,9 +1566,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "Negative controls: runs 47441444433, 47443363115 (failed quality); positive control: run 47455977762 (all green)",
-      "remaining_limitations": "",
+      "remaining_limitations": "Historical raw-step enforcement is retained. Current mandatory CI failure, cancellation, unexpected-skip and invalid/missing-artifact negative controls have not all been executed.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "operationally_verified"
+      "verification": "operationally_verified",
+      "next_executable_action": "Verify mandatory failure controls through isolated negative-control workflows and complete test discovery."
     },
     {
       "id": "REV-017",
@@ -1562,7 +1601,7 @@
         "\u00a713"
       ],
       "severity": "high",
-      "status": "fixed",
+      "status": "partially_fixed",
       "root_cause": "Release rehearsal needed mandatory artifact existence checks, checksums, and SBOM retention.",
       "remediation": "Verified release-rehearsal job passes end-to-end in CI run 47455977762.",
       "implementation_refs": [
@@ -1574,9 +1613,10 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (release-rehearsal: success)",
-      "remaining_limitations": "",
+      "remaining_limitations": "Historical release rehearsal passed including run 47478767737. Exact final candidate, byte reproducibility limits, authenticated build/release provenance and complete SBOM/dependency installation trust remain outstanding.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "operationally_verified"
+      "verification": "operationally_verified",
+      "next_executable_action": "Verify final candidate artifact identity and SBOM, pin and authenticate supply chain, prepare provenance without publishing."
     }
   ],
   "verification_scale": [
@@ -1584,5 +1624,996 @@
     "regression_verified",
     "operationally_verified"
   ],
-  "verification_scale_note": "Separate from status, which says whether the defect was addressed. regression_verified means a test fails if the defect is reintroduced; operationally_verified means the behaviour was also observed in a real run (CI or an executed command), not only a test. No finding is accepted: acceptance requires a party other than the one that did the work."
+  "verification_scale_note": "Separate from status, which says whether the defect was addressed. regression_verified means a test fails if the defect is reintroduced; operationally_verified means the behaviour was also observed in a real run (CI or an executed command), not only a test. No finding is accepted: acceptance requires a party other than the one that did the work.",
+  "sonarcloud_inventory": {
+    "note": "Individual scanner identifiers are retained; review_pending is not a classification or closure. A scanner CLOSED status does not establish engineering acceptance. Root-cause references on PR issues are provisional review routing only.",
+    "baseline_revision": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+    "baseline_report": {
+      "run_id": 47478764006,
+      "artifact_id": 15915251532,
+      "sha256": "911473f731650aa0bfec1ca4b35d2a65abd0e20d544f661257b046a03a4ae0d4",
+      "quality_gate": "NONE",
+      "vulnerabilities": 93,
+      "bugs": 3,
+      "code_smells": 22
+    },
+    "historical_artifacts": [
+      {
+        "run_id": 47469387219,
+        "artifact_id": 15910454245,
+        "sha256": "df512b5eb164ad81aa3b3270530dfddcb1566e86022455e563f11208c4e16d39"
+      },
+      {
+        "run_id": 47470816213,
+        "artifact_id": 15911586552,
+        "sha256": "7ffe6a33e201df9c7d73a1691dfa5454c668eca5e6bf7a8790e2f80ca45779e1"
+      }
+    ],
+    "original_issues": [
+      {
+        "key": "AaJDOL_vh2HM2AlQY4o_",
+        "rule": "docker:S6471",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pB",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pA",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pC",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pD",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pF",
+        "rule": "docker:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_vh2HM2AlQY4pE",
+        "rule": "docker:S8482",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA0h2HM2AlQY4ql",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA0h2HM2AlQY4qk",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qh",
+        "rule": "githubactions:S6506",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMA2h2HM2AlQY4qm",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qe",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qd",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qi",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qa",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qf",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qj",
+        "rule": "githubactions:S7637",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qg",
+        "rule": "githubactions:S8482",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qb",
+        "rule": "githubactions:S8541",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAxh2HM2AlQY4qc",
+        "rule": "githubactions:S8544",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAdh2HM2AlQY4qF",
+        "rule": "python:S2612",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAYh2HM2AlQY4p9",
+        "rule": "python:S3516",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAjh2HM2AlQY4qP",
+        "rule": "python:S3516",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p4",
+        "rule": "python:S3699",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAdh2HM2AlQY4qG",
+        "rule": "python:S3699",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qQ",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qS",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qT",
+        "rule": "python:S5443",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qR",
+        "rule": "python:S8786",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pO",
+        "rule": "pythonsecurity:S6350",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAmh2HM2AlQY4qU",
+        "rule": "pythonsecurity:S7044",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pH",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAph2HM2AlQY4qV",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Fh2HM2AlQY4o1",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Lh2HM2AlQY4o7",
+        "rule": "pythonsecurity:S8701",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pN",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pW",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pe",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pd",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pa",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pf",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pX",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pV",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pY",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pc",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pZ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAfh2HM2AlQY4qI",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pT",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAhh2HM2AlQY4qM",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pP",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pQ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAih2HM2AlQY4qO",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAih2HM2AlQY4qN",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAWh2HM2AlQY4p7",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMALh2HM2AlQY4pn",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMALh2HM2AlQY4pm",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_wh2HM2AlQY4pG",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL__h2HM2AlQY4pU",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMATh2HM2AlQY4p3",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAeh2HM2AlQY4qH",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAFh2HM2AlQY4pb",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pM",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_0h2HM2AlQY4pL",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Nh2HM2AlQY4o8",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Nh2HM2AlQY4o9",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4pp",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4pq",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMANh2HM2AlQY4po",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAIh2HM2AlQY4pg",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pI",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pJ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_yh2HM2AlQY4pK",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAIh2HM2AlQY4ph",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAXh2HM2AlQY4p8",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pR",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_4h2HM2AlQY4pS",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Hh2HM2AlQY4o3",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Dh2HM2AlQY4o0",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAph2HM2AlQY4qW",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Jh2HM2AlQY4o6",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Jh2HM2AlQY4o5",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL9ph2HM2AlQY4ox",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL9ph2HM2AlQY4oy",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Bh2HM2AlQY4oz",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Fh2HM2AlQY4o2",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Hh2HM2AlQY4o4",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qK",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qJ",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAgh2HM2AlQY4qL",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p6",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAVh2HM2AlQY4p5",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qD",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qA",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4p_",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qC",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qE",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4qB",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAah2HM2AlQY4p-",
+        "rule": "pythonsecurity:S8707",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOL_Uh2HM2AlQY4o-",
+        "rule": "rust:S7493",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pl",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pr",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4ps",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pt",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pu",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pv",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAPh2HM2AlQY4pw",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pi",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pj",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAKh2HM2AlQY4pk",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4pz",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4p0",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4p1",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qX",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qY",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAqh2HM2AlQY4qZ",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMAQh2HM2AlQY4px",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMATh2HM2AlQY4p2",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      },
+      {
+        "key": "AaJDOMARh2HM2AlQY4py",
+        "rule": "shell:S7688",
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      }
+    ],
+    "latest_pr_report": {
+      "run_id": 47481224687,
+      "artifact_id": 15916671037,
+      "sha256": "291f29a4f253793c5305eafcf2326e9fee647defd2b79dcd4655db8cfaae59bc",
+      "requested_revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
+      "analysed_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7",
+      "report_complete": true,
+      "requested_revision_analysed": false,
+      "quality_gate": "ERROR",
+      "vulnerabilities": 4,
+      "bugs": 0,
+      "code_smells": 1
+    },
+    "pr_issues": [
+      {
+        "key": "AaJEjLRsNbhlxoEKhISm",
+        "rule": "pythonsecurity:S8705",
+        "path": "acceptance/distribute.py",
+        "line": 775,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-005"
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISo",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": 89,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-005"
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISp",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": 123,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-005"
+      },
+      {
+        "key": "AaJEjLTeNbhlxoEKhISn",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": 124,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-005"
+      },
+      {
+        "key": "AaJEa2P30J236qz7m707",
+        "rule": "docker:S8482",
+        "path": "acceptance/Containerfile",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJEa2P30J236qz7m708",
+        "rule": "docker:S6506",
+        "path": "acceptance/Containerfile",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
+      },
+      {
+        "key": "AaJEDkIuSZrswg0dELAF",
+        "rule": "shell:S7688",
+        "path": "scripts/setup-offline-vendor.sh",
+        "line": 53,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": null
+      }
+    ],
+    "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
+  },
+  "remediation_checkpoint": {
+    "observed_at_utc": "2026-12-05",
+    "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+    "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
+    "last_implementation_revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
+    "branch": "arena/1a900d57-application-intelligence-mcp",
+    "completed": [
+      {
+        "revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7",
+        "work": "Consolidated role ZIP extraction; six local tests passed; remote quality passed before supersession."
+      },
+      {
+        "revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
+        "work": "SonarCloud PR issue detail export; four new tests failed on original source, all ten exporter tests pass. Actual export 47481224687 completed and returned detailed PR issues, metric catalogue, gate and revision freshness."
+      }
+    ],
+    "baseline_ci": {
+      "run": 47478767737,
+      "passed": [
+        "vendor",
+        "quality",
+        "security",
+        "upstream",
+        "release-rehearsal"
+      ],
+      "failed": [
+        "benchmark-apparatus"
+      ],
+      "skipped": [
+        "release matrix"
+      ],
+      "benchmark_failure": "Frozen manifest containerfile and provisioning hashes do not match tracked files; gate correctly rejected them."
+    },
+    "baseline_acceptance": {
+      "run": 47478764018,
+      "passed": [
+        "Build acceptance image"
+      ],
+      "failed": [
+        "Artifact to evidence chain",
+        "Build and prove role bundles"
+      ],
+      "failure": "Rustup at runtime attempts to write /usr/local/rustup/tmp under non-root identity."
+    },
+    "environment_limitations": [
+      "Local sandbox has no checkout, cargo, rustup, Docker or gh; git ls-remote failed with DNS resolution error. GitHub connector reads/writes and artifact retrieval work. Python local tests used source files checked against exact Git blob identities.",
+      "Independent roles and enforceable ground-truth/connector isolation have not been established. No independent acceptance."
+    ],
+    "recovery": [
+      "Read live PR #3 metadata and main ref, compare ancestry, inspect clean git status/index before mutating; never reset or force-push.",
+      "If a local checkout is missing, obtain an authenticated checkout at exact PR head in an execution environment with GitHub access. Verify git objects/index and lockfiles against remote before restoring local changes.",
+      "Restore Rust toolchain and vendor content only from pinned, authenticated identities; verify hashes, actual components, compiler identity and vendor manifest before execution. Do not trust executable startup.",
+      "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
+      "Resume the first outstanding action without treating this checkpoint as final acceptance."
+    ],
+    "next_executable_action": "Correct acceptance image Rust toolchain components and per-user cache; remove unnecessary root build invocation while preserving failure gates; continue REV-001/002/003/004/010 critical trust corrections and then the remaining mandated stages. Do not refreeze the benchmark merely to make a stale manifest pass.",
+    "release_ready": false,
+    "independently_accepted": false
+  }
 }
