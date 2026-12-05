@@ -146,10 +146,26 @@ def export():
     collect("metric-catalogue", "metrics/search", {}, paginated=True)
     branches = branch_data.get("branches", []) if isinstance(branch_data, dict) else []
     names = [b["name"] for b in branches if b.get("name")]
+    github_sha = os.environ.get("GITHUB_SHA")
+    analysed_shas = {
+        b.get("commit", {}).get("sha")
+        for b in branches
+        if isinstance(b.get("commit"), dict) and b.get("commit", {}).get("sha")
+    }
     manifest["analysed_branches"] = names
     manifest["requested_branch_available"] = branch in names
+    manifest["requested_sha"] = github_sha
+    manifest["requested_revision_analysed"] = bool(github_sha and github_sha in analysed_shas)
+    manifest["evidence_verdict"] = (
+        "fresh_for_requested_revision"
+        if manifest["requested_revision_analysed"]
+        else "stale_or_other_branch_only"
+    )
+    manifest["security_acceptance_implied"] = False
     if branch not in names:
         manifest["warnings"].append({"report": "requested-branch", "warning": "No analysis for requested branch; existing analysed branches are exported. Automatic analysis may lag the GitHub commit."})
+    if github_sha and not manifest["requested_revision_analysed"]:
+        manifest["warnings"].append({"report": "requested-revision", "warning": f"Analysed commits {sorted(analysed_shas)} do not include requested GITHUB_SHA {github_sha}; exported data is not fresh for this revision (PR3-005/PR3-006)."})
     for index, name in enumerate(names, start=1):
         prefix = "branches/" + str(index).zfill(3) + "/"
         save(prefix + "branch", {"name": name})

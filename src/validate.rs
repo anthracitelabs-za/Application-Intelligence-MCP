@@ -1042,8 +1042,8 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                 .get("package_digest")
                 .and_then(Value::as_str)
                 .is_some_and(|s| s.len() == 64);
-            let ref_matches = rec.get("reference_build").and_then(Value::as_str)
-                == current_ref.as_deref();
+            let ref_matches =
+                rec.get("reference_build").and_then(Value::as_str) == current_ref.as_deref();
             has_authority && has_digest && ref_matches
         });
     let acceptance_states = AcceptanceStates {
