@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   profile:
-    name: Profile 10k and 20k synthetic investigations
+    name: Profile 10k, 20k, and 30k synthetic investigations
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -38,7 +38,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/reports"
           pwd
           ./target/release/benchmark \
-            --records 10000 20000 \
+            --records 10000 20000 30000 \
             --seed 2709438686 \
             --json "$report" 2>&1 | tee "$console"
           test -s "$report"

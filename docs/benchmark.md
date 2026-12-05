@@ -11,11 +11,12 @@ The workload is a pure function of `--seed`, so two runs produce the same graph 
 the numbers are comparable. Every run prints the environment it ran in, because a
 timing without its machine is not a measurement.
 
-For a retained hosted profile at 10,000 and 20,000 records, dispatch the **Synthetic
-performance profile** workflow. It builds the pinned release benchmark, validates the
-fixed workload and finite measurements, and retains the raw JSON and a provenance file
-bound to the full source revision and report SHA-256. It is intentionally separate from
-candidate acceptance; generated data is never represented as Level 1 evidence.
+For a retained hosted profile at 10,000, 20,000, and 30,000 records, dispatch the
+**Synthetic performance profile** workflow. It builds the pinned release benchmark,
+validates the fixed workload and finite measurements, and retains the raw JSON and a
+provenance file bound to the full source revision and report SHA-256. It is intentionally
+separate from candidate acceptance; generated data is never represented as Level 1
+evidence.
 
 ```bash
 cargo run --release --bin benchmark -- --records 2000 5000 --json results.json

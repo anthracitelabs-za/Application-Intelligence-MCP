@@ -48,7 +48,7 @@ def sample_report():
 class ProfileValidationTests(unittest.TestCase):
     def test_accepts_the_fixed_profile_workload(self):
         rows = validator.validate_report(sample_report())
-        self.assertEqual([row["records"] for row in rows], [10_000, 20_000])
+        self.assertEqual([row["records"] for row in rows], [10_000, 20_000, 30_000])
 
     def test_rejects_wrong_or_missing_sizes(self):
         report = sample_report()
@@ -119,9 +119,11 @@ class ProfileValidationTests(unittest.TestCase):
             summary = summary_path.read_text(encoding="utf-8")
             self.assertIn("| 10000 |", summary)
             self.assertIn("| 20000 |", summary)
+            self.assertIn("| 30000 |", summary)
             self.assertIn("not acceptance", summary)
             self.assertIn("::notice title=Synthetic performance 10000::", result.stdout)
             self.assertIn("::notice title=Synthetic performance 20000::", result.stdout)
+            self.assertIn("::notice title=Synthetic performance 30000::", result.stdout)
             provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
             self.assertEqual(provenance["revision"], "b" * 40)
 

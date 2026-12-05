@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-EXPECTED_SIZES = (10_000, 20_000)
+EXPECTED_SIZES = (10_000, 20_000, 30_000)
 MEASUREMENTS = (
     "ingest_ms",
     "traversal_ms",
