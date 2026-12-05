@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import platform
 import re
 import sys
@@ -99,7 +100,12 @@ def main() -> int:
         provenance = bind_provenance(args.report, args.revision, results)
         args.provenance.write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     except (OSError, json.JSONDecodeError, ValueError) as error:
-        print(f"invalid synthetic performance report: {error}", file=sys.stderr)
+        message = f"invalid synthetic performance report: {error}"
+        print(f"::error title=Performance profile validation::{message}", file=sys.stderr)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with Path(summary_path).open("a", encoding="utf-8") as summary:
+                summary.write(f"## Synthetic performance profile validation failed\\n\\n{message}\\n")
         return 1
     print(f"validated sizes {provenance['record_sizes']} at {args.revision}")
     print(f"report sha256: {provenance['report_sha256']}")

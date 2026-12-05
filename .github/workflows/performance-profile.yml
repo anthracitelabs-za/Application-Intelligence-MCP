@@ -45,9 +45,10 @@ jobs:
           --revision "$PROFILE_REVISION"
           --provenance reports/provenance.json
       - name: Retain profile and provenance
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: synthetic-performance-${{ github.sha }}
           path: reports/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30

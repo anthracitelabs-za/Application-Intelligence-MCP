@@ -4,6 +4,8 @@
 import importlib.util
 import json
 import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,6 +66,30 @@ class ProfileValidationTests(unittest.TestCase):
         report["not_acceptance"] = ""
         with self.assertRaisesRegex(ValueError, "not acceptance"):
             validator.validate_report(report)
+
+    def test_cli_surfaces_a_validation_failure_as_an_action_annotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "results.json"
+            report = sample_report()
+            report["results"].pop()
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(report_path),
+                    "--revision",
+                    "a" * 40,
+                    "--provenance",
+                    str(Path(directory) / "provenance.json"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("::error title=Performance profile validation::", result.stderr)
+            self.assertIn("expected exactly", result.stderr)
 
     def test_provenance_binds_exact_report_bytes_and_full_revision(self):
         with tempfile.TemporaryDirectory() as directory:
