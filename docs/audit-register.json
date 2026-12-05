@@ -1184,11 +1184,11 @@
         "scripts/ci/test_prepare_approval_deps.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17; local review-apparatus tests 3/3 passed against exact blobs dc3871faa063901715247487721b270f357e20b7 and 2bcdb4f55cd1d2c447b5a00693c0a12af9429eea; hosted dependency resolution pending.",
+      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17; local review-apparatus tests 3/3 passed against exact blobs dc3871faa063901715247487721b270f357e20b7 and 2bcdb4f55cd1d2c447b5a00693c0a12af9429eea; hosted review workflow 47493907830 / 145592579075 passed; artifact 15921757923 SHA-256 a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23 verified; 125 retained pins unchanged, 10 additions, none removed. Review lock SHA-256 4ab044ca5f06904c2ac34899cb812dcfdcb47d63e8afdb7c5a4932a18677dd63; independent source, vulnerability and licence review outstanding.",
       "remaining_limitations": "Asymmetric verification-only credentials, protected authority provisioning, expiry/replay/revocation and OS identity isolation are mandatory unresolved implementation/deployment requirements.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
-      "next_executable_action": "Obtain review-only dependency candidate artifact, verify registry checksums/license/RustSec and independent maintainer authorization for immutable vendor tag; then implement verification-only credential architecture and structured epoch-bound receipts. Continue nondependency security remediation meanwhile.",
+      "next_executable_action": "Review the exact dependency candidate artifact (registry checksums, source/licence and RustSec), obtain specific maintainer authorization before immutable vendor publication; implement verification-only authority and epoch-bound receipts. Continue unrelated remediation meanwhile.",
       "related_identifiers": [
         "AUD-021"
       ]
@@ -1687,6 +1687,19 @@
         "run_id": 47470816213,
         "artifact_id": 15911586552,
         "sha256": "7ffe6a33e201df9c7d73a1691dfa5454c668eca5e6bf7a8790e2f80ca45779e1"
+      },
+      {
+        "run_id": 47493320076,
+        "artifact_id": 15921024051,
+        "sha256": "c2b76f255b01141fa4eb9b5be7f72ed5c0a1ec14918aeea01e077ec61c119fb8",
+        "requested_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+        "analysed_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+        "report_complete": true,
+        "requested_revision_analysed": false,
+        "quality_gate": "ERROR",
+        "vulnerabilities": 4,
+        "bugs": 0,
+        "code_smells": 0
       }
     ],
     "original_issues": [
@@ -2518,15 +2531,15 @@
       }
     ],
     "latest_pr_report": {
-      "run_id": 47493320076,
-      "artifact_id": 15921024051,
-      "sha256": "c2b76f255b01141fa4eb9b5be7f72ed5c0a1ec14918aeea01e077ec61c119fb8",
-      "requested_revision": "f2648fdd010713479c909ac3d098f93736171c07",
-      "analysed_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
+      "run_id": 47493907694,
+      "artifact_id": 15921348558,
+      "sha256": "0575cf6b9d9dd61fb25d9b0416b015cf88c75adaf1e5ebe3fe556493070c88a0",
+      "requested_revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+      "analysed_revision": "f2648fdd010713479c909ac3d098f93736171c07",
       "report_complete": true,
       "requested_revision_analysed": false,
       "quality_gate": "ERROR",
-      "vulnerabilities": 4,
+      "vulnerabilities": 5,
       "bugs": 0,
       "code_smells": 0
     },
@@ -2535,11 +2548,11 @@
         "key": "AaJEjLRsNbhlxoEKhISm",
         "rule": "pythonsecurity:S8705",
         "path": "acceptance/distribute.py",
-        "line": 775,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-005",
-        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
       },
       {
         "key": "AaJEjLTeNbhlxoEKhISo",
@@ -2555,21 +2568,21 @@
         "key": "AaJEjLTeNbhlxoEKhISp",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 143,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-005",
-        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
       },
       {
         "key": "AaJEjLTeNbhlxoEKhISn",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 144,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-005",
-        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
+        "note": " Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
       },
       {
         "key": "AaJEa2P30J236qz7m707",
@@ -2722,20 +2735,70 @@
         "key": "AaJE-QSx9R6ojr3U9hRC",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 87,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-005",
-        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed. Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression."
+        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed. Shared in-process extraction with operator-owned roots, no command argument subprocess; bounded private snapshot, rechecked destination and explicit external race boundary. Exact new scan required; no suppression. Sonar report 15921348558 records FIXED at f2648fdd0107; exact candidate verification still required."
+      },
+      {
+        "key": "AaJFEX55uEpsTHUj2zj7",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/distribute.py",
+        "line": 587,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "CLI output root creation: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX55uEpsTHUj2zj6",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/distribute.py",
+        "line": 860,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Distribution report write: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj-",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 159,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Archive source open: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj9",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 232,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Destination directory removal: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+      },
+      {
+        "key": "AaJFEX7YuEpsTHUj2zj8",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract_bundle.py",
+        "line": 233,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "requires_root_cause_review",
+        "root_cause_id": "REV-005",
+        "note": "Stage promotion: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
       }
     ],
-    "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
+    "next_executable_action": "Obtain exact-HEAD stable Sonar analysis; review all five new S8707 flows individually, then verify remediation; original baseline findings still require disposition."
   },
   "remediation_checkpoint": {
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+    "last_implementation_revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2825,6 +2888,10 @@
       {
         "revision": "f2648fdd010713479c909ac3d098f93736171c07",
         "work": "Hosted GREEN run 47493320097 / 145590798275: 15 extraction, 3 distribution proof, 15 verifier, 7 materialization, 17 release workflow, 169 Rust tests, fmt/clippy passed. Vendor/security/upstream/release rehearsal passed. Benchmark still running at observation. Sonar artifact 15921024051 hash verified but analysed prior test-only commit; four open findings, gate ERROR."
+      },
+      {
+        "revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+        "work": "Review-only dependency workflow 47493907830 passed, artifact 15921757923 hash verified; 125 unchanged retained, ten additions, zero removals; production locks unchanged. CI 47493907706 quality/vendor/security/upstream/release rehearsal passed, benchmark pending. Scanner report 15921348558 analysed prior f2648fdd0107; all four earlier open issues fixed, five new S8707 findings, gate ERROR."
       }
     ],
     "baseline_ci": {
@@ -2866,14 +2933,9 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Obtain review-only dependency candidate artifact, verify registry checksums/license/RustSec and independent maintainer authorization for immutable vendor tag; then implement verification-only credential architecture and structured epoch-bound receipts. Continue nondependency security remediation meanwhile.",
+    "next_executable_action": "Review the exact dependency candidate artifact (registry checksums, source/licence and RustSec), obtain specific maintainer authorization before immutable vendor publication; implement verification-only authority and epoch-bound receipts. Continue unrelated remediation meanwhile. Investigate five new scanner findings and close reference-epoch replay paths.",
     "release_ready": false,
     "independently_accepted": false,
-    "pending_implementation": {
-      "parent_revision": "f2648fdd010713479c909ac3d098f93736171c07",
-      "work": "Review-only exact Ed25519-dalek 3.0.0 dependency candidate generation in separate read-only workflow; no new crate build, production lock mutation, or tag publication. Local apparatus 3/3 green.",
-      "verification": "Hosted review artifact and candidate vulnerability/license/source review required; mandatory quality recheck."
-    },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
       "ci_run": 47481939598,
@@ -2899,17 +2961,50 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "f2648fdd010713479c909ac3d098f93736171c07",
-      "run": 47493320097,
-      "job": 145590798275,
+      "revision": "f565fd86ae245993a5dd9940000f8be8e72afa8b",
+      "run": 47493907706,
+      "job": 145592622895,
       "job_conclusion": "success",
       "rust_tests_passed": 169,
       "rust_tests_failed": 0,
       "rust_tests_ignored": 0,
       "distribution_proof_tests_passed": 3,
       "role_extraction_tests_passed": 15,
+      "approval_dependency_apparatus_tests_passed": 3,
       "clippy": "success",
       "format": "success"
+    },
+    "dependency_review": {
+      "run": 47493907830,
+      "job": 145592579075,
+      "artifact_id": 15921757923,
+      "artifact_sha256": "a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23",
+      "candidate_lock_sha256": "4ab044ca5f06904c2ac34899cb812dcfdcb47d63e8afdb7c5a4932a18677dd63",
+      "unchanged_retained": 125,
+      "added": 10,
+      "removed": 0,
+      "independent_review": "pending",
+      "production_changed": false,
+      "vendor_published": false
+    },
+    "latest_operational_verification": {
+      "revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "ci_run": 47493320097,
+      "acceptance_run": 47493320116,
+      "passed": [
+        "vendor",
+        "quality",
+        "security",
+        "upstream",
+        "release rehearsal",
+        "build acceptance image",
+        "artifact to evidence chain"
+      ],
+      "failed": [
+        "benchmark-apparatus",
+        "build and prove role bundles"
+      ],
+      "reason": "Frozen manifest differs from tracked containerfile, provisioning, distribution, acceptance workflow and new extractor identities. Role distribution refused mismatched containerfile; no probes executed. Frozen manifest unchanged."
     }
   }
 }
