@@ -204,10 +204,7 @@ fn read_project_json(dir: &Path) -> Result<ProjectInfo> {
     Ok(serde_json::from_str(&contents)?)
 }
 
-fn canonical_info(
-    conn: &rusqlite::Connection,
-    slug: &str,
-) -> Result<Option<ProjectInfo>> {
+fn canonical_info(conn: &rusqlite::Connection, slug: &str) -> Result<Option<ProjectInfo>> {
     let raw: Option<String> = conn
         .query_row(
             "SELECT value FROM project_meta WHERE project = ?1 AND key = ?2",
@@ -301,7 +298,9 @@ impl Project {
         let dir = workspace.project_dir(slug)?;
         if !dir.join("intelligence.sqlite").is_file() {
             if dir.join("project.json").exists() {
-                return Err(Error::integrity("project database is missing; refusing to recreate it"));
+                return Err(Error::integrity(
+                    "project database is missing; refusing to recreate it",
+                ));
             }
             return Err(Error::not_found(format!(
                 "project '{slug}' does not exist in this workspace"
@@ -314,7 +313,9 @@ impl Project {
         } else {
             let mut info = read_project_json(&store.paths.root)?;
             if info.slug != slug {
-                return Err(Error::integrity("legacy project slug does not match directory"));
+                return Err(Error::integrity(
+                    "legacy project slug does not match directory",
+                ));
             }
             let database_build = reference_in(&tx, slug)?;
             if let Some(build) = database_build {
@@ -394,7 +395,9 @@ impl Project {
             .ok_or_else(|| Error::integrity("canonical project metadata missing"))?;
         verify_info(conn, &self.store.project, &current)?;
         if serde_json::to_vec(&current)? != serde_json::to_vec(&self.info)? {
-            return Err(Error::conflict("project metadata changed during the operation"));
+            return Err(Error::conflict(
+                "project metadata changed during the operation",
+            ));
         }
         Ok(())
     }
@@ -523,11 +526,15 @@ mod tests {
         let generation = project.store.content_generation().unwrap();
         // Force an actual SQLite error after reference invalidation and before
         // the canonical description is committed.
-        project.store.conn.execute_batch(
-            "CREATE TRIGGER reject_info BEFORE UPDATE ON project_meta
+        project
+            .store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER reject_info BEFORE UPDATE ON project_meta
              WHEN NEW.key = 'project_info.canonical'
              BEGIN SELECT RAISE(ABORT, 'injected metadata failure'); END;",
-        ).unwrap();
+            )
+            .unwrap();
         let mut updated = project.info.clone();
         updated.reference_build = Some("2.0".into());
         updated.name = "Changed".into();
@@ -539,7 +546,10 @@ mod tests {
         let reopened = Project::open(&workspace, "demo").unwrap();
         assert_eq!(reopened.info.reference_build.as_deref(), Some("1.0"));
         assert_eq!(reopened.info.name, "Original");
-        assert_eq!(reopened.store.meta("reference_build").unwrap().as_deref(), Some("1.0"));
+        assert_eq!(
+            reopened.store.meta("reference_build").unwrap().as_deref(),
+            Some("1.0")
+        );
     }
 
     #[test]
@@ -554,13 +564,19 @@ mod tests {
         updated.reference_build = Some("2.0".into());
         let error = project.update_info(updated, None).unwrap_err();
         assert_eq!(error.detail.unwrap()["commit_outcome"], "committed");
-        assert_eq!(project.store.meta("reference_build").unwrap().as_deref(), Some("2.0"));
+        assert_eq!(
+            project.store.meta("reference_build").unwrap().as_deref(),
+            Some("2.0")
+        );
         drop(project);
         std::fs::remove_dir(&path).unwrap();
         let recovered = Project::open(&workspace, "demo").unwrap();
         assert_eq!(recovered.info.reference_build.as_deref(), Some("2.0"));
         assert_eq!(
-            read_project_json(&recovered.store.paths.root).unwrap().reference_build.as_deref(),
+            read_project_json(&recovered.store.paths.root)
+                .unwrap()
+                .reference_build
+                .as_deref(),
             Some("2.0")
         );
     }
@@ -580,7 +596,10 @@ mod tests {
         assert_eq!(reopened.info.reference_build.as_deref(), Some("2.0"));
         assert!(reopened.store.meta(INFO_KEY).unwrap().is_some());
         assert_eq!(
-            read_project_json(&reopened.store.paths.root).unwrap().reference_build.as_deref(),
+            read_project_json(&reopened.store.paths.root)
+                .unwrap()
+                .reference_build
+                .as_deref(),
             Some("2.0")
         );
     }
