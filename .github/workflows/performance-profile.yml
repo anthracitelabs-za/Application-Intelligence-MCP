@@ -41,6 +41,16 @@ jobs:
             --seed 2709438686 \
             --json "$report" | tee "$console"
           test -s "$report"
+      - name: Surface measurement output on failure
+        if: failure()
+        run: |
+          set -eu
+          if test -f "$GITHUB_WORKSPACE/reports/console.txt"; then
+            detail="$(tail -c 1800 "$GITHUB_WORKSPACE/reports/console.txt" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+          else
+            detail="No benchmark console output was retained."
+          fi
+          echo "::error title=Synthetic benchmark diagnostics::$detail"
       - name: Validate measurements and bind provenance
         env:
           PROFILE_REVISION: ${{ github.sha }}
