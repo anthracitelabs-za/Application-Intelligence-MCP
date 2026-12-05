@@ -1051,6 +1051,18 @@ impl Store {
                  decision record) and call ingest action=scope_approval"
             )));
         }
+        // PR3-003 / REV-004: a discovery obligation cannot be transitioned to
+        // `authorised_exclusion` via generic status updates without an owner-signed
+        // scope approval.
+        if record.kind == RecordKind::Obligation
+            && status == "authorised_exclusion"
+            && !self.has_scope_approval(id)?
+        {
+            return Err(Error::unauthorized(format!(
+                "discovery obligation {id} cannot be marked 'authorised_exclusion' \
+                 without an owner-approved scope decision (PR3-003 / REV-004)"
+            )));
+        }
         self.conn.execute(
             "UPDATE records SET status = ?1, updated_at = ?2 WHERE id = ?3 AND project = ?4",
             params![status, now(), id, self.project],
