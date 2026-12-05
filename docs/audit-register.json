@@ -1170,22 +1170,25 @@
       "severity": "critical",
       "status": "partially_fixed",
       "root_cause": "Moving approval credentials outside the workspace does not prevent same-OS-user access or credential ingestion via artifact APIs, and symmetric verification shares key material.",
-      "remediation": "Approval keys reside outside workspace in AI_MCP_APPROVAL_HOME with 0700/0600 permissions; Store::add_artifact now unconditionally rejects ingesting any file inside approval_root(); tokens bind project, action, subject, and reference_build.",
+      "remediation": "Approval keys reside outside workspace in AI_MCP_APPROVAL_HOME with 0700/0600 permissions; Store::add_artifact now unconditionally rejects ingesting any file inside approval_root(); tokens bind project, action, subject, and reference_build. Review-only dependency resolution for exact Ed25519-dalek 3.0.0 upstream commit 07bef73ff85998a206cd2cea7f2605c801d0d1c9. No production manifest/lock change or vendor publication. Review apparatus rejects changes to retained crate pins and emits candidate registry checksums, content digests, licenses and delta for independent review.",
       "implementation_refs": [
         "src/approval.rs",
         "src/store.rs",
-        "src/ingest.rs"
+        "src/ingest.rs",
+        "scripts/ci/prepare_approval_deps.py",
+        ".github/workflows/approval-dependency-review.yml"
       ],
       "reproduction_test": [
         "tests/acceptance_at.rs",
-        "tests/readiness_gates.rs"
+        "tests/readiness_gates.rs",
+        "scripts/ci/test_prepare_approval_deps.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17",
+      "ci_evidence": "CI run 47455977762 (quality, security); commit 2d18f17; local review-apparatus tests 3/3 passed against exact blobs dc3871faa063901715247487721b270f357e20b7 and 2bcdb4f55cd1d2c447b5a00693c0a12af9429eea; hosted dependency resolution pending.",
       "remaining_limitations": "Asymmetric verification-only credentials, protected authority provisioning, expiry/replay/revocation and OS identity isolation are mandatory unresolved implementation/deployment requirements.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
-      "next_executable_action": "Implement signed, structured, replay-protected authorization decisions with separately provisioned trust roots; test production mutation paths.",
+      "next_executable_action": "Obtain review-only dependency candidate artifact, verify registry checksums/license/RustSec and independent maintainer authorization for immutable vendor tag; then implement verification-only credential architecture and structured epoch-bound receipts. Continue nondependency security remediation meanwhile.",
       "related_identifiers": [
         "AUD-021"
       ]
@@ -1309,8 +1312,8 @@
         "scripts/ci/test_distribution_proof.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.",
-      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN and exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.; Hosted GREEN exact f2648fdd010713479c909ac3d098f93736171c07 run 47493320097 quality 145590798275: 15 extraction, 3 distribution proof, 15 vendor verifier, 7 vendor materialization, 17 release workflow, 169 Rust tests, clippy and formatting passed. Vendor, security, upstream and release rehearsal passed.",
+      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN verified; exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
       "next_executable_action": "Verify hosted proof regressions, full vendor and quality checks; verify scanner exact revision. Complete independently authenticated archive identity and OS boundary enforcement.",
@@ -2515,11 +2518,11 @@
       }
     ],
     "latest_pr_report": {
-      "run_id": 47491127110,
-      "artifact_id": 15920735835,
-      "sha256": "0be5574e1bdb32196d127c6e175d72210a77c13e858be44196bb09117c9d191e",
-      "requested_revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
-      "analysed_revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
+      "run_id": 47493320076,
+      "artifact_id": 15921024051,
+      "sha256": "c2b76f255b01141fa4eb9b5be7f72ed5c0a1ec14918aeea01e077ec61c119fb8",
+      "requested_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "analysed_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
       "report_complete": true,
       "requested_revision_analysed": false,
       "quality_gate": "ERROR",
@@ -2732,7 +2735,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "a46c8edee7a05defbe2dc9f7647ac42a1ac6d800",
+    "last_implementation_revision": "f2648fdd010713479c909ac3d098f93736171c07",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2818,6 +2821,10 @@
       {
         "revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
         "work": "Hosted RED 47492895697 / 145589475633: 3 distribution proof tests failed, reproducing execution of substituted archives, known-invalid candidate and inherited synthetic credential. Local archive regressions: six original RED, 14 GREEN then LZMA RED/15 GREEN."
+      },
+      {
+        "revision": "f2648fdd010713479c909ac3d098f93736171c07",
+        "work": "Hosted GREEN run 47493320097 / 145590798275: 15 extraction, 3 distribution proof, 15 verifier, 7 materialization, 17 release workflow, 169 Rust tests, fmt/clippy passed. Vendor/security/upstream/release rehearsal passed. Benchmark still running at observation. Sonar artifact 15921024051 hash verified but analysed prior test-only commit; four open findings, gate ERROR."
       }
     ],
     "baseline_ci": {
@@ -2859,13 +2866,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Verify hosted quality and fresh scanner. Next approval-authority isolation with reviewed cryptographic dependency and independently provisioned trust; no vendor tag or release publication without authorization.",
+    "next_executable_action": "Obtain review-only dependency candidate artifact, verify registry checksums/license/RustSec and independent maintainer authorization for immutable vendor tag; then implement verification-only credential architecture and structured epoch-bound receipts. Continue nondependency security remediation meanwhile.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
-      "work": "Explicit extraction roots, bounded ZIP preflight and private snapshot digest, compression restriction, in-process proof and vendor consumers, minimized probe environment, exclusive output/private stages, strict frozen artifact comparison. Add extractor identities to future freeze; leave existing manifest untouched.",
-      "verification": "Local exact 15 role tests green; earlier vendor 7 and Git integration 5 green. Three hosted proof RED tests require GREEN; full CI, platform and exact scanner pending."
+      "parent_revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "work": "Review-only exact Ed25519-dalek 3.0.0 dependency candidate generation in separate read-only workflow; no new crate build, production lock mutation, or tag publication. Local apparatus 3/3 green.",
+      "verification": "Hosted review artifact and candidate vulnerability/license/source review required; mandatory quality recheck."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2892,14 +2899,17 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "52246cd22f960f6d35ccbeb2c8d283ba802ef4f3",
-      "run": 47492895697,
-      "job": 145589475633,
-      "job_conclusion": "failure",
-      "purpose": "RED distribution proof",
-      "distribution_tests_passed": 0,
-      "distribution_tests_failed": 3,
-      "rust_tests": "skipped"
+      "revision": "f2648fdd010713479c909ac3d098f93736171c07",
+      "run": 47493320097,
+      "job": 145590798275,
+      "job_conclusion": "success",
+      "rust_tests_passed": 169,
+      "rust_tests_failed": 0,
+      "rust_tests_ignored": 0,
+      "distribution_proof_tests_passed": 3,
+      "role_extraction_tests_passed": 15,
+      "clippy": "success",
+      "format": "success"
     }
   }
 }
