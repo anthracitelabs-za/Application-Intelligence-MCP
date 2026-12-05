@@ -46,7 +46,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args()
     try:
-        materialize(args.archive.resolve(strict=True), args.root)
+        materialize(args.archive.absolute(), args.root)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"vendor materialization refused: {error}", file=sys.stderr)
         return 1

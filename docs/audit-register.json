@@ -1288,7 +1288,7 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Workspace::confine lexical traversal check computed depth against the full joined path rather than relative to workspace root, and did not reject NUL bytes explicitly.",
-      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks.",
+      "remediation": "Hardened Workspace::confine in src/project.rs to reject NUL bytes and compute '..' lexical depth strictly relative to self.root before touching the filesystem, while preserving valid in-workspace normalized paths. Role recipient and distribution proof now share acceptance/extract-bundle.py; private staging, portable path validation, node/size/depth limits, restricted modes and non-overwrite checks. Reject archive symlinks and special files before open; nonblocking/no-follow flags where available; verify opened file identity, type and size. Vendor materializer preserves archive pathname rather than resolving away symlinks.",
       "implementation_refs": [
         "src/project.rs",
         "acceptance/extract-bundle.py",
@@ -1298,11 +1298,14 @@
       "reproduction_test": [
         "src/project.rs",
         "tests/mcp_protocol.rs",
-        "scripts/ci/test_role_extraction.py"
+        "scripts/ci/test_role_extraction.py",
+        "scripts/ci/test_role_extraction.py::test_fifo_archive_refused_without_waiting_for_writer",
+        "scripts/ci/test_role_extraction.py::test_symlink_archive_refused",
+        "scripts/ci/test_materialize_vendor.py::test_symlink_archive_refused"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.",
-      "remaining_limitations": "Role ZIP extraction is consolidated and six local adversarial tests passed. Broader filesystem confinement, archive authenticity, dependency extraction, bounded central-directory parsing, shared-identity race protection, Windows ACL/reparse and interruption recovery remain unverified or unresolved. New Sonar issue records require individual review.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.",
+      "remaining_limitations": "Role ZIP extraction and archive-source type/identity checks are locally regression verified (8 extraction, 7 vendor materialization, 5 real Git checkout tests). Complete source/destination authority, archive authenticity, central-directory bounds, same-identity filesystem races, Windows reparse/ACL and interruption recovery remain unverified or unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
       "next_executable_action": "Review PR scanner findings; test both role extraction production paths; consolidate vendor and installer extraction, enforce operation-level confinement and external identity isolation.",
@@ -1502,8 +1505,8 @@
         "legacy_metadata_adoption_prefers_committed_sqlite_reference"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; RED at 918e9dd9e98d3bffae7e2e8ca8333d5f3ede2044, CI 47489967099 quality 145580305839: all three new regressions failed; 163 existing Rust tests passed; Clippy clean, one test formatter hunk. GREEN pending.; GREEN at 5676594682a0b6b2e4483cc2b6183db835acbde7, run 47490336566 quality job 145581437928: all 169 Rust tests passed, clippy clean, formatting only failed. Nine exact rustfmt hunks applied.",
-      "remaining_limitations": "Canonical SQLite metadata and recoverable projection implemented; GREEN verification pending. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; RED at 918e9dd9e98d3bffae7e2e8ca8333d5f3ede2044, CI 47489967099 quality 145580305839: all three new regressions failed; 163 existing Rust tests passed; Clippy clean, one test formatter hunk. GREEN pending.; GREEN at 5676594682a0b6b2e4483cc2b6183db835acbde7, run 47490336566 quality job 145581437928: all 169 Rust tests passed, clippy clean, formatting only failed. Nine exact rustfmt hunks applied.; mandatory quality, vendor and security green on formatter-corrected 4988458d51700bf69118c1f0f8838ed1bb3f70bd run 47490600497 job 145582343514.",
+      "remaining_limitations": "Canonical SQLite metadata and recoverable projection implemented; Six regressions and mandatory quality verified. Full reference epoch binding for signed scope/disclosure/runner receipts, replay protection, hard power-loss durability, filesystem races and Windows behavior remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
       "next_executable_action": "Verify restart/rollback/projection regression tests; complete reference-epoch binding and reject stale receipts and replay."
@@ -2589,8 +2592,9 @@
         "path": "acceptance/Containerfile",
         "line": 195,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Offline dependency-free probe generates lock then builds --offline --locked. Full image execution pending."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf0",
@@ -2598,8 +2602,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 7,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOfz",
@@ -2607,8 +2612,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 7,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf1",
@@ -2616,8 +2622,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 8,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf2",
@@ -2625,8 +2632,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 18,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf3",
@@ -2634,8 +2642,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 23,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf4",
@@ -2643,8 +2652,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 32,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf5",
@@ -2652,8 +2662,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 32,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf6",
@@ -2661,8 +2672,9 @@
         "path": "scripts/ci/checkout-vendor.sh",
         "line": 42,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
       },
       {
         "key": "AaJErRbdNbhlxoEKiOf7",
@@ -2670,8 +2682,9 @@
         "path": ".github/workflows/ci.yml",
         "line": 42,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-018"
+        "engineering_disposition": "remediation_pending_scanner_verification",
+        "root_cause_id": "REV-018",
+        "note": "Pinned PyYAML wheel-only installation with --no-deps; artifact hash and interpreter/runner pinning still required."
       },
       {
         "key": "AaJE1J-SNbhlxoEKj0Uj",
@@ -2679,9 +2692,9 @@
         "path": "src/mcp.rs",
         "line": 765,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
+        "engineering_disposition": "remediation_pending_scanner_verification",
         "root_cause_id": "REV-011",
-        "note": "Blocking sleeps in async tests; zero-duration budget now makes sleep unnecessary."
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending."
       },
       {
         "key": "AaJE1J-SNbhlxoEKj0Uk",
@@ -2689,9 +2702,9 @@
         "path": "src/mcp.rs",
         "line": 820,
         "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
+        "engineering_disposition": "remediation_pending_scanner_verification",
         "root_cause_id": "REV-011",
-        "note": "Blocking sleeps in async tests; zero-duration budget now makes sleep unnecessary."
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending."
       }
     ],
     "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
@@ -2700,7 +2713,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "5676594682a0b6b2e4483cc2b6183db835acbde7",
+    "last_implementation_revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2758,6 +2771,10 @@
       {
         "revision": "5676594682a0b6b2e4483cc2b6183db835acbde7",
         "work": "REV-012 all six new tests green, all 169 Rust tests passed, Clippy clean; formatting only failed. Vendor and security passed."
+      },
+      {
+        "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+        "work": "REV-012 exact formatter-corrected mandatory quality, vendor and security green at run 47490600497. New local archive-source adversarial tests reproduced FIFO hang, symlink acceptance and vendor symlink bypass; corrected exact files passed 8+7+5 local tests."
       }
     ],
     "baseline_ci": {
@@ -2799,13 +2816,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Verify exact current CI. Remove blocking sleeps in zero-deadline tests (Sonar rust:S7488). Preserve actual commit outcomes at MCP deadline boundary and prevent reference epoch replay. Continue scanner, approval isolation and candidate verification.",
+    "next_executable_action": "Verify CI and fresh scanner at exact head. Preserve committed projection outcomes through MCP deadline reporting; close reference-epoch replay and independent signing/runner receipt gaps; continue individual issue dispositions and candidate verification.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "5676594682a0b6b2e4483cc2b6183db835acbde7",
-      "work": "Apply exact rustfmt output. Capture verified SonarCloud artifact and two newly reported reliability issue keys.",
-      "verification": "Fresh mandatory quality check required."
+      "parent_revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+      "work": "Archive source nonblocking identity checks, vendor path preservation and regression tests; Bash conditionals, zero-deadline test sleeps, binary-only PyYAML and locked offline toolchain probe. Update project metadata docs.",
+      "verification": "Local tests verified for exact Python/Bash blobs. Remote quality, acceptance image, and fresh SonarCloud required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2832,15 +2849,15 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "5676594682a0b6b2e4483cc2b6183db835acbde7",
-      "run": 47490336566,
-      "job": 145581437928,
+      "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+      "run": 47490600497,
+      "job": 145582343514,
       "rust_tests_passed": 169,
       "rust_tests_failed": 0,
       "rust_tests_ignored": 0,
       "clippy": "success",
-      "format": "failure",
-      "job_conclusion": "failure"
+      "format": "success",
+      "job_conclusion": "success"
     }
   }
 }

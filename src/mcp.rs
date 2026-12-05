@@ -735,7 +735,6 @@ mod tests {
         let error = server
             .execute(|deadline| {
                 conn.execute("INSERT INTO writes VALUES (1)", [])?;
-                std::thread::sleep(std::time::Duration::from_millis(1));
                 deadline.check("before-next-batch")?;
                 Ok(json!({"done": true}))
             })
@@ -790,10 +789,7 @@ mod tests {
             .with_max_query_results(1);
         let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
         let error = server
-            .execute(|_| {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-                Ok(json!({"records": [1, 2]}))
-            })
+            .execute(|_| Ok(json!({"records": [1, 2]})))
             .await
             .expect_err("late completion must not bypass response budget");
         let data = error.data.unwrap();

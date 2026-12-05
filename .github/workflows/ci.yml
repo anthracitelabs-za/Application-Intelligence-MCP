@@ -39,7 +39,7 @@ jobs:
       # A workflow that does not parse produces a run with zero jobs, which looks like
       # an outage. This check costs seconds and catches it before the runner does.
       - name: Install the workflow parser
-        run: python3 -m pip install --quiet --no-cache-dir pyyaml==6.0.2
+        run: python3 -m pip install --quiet --no-cache-dir --only-binary=:all: --no-deps pyyaml==6.0.2
       - name: Workflow files parse
         id: wfparse
         run: python3 scripts/ci/test_workflow_yaml.py

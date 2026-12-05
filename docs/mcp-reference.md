@@ -30,6 +30,15 @@ Start the server with `application-intelligence-mcp --workspace <dir>` (or
 `authorization` should record, in the user's terms, what they allowed investigating. It is
 kept with the project and exported in the package manifest.
 
+Project metadata, reference transitions and custom metadata fields commit together
+in SQLite. The `project.json` description is a recoverable projection: reopening
+an existing database repairs a missing or stale projection. Legacy projects
+adopt their SQLite reference build rather than silently trusting stale JSON.
+A missing database is not recreated from JSON alone. An actual reference build
+change marks existing non-result findings and current verdicts for revalidation,
+including previously unbound findings. A failed projection publication after
+commit reports the committed outcome; reopen to repair the projection.
+
 ## `ingest`
 
 `action` plus `params`. Idempotent: re-ingesting an identical item returns

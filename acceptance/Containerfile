@@ -192,6 +192,7 @@ RUN --network=none set -eux; \
     test ! -w "$RUSTUP_HOME"; \
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
     cargo init --bin --name acceptance_toolchain_probe "$tmp"; \
-    cd "$tmp"; cargo build --offline; ./target/debug/acceptance_toolchain_probe
+    cd "$tmp"; cargo generate-lockfile --offline; cargo build --offline --locked; \
+    ./target/debug/acceptance_toolchain_probe
 
 WORKDIR /work

@@ -75,6 +75,29 @@ def plain_directory(path: Path) -> None:
         raise ValueError(f"not a plain directory: {path}")
 
 
+def open_regular_archive(archive: str):
+    """Reject special files before open; do not block on a replaced FIFO."""
+    path = Path(archive)
+    before = path.lstat()
+    if (not stat.S_ISREG(before.st_mode)
+            or getattr(before, "st_file_attributes", 0) & 0x400):
+        raise ValueError("archive is not a plain regular file")
+    flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+    fd = os.open(path, flags)
+    try:
+        metadata = os.fstat(fd)
+        if (not stat.S_ISREG(metadata.st_mode)
+                or getattr(metadata, "st_file_attributes", 0) & 0x400
+                or (metadata.st_dev, metadata.st_ino) != (before.st_dev, before.st_ino)
+                or metadata.st_size > MAX_ARCHIVE_BYTES):
+            raise ValueError("archive changed, is non-regular or exceeds compressed size limit")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def extract(archive: str, destination: str) -> None:
     dest = Path(os.path.abspath(destination))
     for parent in reversed(dest.parents):
@@ -86,10 +109,7 @@ def extract(archive: str, destination: str) -> None:
     else:
         if any(dest.iterdir()):
             raise ValueError("recipient directory is not empty")
-    with open(archive, "rb") as source:
-        metadata = os.fstat(source.fileno())
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_ARCHIVE_BYTES:
-            raise ValueError("invalid archive type or compressed size limit exceeded")
+    with open_regular_archive(archive) as source:
         with zipfile.ZipFile(source) as bundle:
             validated = validate(bundle)
             with tempfile.TemporaryDirectory(prefix=".role-extract-", dir=dest.parent) as temp:

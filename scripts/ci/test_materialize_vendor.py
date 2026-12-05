@@ -1,6 +1,7 @@
 """Production vendor materialization must not overwrite checkout inputs."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -74,6 +75,17 @@ class VendorMaterializationTest(unittest.TestCase):
         register.write_text(json.dumps(data))
         result = self.run_materialize()
         self.assertNotEqual(result.returncode, 0)
+        self.assert_clean()
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
+    def test_symlink_archive_refused(self):
+        actual = self.root / "actual.zip"
+        with zipfile.ZipFile(actual, "w") as bundle:
+            for path, data in self.entries.items():
+                bundle.writestr(path, data)
+        self.archive.symlink_to(actual)
+        result = subprocess.run([sys.executable, str(MATERIALIZE), str(self.archive), "--root", str(self.root)], capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assert_clean()
 
     def test_existing_vendor_not_replaced(self):

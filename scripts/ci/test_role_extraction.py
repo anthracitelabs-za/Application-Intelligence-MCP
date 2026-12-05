@@ -76,6 +76,26 @@ class RoleExtractionTest(unittest.TestCase):
         self.assertNotEqual(self.extract().returncode, 0)
         self.assertEqual(existing.read_bytes(), b"original")
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO test")
+    def test_fifo_archive_refused_without_waiting_for_writer(self):
+        os.mkfifo(self.archive)
+        result = subprocess.run(
+            [sys.executable, str(EXTRACT), str(self.archive), str(self.destination)],
+            capture_output=True, text=True, timeout=2,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(list(self.destination.iterdir()), [])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
+    def test_symlink_archive_refused(self):
+        self.write([("file", stat.S_IFREG | 0o600)])
+        other = self.root / "real.zip"
+        self.archive.rename(other)
+        self.archive.symlink_to(other)
+        result = self.extract()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(list(self.destination.iterdir()), [])
+
     @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
     def test_symlink_destination_rejected(self):
         self.destination.rmdir()
