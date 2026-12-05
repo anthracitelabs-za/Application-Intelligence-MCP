@@ -2,8 +2,13 @@ name: Synthetic performance profile
 
 # A manual diagnostic run for the application's own scaling profile. This is
 # deliberately separate from acceptance and never executes Level 1 or uses
-# generated data as candidate evidence.
+# generated data as candidate evidence. Changes to this apparatus run one profile so
+# its hosted execution and retained report are checked alongside its implementation.
 on:
+  push:
+    paths:
+      - .github/workflows/performance-profile.yml
+      - scripts/performance/**
   workflow_dispatch:
 
 permissions:
