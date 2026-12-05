@@ -931,7 +931,7 @@ impl Store {
         Ok(self
             .upstream_runs()?
             .into_iter()
-            .filter(|run| run.tool == tool && run.kind.observes_reference())
+            .filter(|run| run.tool == tool && run.reports_successful_observation())
             .collect())
     }
 
@@ -944,7 +944,7 @@ impl Store {
         &self,
     ) -> Result<std::collections::BTreeMap<String, crate::model::RecordedObligation>> {
         let mut statement = self.conn.prepare(
-            "SELECT json_extract(body, '$.method'), json_extract(body, '$.rationale'), status
+            "SELECT json_extract(body, '$.method'), json_extract(body, '$.rationale'), status, id
              FROM records
              WHERE project = ?1 AND kind = 'obligation'",
         )?;
@@ -953,15 +953,17 @@ impl Store {
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let mut obligations = std::collections::BTreeMap::new();
         for row in rows {
-            let (method, rationale, state) = row?;
+            let (method, rationale, state, id) = row?;
             if let Some(method) = method {
                 obligations.insert(
                     method,
                     crate::model::RecordedObligation {
+                        id,
                         state,
                         rationale: rationale.unwrap_or_default(),
                     },
@@ -1043,7 +1045,7 @@ impl Store {
         // A scope exclusion needs an approving decision (AUD-005).
         if record.kind == RecordKind::Inventory
             && matches!(status, "excluded" | "inaccessible")
-            && !self.has_scope_approval(id)?
+            && !self.has_scope_approval(id, None)?
         {
             return Err(Error::unauthorized(format!(
                 "inventory {id} cannot be marked '{status}' without an approved scope \
@@ -1055,12 +1057,12 @@ impl Store {
         // `authorised_exclusion` via generic status updates without an owner-signed
         // scope approval.
         if record.kind == RecordKind::Obligation
-            && status == "authorised_exclusion"
-            && !self.has_scope_approval(id)?
+            && matches!(status, "authorised_exclusion" | "not_applicable")
+            && !self.has_scope_approval(id, Some(status))?
         {
             return Err(Error::unauthorized(format!(
-                "discovery obligation {id} cannot be marked 'authorised_exclusion' \
-                 without an owner-approved scope decision (PR3-003 / REV-004)"
+                "discovery obligation {id} cannot be marked '{status}' \
+                 without an owner-approved scope decision for the current reference (REV-004)"
             )));
         }
         self.conn.execute(
@@ -1730,35 +1732,63 @@ impl Store {
     // Scope approvals (AUD-005)
     // -----------------------------------------------------------------------
 
-    pub fn has_scope_approval(&self, record_id: &str) -> Result<bool> {
+    fn scope_binding(
+        &self,
+        record_id: &str,
+        decision: Option<&str>,
+    ) -> Result<crate::approval::ApprovalBinding> {
+        let record = self.get(record_id)?;
+        let subject = match (record.kind, decision) {
+            (RecordKind::Inventory, None) => record_id.to_string(),
+            (RecordKind::Obligation, Some(status @ ("authorised_exclusion" | "not_applicable"))) => {
+                format!("{record_id}:{status}")
+            }
+            _ => return Err(Error::invalid(
+                "scope approval requires an inventory record, or an obligation with decision authorised_exclusion or not_applicable",
+            )),
+        };
+        Ok(crate::approval::ApprovalBinding {
+            project: self.project.clone(),
+            action: crate::approval::ApprovalAction::ScopeExclusion,
+            subject,
+            reference_build: self.meta("reference_build")?,
+        })
+    }
+
+    pub fn has_scope_approval(&self, record_id: &str, decision: Option<&str>) -> Result<bool> {
+        let binding = self.scope_binding(record_id, decision)?;
         let found: Option<i64> = self
             .conn
             .query_row(
-                "SELECT 1 FROM scope_approvals WHERE project = ?1 AND record_id = ?2",
-                params![self.project, record_id],
+                "SELECT 1 FROM scope_approvals
+                 WHERE project = ?1 AND record_id = ?2 AND binding = ?3
+                   AND action = 'scope_exclusion' AND token_verified = 1
+                   AND COALESCE(reference_build, '') = COALESCE(?4, '')",
+                params![self.project, record_id, binding.canonical(), binding.reference_build],
                 |row| row.get(0),
             )
             .optional()?;
         Ok(found.is_some())
     }
 
-    /// Record a scope exclusion the owner signed.
-    ///
-    /// The caller has already verified the token; `binding` is recorded beside the
-    /// decision so the verification can be reproduced later without the key, and so an
-    /// auditor can see exactly what was authorized rather than being told that
-    /// *something* was.
+    /// Verify at the storage boundary before persisting the approval.
     pub fn approve_scope(
         &mut self,
         record_id: &str,
         approved_by: &str,
         rationale: &str,
-        reference_build: Option<&str>,
-        binding: &str,
+        decision: Option<&str>,
+        token: &str,
     ) -> Result<()> {
-        let record = self.get(record_id)?;
-        if record.kind != RecordKind::Inventory {
-            return Err(Error::invalid("scope approvals apply to inventory items"));
+        if approved_by.trim().is_empty() || rationale.trim().len() < 12 {
+            return Err(Error::invalid("scope approval requires approver and substantive rationale"));
+        }
+        let binding = self.scope_binding(record_id, decision)?;
+        let secret = self.approval_secret()?;
+        if !crate::approval::verify(&secret, &binding, token) {
+            return Err(Error::unauthorized(
+                "approval_token does not authorize this record, decision and current reference",
+            ));
         }
         self.conn.execute(
             "INSERT OR REPLACE INTO scope_approvals
@@ -1771,9 +1801,9 @@ impl Store {
                 approved_by,
                 rationale,
                 now(),
-                reference_build,
-                crate::approval::ApprovalAction::ScopeExclusion.as_str(),
-                binding,
+                binding.reference_build,
+                binding.action.as_str(),
+                binding.canonical(),
             ],
         )?;
         Ok(())
@@ -2354,6 +2384,11 @@ fn ingest_row(
     status: &str,
 ) -> Result<(String, bool)> {
     let kind = body.kind();
+    if kind == RecordKind::Obligation && matches!(status, "authorised_exclusion" | "not_applicable") {
+        return Err(Error::unauthorized(
+            "record the discovery obligation first, then obtain a record-bound scope_approval and use status",
+        ));
+    }
     let existing_id: Option<String> = transaction
         .query_row(
             "SELECT id FROM records WHERE project = ?1 AND kind = ?2 AND identity = ?3",

@@ -1250,16 +1250,21 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
-      "remediation": "Hardened G01 in src/validate.rs (requires observing upstream runs with non-empty tool_version, fails on open discovery_blockers), hardened src/ingest.rs (requires owner approval_token for authorised_exclusion), and closed PR3-003 in src/store.rs::set_status (blocks generic status transitions of Obligation records to authorised_exclusion without scope approval).",
+      "remediation": "Hardened G01 in src/validate.rs (requires observing upstream runs with non-empty tool_version, fails on open discovery_blockers), hardened src/ingest.rs (requires owner approval_token for authorised_exclusion), and closed PR3-003 in src/store.rs::set_status (blocks generic status transitions of Obligation records to authorised_exclusion without scope approval). Consolidated discovery exclusions and not-applicable decisions through persisted record/decision/reference-bound scope approvals at storage; G01 checks the same persisted binding. Failed, blocked and unattributed reported upstream runs no longer satisfy observation predicate.",
       "implementation_refs": [
         "src/validate.rs",
-        "src/ingest.rs"
+        "src/ingest.rs",
+        "src/store.rs",
+        "src/model.rs",
+        "src/mcp.rs"
       ],
       "reproduction_test": [
-        "tests/upstream_contract.rs"
+        "tests/upstream_contract.rs",
+        "tests/readiness_gates.rs::discovery_scope_requires_persisted_decision_for_current_reference",
+        "tests/readiness_gates.rs::failed_or_unattributed_upstream_runs_do_not_satisfy_discovery"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47472483657 (quality, security, vendor green); commits d775fd0, 80a369e, 45fd4b4, 6623eba",
+      "ci_evidence": "CI run 47472483657 (quality, security, vendor green); commits d775fd0, 80a369e, 45fd4b4, 6623eba; continuation regression tests authored but not yet executed (no local Rust toolchain). Exact candidate CI required.",
       "remaining_limitations": "Persisted scope approval and direct ingestion are not yet demonstrated to share one authoritative authorization relationship; G01 and upstream observation provenance remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
@@ -2612,14 +2617,23 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Inspect latest HEAD CI and acceptance-environment results, including the network-disabled toolchain probe; reconcile any new failure without root escalation or weakening frozen candidate identity. Then continue REV-001/002/003/004/010 critical trust corrections and remaining mandated stages. Do not refreeze the benchmark merely to make a stale manifest pass.",
+    "next_executable_action": "Inspect exact HEAD quality job for newly authored discovery regression tests; fix any formatting/build/test issues; establish regression sensitivity; complete independent signing authority, receipt authentication, reference-bound execution provenance and remaining trust boundaries. Preserve stale frozen-candidate gate.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "ff703dde07af433d05789c40baac0473d1454445",
-      "work": "Provision complete repository Rust toolchain with independently sourced official Rust Dockerfile bootstrap checksum; verify under final non-root identity with network disabled; use per-identity Cargo cache; construct benchmark with runner UID, dropped capabilities, no ownership repair; use build-only reference builds.",
-      "verification": "Exact source substitutions and static invariants checked; Docker, compiler, and operational verification pending remote CI; this is not a closed finding.",
-      "source": "https://api.github.com/repos/rust-lang/docker-rust/git/blobs/4e13924d26baea6f319af2d018f1d900b320a00b"
+      "parent_revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
+      "work": "REV-004 storage-bound discovery approval and successful reported observation predicate",
+      "verification": "Protocol regression tests authored; no local Rust execution available. Remote CI and baseline regression sensitivity not established.",
+      "graphify_index": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+      "context7_library": "/rusqlite/rusqlite",
+      "context7_version": "0.41.1"
+    },
+    "prior_operational_verification": {
+      "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
+      "ci_run": 47481939598,
+      "acceptance_run": 47481939586,
+      "acceptance": "all three jobs passed; infrastructure rehearsal only",
+      "ci": "vendor, quality, security, upstream, release-rehearsal passed; benchmark candidate gate failed; release matrix skipped"
     }
   }
 }

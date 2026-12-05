@@ -290,7 +290,7 @@ impl ApplicationIntelligence {
                         "upstream_runs": project.store.upstream_runs()?.iter().map(|run| json!({
                             "tool": run.tool,
                             "kind": run.kind.as_str(),
-                            "observes_reference": run.kind.observes_reference(),
+                            "observes_reference": run.reports_successful_observation(),
                             "tool_version": run.tool_version,
                             "executed_at": run.executed_at,
                             "outcome": run.outcome,

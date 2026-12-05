@@ -50,6 +50,8 @@ kept with the project and exported in the package manifest.
 | `result` | `name`, `test`, `outcome`, `observed`; `executed_at` required when `outcome` is `passed` |
 | `relate` | `source`, `type`, `target` |
 | `status` | `id`, `status` |
+| `obligation` | `name`, `method`, `rationale`, optional `status` |
+| `scope_approval` | `record`, `approved_by`, `rationale`, `approval_token`; for a discovery obligation, `decision` is required |
 | `artifact` | `path` (workspace-relative), optional `name` |
 | `import_rea_bundle` | `path` to an REA format-2 evidence bundle or single record |
 | `import_unwind_inventory` | `path` to an Unwind `scan-manifest.json` |
@@ -71,6 +73,15 @@ Status vocabularies are closed:
 | task | `todo`, `in_progress`, `done`, `blocked` |
 | test | `defined`, `passed`, `failed`, `not_run` |
 | result | `passed`, `failed`, `blocked`, `not_run` |
+
+Discovery exclusions and not-applicable decisions must start as a recorded obligation.
+The owner issues a scope-exclusion token for subject `record-id:authorised_exclusion`
+or `record-id:not_applicable` and the current reference build. Submit `scope_approval`
+with the matching `decision`, then use `status`. Direct terminal-state ingestion is
+refused. G01 verifies the persisted decision and current reference independently of the
+status label. Existing inventory approval subjects are unchanged. These controls still
+use the legacy symmetric authority; independent signing and trusted execution receipts
+remain outstanding.
 
 Relationship types: `contains`, `implemented_by`, `depends_on`, `invokes`, `consumes`,
 `produces`, `reads_from`, `writes_to`, `triggers`, `transitions_to`, `restricted_by`,

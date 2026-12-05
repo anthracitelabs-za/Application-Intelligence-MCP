@@ -333,6 +333,14 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                     }
                 }
                 "not_applicable" | "authorised_exclusion" => {
+                    if let Some(obligation) = recorded
+                        && !store.has_scope_approval(&obligation.id, Some(state))?
+                    {
+                        g01_failures.push(format!(
+                            "discovery method '{}' is marked {state} without a current persisted approval",
+                            method.as_str()
+                        ));
+                    }
                     if rationale.trim().is_empty() {
                         g01_failures.push(format!(
                             "discovery method '{}' is marked {state} without a reason",

@@ -290,31 +290,6 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
         BodyKind::Obligation => {
             let obligation: crate::model::ObligationBody =
                 serde_json::from_value(params.clone()).map_err(body_error("obligation"))?;
-            // REV-004: an authorised exclusion of a mandatory discovery method requires
-            // an owner approval_token bound to `discovery:<method>` and the current
-            // reference build; an investigating agent cannot unilaterally exclude it.
-            if status.as_deref() == Some("authorised_exclusion") {
-                let reference_build = project.store.meta("reference_build")?;
-                let binding = crate::approval::ApprovalBinding {
-                    project: project.store.project.clone(),
-                    action: crate::approval::ApprovalAction::ScopeExclusion,
-                    subject: format!("discovery:{}", obligation.method.as_str()),
-                    reference_build,
-                };
-                let secret = project.store.approval_secret()?;
-                match params.get("approval_token").and_then(Value::as_str) {
-                    Some(token) if crate::approval::verify(&secret, &binding, token) => {}
-                    _ => {
-                        return Err(Error::unauthorized(format!(
-                            "marking discovery method '{}' as authorised_exclusion requires \
-                             an owner approval_token bound to 'discovery:{}' and the current \
-                             reference build (REV-004)",
-                            obligation.method.as_str(),
-                            obligation.method.as_str()
-                        )));
-                    }
-                }
-            }
             Body::Obligation(obligation)
         }
         BodyKind::Result => {
@@ -620,15 +595,16 @@ fn upstream_run(project: &mut Project, params: &Value) -> Result<Value> {
         ));
     }
     project.store.record_upstream_run(&run)?;
+    let observes = run.reports_successful_observation();
     Ok(json!({
         "tool": run.tool,
         "kind": run.kind.as_str(),
         "outcome": run.outcome,
-        "observes_reference": run.kind.observes_reference(),
-        "note": if run.kind.observes_reference() {
-            "recorded as a run that observed the reference application"
+        "observes_reference": observes,
+        "note": if observes {
+            "recorded as a claimed successful observation; execution authenticity remains unverified"
         } else {
-            "recorded, but this did not observe the reference application; it does not satisfy a discovery obligation that requires the tool to run against it"
+            "recorded, but not a successful attributable observation; it does not satisfy a discovery obligation"
         }
     }))
 }
@@ -669,47 +645,16 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
             "a scope approval must name the approver and give a substantive rationale (at least 12 characters)",
         ));
     }
-    // AUD-021 / REV-001: an approval the investigating agent can write is not an
-    // approval, and a workspace-wide token is not much better — it would let one signed
-    // decision authorize every future exclusion in the project.
-    //
-    // The token commits to this project, this action, this record and the reference build
-    // the exclusion is being made against. A token minted to approve item A cannot approve
-    // item B, and one issued against 1.0.0 stops working when the reference moves to
-    // 1.1.0 — which is the behaviour AUD-020 asked for, now enforced by the credential
-    // rather than by a column comparison.
-    let reference_build = project.store.meta("reference_build")?;
-    let binding = crate::approval::ApprovalBinding {
-        project: project.store.project.clone(),
-        action: crate::approval::ApprovalAction::ScopeExclusion,
-        subject: record.clone(),
-        reference_build: reference_build.clone(),
-    };
-    let secret = project.store.approval_secret()?;
-    let supplied = params.get("approval_token").and_then(Value::as_str);
-    match supplied {
-        Some(token) if crate::approval::verify(&secret, &binding, token) => {}
-        Some(_) => {
-            return Err(Error::unauthorized(
-                "the approval_token does not authorise this exclusion. A token is bound to \
-                 one project, action, record and reference build; a token issued for another \
-                 subject or another reference will not verify here (AUD-021).",
-            ));
-        }
-        None => {
-            return Err(Error::unauthorized(
-                "approving an exclusion requires an approval_token issued by the owner from \
-                 outside the investigation workspace. The investigating agent cannot obtain \
-                 one, which is the point (AUD-021).",
-            ));
-        }
-    }
+    let decision = optional_str(params, "decision");
+    let token = params.get("approval_token").and_then(Value::as_str).ok_or_else(|| {
+        Error::unauthorized("scope approval requires an owner-issued approval_token")
+    })?;
     project.store.approve_scope(
         &record,
         &approved_by,
         &rationale,
-        reference_build.as_deref(),
-        &binding.canonical(),
+        decision.as_deref(),
+        token,
     )?;
     Ok(json!({
         "record": record,

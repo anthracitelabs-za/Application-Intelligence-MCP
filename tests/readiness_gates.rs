@@ -2374,3 +2374,150 @@ fn an_imported_bundle_without_a_recorded_run_is_not_evidence_the_tool_ran() {
         "the live run satisfies the method: {g01_after}"
     );
 }
+
+
+#[test]
+fn discovery_scope_requires_persisted_decision_for_current_reference() {
+    let dir = workspace("discovery-scope");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    let legacy = owner.token("scope_exclusion", "discovery:static_analysis", Some("1.0.0 (1)"));
+    for status in ["authorised_exclusion", "not_applicable"] {
+        let refused = client.call_error(
+            "ingest",
+            json!({"slug": "full", "action": "obligation", "params": {
+                "name": "Static analysis", "method": "static_analysis",
+                "rationale": "Native analysis excluded by owner", "status": status,
+                "approval_token": legacy
+            }}),
+        );
+        assert_eq!(refused["data"]["code"], "unauthorized", "{refused}");
+    }
+    let record = record_id(&ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis", "method": "static_analysis",
+            "rationale": "Native analysis excluded by owner", "status": "pending"
+        }),
+    ));
+    for status in ["authorised_exclusion", "not_applicable"] {
+        let refused = client.call_error(
+            "ingest",
+            json!({"slug": "full", "action": "status", "params": {"id": record, "status": status}}),
+        );
+        assert_eq!(refused["data"]["code"], "unauthorized", "{refused}");
+    }
+    let token = owner.token(
+        "scope_exclusion",
+        &format!("{record}:authorised_exclusion"),
+        Some("1.0.0 (1)"),
+    );
+    let wrong = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "scope_approval", "params": {
+            "record": record, "decision": "not_applicable", "approved_by": "owner",
+            "rationale": "Approved for this reference only", "approval_token": token
+        }}),
+    );
+    assert_eq!(wrong["data"]["code"], "unauthorized", "{wrong}");
+    ingest(
+        &mut client,
+        "full",
+        "scope_approval",
+        json!({
+            "record": record, "decision": "authorised_exclusion", "approved_by": "owner",
+            "rationale": "Approved for this reference only", "approval_token": token
+        }),
+    );
+    let wrong = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "status", "params": {
+            "id": record, "status": "not_applicable"
+        }}),
+    );
+    assert_eq!(wrong["data"]["code"], "unauthorized", "{wrong}");
+    ingest(
+        &mut client,
+        "full",
+        "status",
+        json!({"id": record, "status": "authorised_exclusion"}),
+    );
+    let report = validate(&mut client, "full");
+    assert!(
+        !gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+        "{report}"
+    );
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "full", "reference_build": "2.0.0"}),
+    );
+    let report = validate(&mut client, "full");
+    let failures = gate(&report, "G01")["failures"].to_string();
+    assert!(
+        failures.contains("static_analysis") && failures.contains("approval"),
+        "{failures}"
+    );
+    let stale = client.call_error(
+        "ingest",
+        json!({"slug": "full", "action": "status", "params": {
+            "id": record, "status": "authorised_exclusion"
+        }}),
+    );
+    assert_eq!(stale["data"]["code"], "unauthorized", "{stale}");
+}
+
+#[test]
+fn failed_or_unattributed_upstream_runs_do_not_satisfy_discovery() {
+    let dir = workspace("failed-observation");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    ingest(
+        &mut client,
+        "full",
+        "obligation",
+        json!({
+            "name": "Static analysis", "method": "static_analysis",
+            "rationale": "Attempted Ghidra analysis", "status": "completed"
+        }),
+    );
+    for (outcome, runner_id, at) in [
+        ("failed", Some("runner"), "2026-12-02T09:00:00Z"),
+        ("blocked", Some("runner"), "2026-12-02T10:00:00Z"),
+        ("succeeded", None, "2026-12-02T11:00:00Z"),
+    ] {
+        let recorded = ingest(
+            &mut client,
+            "full",
+            "upstream_run",
+            json!({
+                "tool": "ghidra", "kind": "live", "tool_version": "11.4.2",
+                "runner_id": runner_id, "executed_at": at, "input": "reference",
+                "outcome": outcome
+            }),
+        );
+        assert_eq!(recorded["observes_reference"], false, "{recorded}");
+        let report = validate(&mut client, "full");
+        assert!(
+            gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+            "{report}"
+        );
+    }
+    ingest(
+        &mut client,
+        "full",
+        "upstream_run",
+        json!({
+            "tool": "ghidra", "kind": "live", "tool_version": "11.4.2",
+            "runner_id": "runner", "executed_at": "2026-12-02T12:00:00Z",
+            "input": "reference", "outcome": "succeeded"
+        }),
+    );
+    let report = validate(&mut client, "full");
+    assert!(
+        !gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+        "{report}"
+    );
+}
