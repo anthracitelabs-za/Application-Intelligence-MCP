@@ -2510,17 +2510,17 @@
       }
     ],
     "latest_pr_report": {
-      "run_id": 47489781682,
-      "artifact_id": 15919982677,
-      "sha256": "2a84c15b2a9165cecaef8a1ba80bb29f65a8d8d6950d3def6d5f34b87c29aaef",
-      "requested_revision": "573095ba2372fa623ecc7b15447c499a37845868",
-      "analysed_revision": "476d82fab525b2b7d882b4b0654b2f51114dfbf1",
+      "run_id": 47491127110,
+      "artifact_id": 15920735835,
+      "sha256": "0be5574e1bdb32196d127c6e175d72210a77c13e858be44196bb09117c9d191e",
+      "requested_revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
+      "analysed_revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
       "report_complete": true,
       "requested_revision_analysed": false,
       "quality_gate": "ERROR",
-      "vulnerabilities": 6,
-      "bugs": 2,
-      "code_smells": 8
+      "vulnerabilities": 4,
+      "bugs": 0,
+      "code_smells": 0
     },
     "pr_issues": [
       {
@@ -2536,16 +2536,17 @@
         "key": "AaJEjLTeNbhlxoEKhISo",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 89,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "review_pending",
-        "root_cause_id": "REV-005"
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
+        "root_cause_id": "REV-005",
+        "note": " Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJEjLTeNbhlxoEKhISp",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 123,
+        "line": 143,
         "scanner_status": "OPEN",
         "engineering_disposition": "review_pending",
         "root_cause_id": "REV-005"
@@ -2554,7 +2555,7 @@
         "key": "AaJEjLTeNbhlxoEKhISn",
         "rule": "pythonsecurity:S8707",
         "path": "acceptance/extract-bundle.py",
-        "line": 124,
+        "line": 144,
         "scanner_status": "OPEN",
         "engineering_disposition": "review_pending",
         "root_cause_id": "REV-005"
@@ -2590,121 +2591,131 @@
         "key": "AaJEl7jQClya8r18F5F9",
         "rule": "docker:S8549",
         "path": "acceptance/Containerfile",
-        "line": 195,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Offline dependency-free probe generates lock then builds --offline --locked. Full image execution pending."
+        "note": "Offline dependency-free probe generates lock then builds --offline --locked. Full image execution pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf0",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 7,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOfz",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 7,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf1",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 8,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf2",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 18,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf3",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 23,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf4",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 32,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf5",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 32,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRZWNbhlxoEKiOf6",
         "rule": "shell:S7688",
         "path": "scripts/ci/checkout-vendor.sh",
-        "line": 42,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed."
+        "note": "Script has Bash shebang; use Bash conditional syntax. Exact local Bash syntax check and all five real Git integration tests passed. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJErRbdNbhlxoEKiOf7",
         "rule": "githubactions:S8541",
         "path": ".github/workflows/ci.yml",
-        "line": 42,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-018",
-        "note": "Pinned PyYAML wheel-only installation with --no-deps; artifact hash and interpreter/runner pinning still required."
+        "note": "Pinned PyYAML wheel-only installation with --no-deps; artifact hash and interpreter/runner pinning still required. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJE1J-SNbhlxoEKj0Uj",
         "rule": "rust:S7488",
         "path": "src/mcp.rs",
-        "line": 765,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-011",
-        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending."
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
       },
       {
         "key": "AaJE1J-SNbhlxoEKj0Uk",
         "rule": "rust:S7488",
         "path": "src/mcp.rs",
-        "line": 820,
-        "scanner_status": "OPEN",
-        "engineering_disposition": "remediation_pending_scanner_verification",
+        "line": null,
+        "scanner_status": "CLOSED",
+        "engineering_disposition": "scanner_closed_on_prior_revision",
         "root_cause_id": "REV-011",
-        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending."
+        "note": "Removed unnecessary sleeps; zero-duration deadline deterministically exercises the same branches. Full CI and fresh scanner pending. Verified report 15920735835 for e4464c357906; exact candidate verification still required."
+      },
+      {
+        "key": "AaJE-QSx9R6ojr3U9hRC",
+        "rule": "pythonsecurity:S8707",
+        "path": "acceptance/extract-bundle.py",
+        "line": 87,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-005",
+        "note": "Archive source path argument reaches os.open; explicit operator-owned source authority needed."
       }
     ],
     "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
@@ -2787,6 +2798,10 @@
       {
         "revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
         "work": "CI 47491127128 vendor, upstream, security pass; quality 145583989951 fails installing PyYAML 6.0.2 binary (runner offers 6.0.3, 6.0.4); downstream checks skipped."
+      },
+      {
+        "revision": "c1e4a172ab50710eb781dac9bfcd7f64d2af854e",
+        "work": "CI 47492145862 quality 145587124725 pinned Python and hash-verified PyYAML install passed; role extraction, workflow parsing and vendor tests reached; release workflow static assertion expected obsolete single-bracket Bash syntax and failed. Real Git integration tests retained."
       }
     ],
     "baseline_ci": {
@@ -2832,9 +2847,9 @@
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "7f54e7579982068130b08715ea9ecba09ad430f9",
-      "work": "Pin setup-python v6.1.0 commit 83679a892e2d95755f2dac6acb0bfd1e9ac5d548 and CPython 3.13.18 x64 (published actions/python-versions release 3.13.18-40336726450); hash-pin existing PyYAML 6.0.2 cp313 manylinux x64 wheel from PyPI, use require-hashes and binary-only no-deps installation.",
-      "verification": "Fresh CI required; setup-python interpreter artifact trust and complete runner pinning remain outstanding."
+      "parent_revision": "c1e4a172ab50710eb781dac9bfcd7f64d2af854e",
+      "work": "Update static assertion to match actual Bash conditional; preserve dynamic checks. Record verified latest scanner inventory (four open vulnerabilities on prior revision).",
+      "verification": "Mandatory quality and exact-head scanner still required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",

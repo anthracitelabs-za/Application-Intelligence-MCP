@@ -149,7 +149,7 @@ class VendorArchiveAddressing(unittest.TestCase):
 
     def test_the_digest_check_remains(self) -> None:
         self.assertIn("cargo-lock.digest", self.checkout)
-        self.assertIn('if [ "$published" != "$expected" ]', self.checkout)
+        self.assertIn('if [[ "$published" != "$expected" ]]', self.checkout)
         self.assertIn("materialize-vendor.py", self.checkout)
         self.assertIn("verify-vendor.py --strict", self.checkout)
 
