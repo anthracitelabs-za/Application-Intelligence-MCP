@@ -39,7 +39,7 @@ jobs:
           ./target/release/benchmark \
             --records 10000 20000 \
             --seed 2709438686 \
-            --json "$report" | tee "$console"
+            --json "$report" 2>&1 | tee "$console"
           test -s "$report"
       - name: Surface measurement output on failure
         if: failure()
