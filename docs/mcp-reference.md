@@ -52,6 +52,7 @@ kept with the project and exported in the package manifest.
 | `status` | `id`, `status` |
 | `obligation` | `name`, `method`, `rationale`, optional `status` |
 | `scope_approval` | `record`, `approved_by`, `rationale`, `approval_token`; for a discovery obligation, `decision` is required |
+| `package_acceptance` | `package_digest`, `accepted_by`, `rationale`, `approval_token` for the latest ready export |
 | `artifact` | `path` (workspace-relative), optional `name` |
 | `import_rea_bundle` | `path` to an REA format-2 evidence bundle or single record |
 | `import_unwind_inventory` | `path` to an Unwind `scan-manifest.json` |
@@ -114,6 +115,16 @@ deterministic gap list plus current inventory coverage. See
 `slug`, optional `scope`. Returns the eight gates with their measured numbers, the integrity
 report, and `ready`. Optional `package_dir` verifies an exported package's checksums
 instead of the database.
+
+Package acceptance is separate from readiness and successor verification. A successful
+export records its digest, canonical generation and project-metadata digest locally.
+The owner/reviewer must approve the exact digest for the current reference build;
+unknown, draft, stale and changed packages are refused. Validation re-verifies the
+published bytes and current approval proof. Any canonical database mutation or project
+metadata update invalidates prior acceptance. Identical re-exports retain the same digest;
+acceptance records are not embedded in the package they approve. Existing legacy acceptance
+metadata is not treated as authority. The legacy symmetric approval mechanism is not yet
+independent signing; OS-level concurrent filesystem writers remain outside this control.
 
 ## `export`
 

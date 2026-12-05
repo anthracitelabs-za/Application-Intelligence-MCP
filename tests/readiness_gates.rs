@@ -2637,3 +2637,34 @@ fn package_acceptance_rechecks_published_bytes_and_rejects_drafts() {
     );
     assert_eq!(refused["data"]["code"], "conflict", "{refused}");
 }
+
+#[test]
+fn unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it() {
+    let dir = workspace("acceptance-metadata");
+    let owner = OwnerKey::new("full", &dir);
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "full");
+    complete_investigation(&mut client);
+    let first = client.call("export", json!({"slug": "full"}));
+    let params = package_approval_params(&owner, first["package_digest"].as_str().unwrap());
+    ingest(&mut client, "full", "package_acceptance", params);
+    let second = client.call(
+        "export",
+        json!({"slug": "full", "package_dir": "second"}),
+    );
+    assert_eq!(first["package_digest"], second["package_digest"]);
+    let report = validate(&mut client, "full");
+    assert_eq!(report["acceptance_states"]["independent_package_accepted"], true);
+    assert_eq!(report["acceptance_states"]["package_integrity"], true);
+    assert_eq!(report["acceptance_states"]["package_authenticity"], true);
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "full", "name": "Changed project"}),
+    );
+    let report = validate(&mut client, "full");
+    assert_eq!(report["acceptance_states"]["independent_package_accepted"], false);
+    let third = client.call("export", json!({"slug": "full", "package_dir": "third"}));
+    assert_ne!(third["package_digest"], second["package_digest"]);
+    let report = validate(&mut client, "full");
+    assert_eq!(report["acceptance_states"]["independent_package_accepted"], false);
+}

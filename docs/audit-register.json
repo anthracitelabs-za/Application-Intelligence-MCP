@@ -1415,16 +1415,26 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
-      "remediation": "Added AcceptanceStates to ValidationReport separating all 7 lifecycle states and added signed, attributable package_acceptance action in src/ingest.rs bound to package_digest and reference_build (automatically invalidated on reference-version transition).",
+      "remediation": "Added AcceptanceStates to ValidationReport separating all 7 lifecycle states and added signed, attributable package_acceptance action in src/ingest.rs bound to package_digest and reference_build (automatically invalidated on reference-version transition). Implemented current-export receipt, monotonic canonical content generation with transactional triggers, project metadata binding, exact byte re-verification, approval proof and fail-closed legacy metadata handling; exclude acceptance from canonical export content. Require ready export and exact approved digest.",
       "implementation_refs": [
         "src/export.rs",
-        "src/validate.rs"
+        "src/validate.rs",
+        "src/package_state.rs",
+        "src/migrations/0013_package_identity.sql",
+        "src/project.rs",
+        "src/store.rs",
+        "src/ingest.rs"
       ],
       "reproduction_test": [
-        "tests/export_safety.rs"
+        "tests/export_safety.rs",
+        "tests/readiness_gates.rs::package_acceptance_rejects_a_signed_but_never_exported_digest",
+        "tests/readiness_gates.rs::package_acceptance_is_revoked_by_a_same_reference_rename",
+        "tests/readiness_gates.rs::package_acceptance_rechecks_published_bytes_and_rejects_drafts",
+        "tests/readiness_gates.rs::unchanged_export_keeps_acceptance_but_project_metadata_change_revokes_it",
+        "tests/acceptance_at.rs::at_18_exporting_an_unchanged_revision_is_deterministic"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794; test-only RED revision 054c90c7470aea8024ddcd8de284bd49d95e2a99 run 47486409517 quality job 145569017784: all three reproduction tests failed; other tests passed. Local SQLite migration exercised 27 trigger mutations and rollback/receipt isolation (exact SQL blob 34bf1e8675d9a0514c18bc28361b2c5c42908d60). GREEN remote CI pending. Legacy symmetric approval and OS-level race/atomicity limitations remain.",
       "remaining_limitations": "Lifecycle state structure is retained; authenticated reviewer identity, exact package/current investigation/candidate binding, acceptance scope, evidence, revocation and G01-G08 semantics remain required.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
@@ -2597,6 +2607,14 @@
       {
         "revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
         "work": "Delegated release workflow tests to shared checkout contract and added five local Git integration regressions; all five passed locally with exact blob b8ec6edbe4828e4e29736c200daca300475bc135. Run 47484295618 vendor/security passed; quality compilation, clippy and 156 Rust tests passed, including two new discovery regressions, but mandatory rustfmt gate failed."
+      },
+      {
+        "revision": "2a4a5ac095060c0837155e56d24b72766c32ef82",
+        "work": "Exact quality, vendor, security, upstream and release-rehearsal passed at run 47484592744; benchmark frozen-candidate gate failed and release matrix skipped."
+      },
+      {
+        "revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
+        "work": "REV-010 three test-only regressions failed on original implementation (CI 47486409517 quality 145569017784)."
       }
     ],
     "baseline_ci": {
@@ -2638,13 +2656,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Check fresh CI at live head, including formatting, quality, upstream, release rehearsal and benchmark candidate gate. Establish original-revision RED evidence for REV-004 separately from green regressions. Continue REV-010 stale package acceptance and independent signing/receipt authority, stale execution/reference reconciliation, remaining scanner and audit findings. Do not claim independent acceptance or merge.",
+    "next_executable_action": "Inspect fresh CI and fix fmt/compile/regression failures. Confirm all REV-010 regressions green; reconcile full package lifecycle and independent authority/trusted runner proofs. Address REV-011 honest cancellation and reference reconciliation. Do not refresh frozen acceptance manifest until genuine candidate freeze.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
-      "work": "Apply exact rustfmt hunks emitted by job 145562340096; no behavioral Rust changes. Update evidence checkpoint.",
-      "verification": "Await fresh workflow results. No independent acceptance."
+      "parent_revision": "054c90c7470aea8024ddcd8de284bd49d95e2a99",
+      "work": "REV-010 current verified export identity, generation-bound approvals, metadata revision, deterministic package digest, re-verification and legacy fail-closed.",
+      "verification": "Actual RED established; local SQLite mutation tests passed; Rust GREEN compilation/tests pending."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",

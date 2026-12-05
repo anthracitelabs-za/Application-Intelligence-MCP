@@ -275,6 +275,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         UPDATE artifact_disclosure SET token_verified = 0;
         "#,
     ),
+    (
+        "0013_package_identity",
+        include_str!("migrations/0013_package_identity.sql"),
+    ),
 ];
 
 /// Copies `source` to `destination`, hashing the bytes as they are written.
@@ -1994,6 +1998,26 @@ impl Store {
             "INSERT INTO project_meta(project, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(project, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![self.project, key, value, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Canonical mutations advance this revision in the same SQLite transaction.
+    pub(crate) fn content_generation(&self) -> Result<(i64, String)> {
+        Ok(self.conn.query_row(
+            "SELECT generation, changed_at FROM content_generation WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    /// Project JSON changes are outside SQLite. Invalidate the previous receipt
+    /// before replacing the metadata file, conservatively even on write failure.
+    pub(crate) fn bump_content_generation(&self) -> Result<()> {
+        self.conn.execute(
+            "UPDATE content_generation SET generation = generation + 1,
+             changed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE singleton = 1",
+            [],
         )?;
         Ok(())
     }

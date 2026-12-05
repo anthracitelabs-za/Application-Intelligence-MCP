@@ -810,10 +810,13 @@ fn at_18_exporting_an_unchanged_revision_is_deterministic() {
     entity(&mut client, "p", "Compress PDF", "capability");
     let first = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
     let first_dir = std::path::PathBuf::from(first["package_dir"].as_str().unwrap());
-    let second = client.call("export", json!({ "slug": "p", "allow_incomplete": true }));
+    let second = client.call(
+        "export",
+        json!({"slug": "p", "allow_incomplete": true, "package_dir": "second-package"}),
+    );
     let second_dir = std::path::PathBuf::from(second["package_dir"].as_str().unwrap());
-    // Re-exporting to the same directory replaces it atomically; the
-    // authoritative content must still be byte-identical.
+    assert_eq!(first["package_digest"], second["package_digest"]);
+    // Compare separate directories, not a file to itself after replacement.
     for file in [
         "knowledge.jsonl",
         "requirements.jsonl",

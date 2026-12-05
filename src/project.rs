@@ -244,8 +244,20 @@ impl Project {
     }
 
     pub fn save_info(&mut self) -> Result<()> {
+        self.store.bump_content_generation()?;
         self.info.updated_at = crate::store::now_public();
         write_project_json(self.store.paths.root.as_path(), &self.info)
+    }
+
+    /// Bind acceptance to the metadata actually loaded, and fail closed if the
+    /// on-disk file changes during this operation.
+    pub(crate) fn metadata_digest(&self) -> Result<String> {
+        let current = read_project_json(&self.store.paths.root)?;
+        let loaded = serde_json::to_vec(&self.info)?;
+        if serde_json::to_vec(&current)? != loaded {
+            return Err(Error::conflict("project metadata changed during the operation"));
+        }
+        Ok(crate::ids::sha256_hex(&loaded))
     }
 
     pub fn paths(&self) -> &ProjectPaths {

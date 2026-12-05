@@ -26,6 +26,8 @@ struct Manifest<'a> {
     exported_at: String,
     /// Content revision: equal revisions must produce equal files.
     revision: i64,
+    content_generation: i64,
+    project_info_digest: String,
     schema_version: String,
     validation: Value,
     contents: BTreeMap<String, usize>,
@@ -51,7 +53,12 @@ pub struct ExportReport {
 /// Exports the Build Package. Refuses to export when validation fails, because a
 /// package that claims readiness while gates fail would be worse than no export.
 pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Result<ExportReport> {
-    let report = crate::validate::validate(project)?;
+    let transaction = rusqlite::Transaction::new_unchecked(
+        &project.store.conn,
+        rusqlite::TransactionBehavior::Immediate,
+    )?;
+    let snapshot = crate::package_state::snapshot(project)?;
+    let report = crate::validate::validate_for_export(project)?;
     let allow_incomplete = params
         .get("allow_incomplete")
         .and_then(Value::as_bool)
@@ -332,8 +339,12 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
         platforms: &project.info.platforms,
         reference_build: project.info.reference_build.as_deref(),
         created_at: &project.info.created_at,
-        exported_at: crate::store::now_public(),
+        // Stable across exports of the same canonical generation. This is the
+        // generation's change time, not a wall-clock export event.
+        exported_at: snapshot.changed_at.clone(),
         revision: store.revision()?,
+        content_generation: snapshot.generation,
+        project_info_digest: snapshot.info_digest.clone(),
         schema_version: store.schema_version()?,
         validation: json!({
             "ready": report.ready,
@@ -385,7 +396,17 @@ pub fn export(project: &Project, workspace: &Workspace, params: &Value) -> Resul
             "the staged package did not verify and was not published: {verified}"
         )));
     }
+    crate::package_state::record_export(
+        project,
+        &snapshot,
+        &package_digest,
+        &destination,
+        report.ready,
+    )?;
     commit_package(package_dir, &destination)?;
+    // Filesystem publication and SQLite cannot commit atomically together.
+    // If this commit fails, the published bytes do not acquire a new receipt.
+    transaction.commit()?;
 
     Ok(ExportReport {
         package_dir: destination.display().to_string(),
