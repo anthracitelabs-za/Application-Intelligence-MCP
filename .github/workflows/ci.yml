@@ -17,62 +17,15 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
-  # The build environment for this project is GitHub Actions: the authoring
-  # sandbox cannot reach crates.io. This job vendors the exact dependency set and
-  # publishes it to the maintainer-owned `vendor-deps` branch, which is checked
-  # out as `vendor/` in the other jobs. See docs/development.md.
+  # PR builds consume a reviewed, immutable dependency set; they never publish it.
+  # A missing tag is a maintainer prerequisite, not authority to rewrite a branch.
   vendor:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - name: Fetch crates and vendor them
-        run: |
-          set -uo pipefail
-          # The workflow log is the only diagnostics channel in this environment.
-          exec > >(tee /tmp/job-log.txt) 2>&1
-          set -x
-          # The working tree must resolve from the registry, not from a vendor
-          # directory that does not exist yet. Crates patched onto local paths in
-          # Cargo.toml are compiled from their source trees, not fetched.
-          rm -f .cargo/config.toml
-          status=0
-          for attempt in 1 2 3 4 5; do
-            cargo fetch && break
-            status=$?
-            echo "cargo fetch attempt $attempt failed; retrying in 15s"
-            sleep 15
-            [ "$attempt" = 5 ] && break
-          done
-          if [ "$status" != 0 ]; then
-            echo "::error::cargo fetch failed"
-            tail -c 3000 /tmp/job-log.txt | tr '\n' ' '
-          else
-            rm -rf vendor
-            cargo vendor --versioned-dirs vendor > /tmp/vendor-config.toml || status=$?
-          fi
-          echo "$status" > /tmp/status
-      # Publish through the API: this environment cannot download step logs, and
-      # git is the only reliable channel for diagnostics.
-      - name: Publish dependency set
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -uo pipefail
-          cp /tmp/job-log.txt ./vendor-log.txt
-          echo "== publish" >> ./vendor-log.txt
-          # A shallow single-branch checkout may not have `origin/main`; any base
-          # commit is a valid parent for the dependency branch.
-          base="$(git rev-parse --verify --quiet origin/main^{commit} || git rev-parse HEAD)"
-          echo "base=$base" >> ./vendor-log.txt
-          out=/tmp/publish-out.txt
-          if ! ./scripts/ci/publish-vendor.py "$(cat /tmp/status)" "$base" >"$out" 2>&1; then
-            cat "$out" >> ./vendor-log.txt
-            echo "::error::publish failed: $(tail -c 3000 "$out" | tr '\n' ' ' | sed 's/::error:://g')"
-            exit 1
-          fi
-          cat "$out" >> ./vendor-log.txt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/checkout-vendor
 
   quality:
     runs-on: ubuntu-latest
@@ -94,6 +47,8 @@ jobs:
         run: python3 scripts/ci/test_role_extraction.py
       - name: Vendor verifier tests
         run: python3 scripts/ci/test_verify_vendor.py
+      - name: Vendor materialization adversarial tests
+        run: python3 scripts/ci/test_materialize_vendor.py
       # The release pipeline's claims are checked here, because a release job that
       # reports success without producing a verifiable artefact is worse than one
       # that fails (AUD-028).

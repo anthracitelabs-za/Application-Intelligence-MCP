@@ -45,40 +45,6 @@ fi
 
 export PATH="${TOOLCHAIN_PREFIX}/bin:${PATH}"
 
-[ -d vendor ] || {
-  echo "materialising vendor/ from digest-addressed vendor-deps tag"
-  expected="$(python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" Cargo.lock)"
-  git fetch -q origin "refs/tags/vendor-deps-${expected}:refs/tags/vendor-deps-${expected}"
-  published="$(git show "refs/tags/vendor-deps-${expected}:cargo-lock.digest" 2>/dev/null || true)"
-  if [ "$published" != "$expected" ]; then
-    echo "vendor-deps archive digest mismatch: expected ${expected}, got ${published}" >&2
-    exit 1
-  fi
-  tmp="$(mktemp -d)"
-  parts="$(git show "refs/tags/vendor-deps-${expected}:vendor-deps.zip.parts")"
-  for index in $(seq 0 $((parts - 1))); do
-    git show "refs/tags/vendor-deps-${expected}:vendor-deps.zip.part$(printf '%03d' "$index")" >> "$tmp/vendor-deps.zip"
-  done
-  python3 - "$tmp/vendor-deps.zip" <<'EXTRACT'
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as bundle:
-    bundle.extractall(".")
-EXTRACT
-  rm -rf "$tmp"
-}
-
-if [ ! -f .cargo/config.toml ]; then
-  mkdir -p .cargo
-  cat > .cargo/config.toml <<'EOF'
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "vendor"
-
-[net]
-offline = true
-EOF
-fi
+bash scripts/ci/checkout-vendor.sh
 
 echo "offline build environment ready; run: cargo test --offline"

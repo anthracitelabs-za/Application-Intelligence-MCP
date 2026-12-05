@@ -2576,6 +2576,10 @@
       {
         "revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
         "work": "SonarCloud PR issue detail export; four new tests failed on original source, all ten exporter tests pass. Actual export 47481224687 completed and returned detailed PR issues, metric catalogue, gate and revision freshness."
+      },
+      {
+        "revision": "65937bed9931a62b27cf624683aff716f0d68156",
+        "work": "REV-004 discovery storage and G01 enforcement implementation, protocol regressions authored; CI prevented from compiling by vendor publication failure."
       }
     ],
     "baseline_ci": {
@@ -2617,16 +2621,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Inspect exact HEAD quality job for newly authored discovery regression tests; fix any formatting/build/test issues; establish regression sensitivity; complete independent signing authority, receipt authentication, reference-bound execution provenance and remaining trust boundaries. Preserve stale frozen-candidate gate.",
+    "next_executable_action": "Inspect latest vendor and quality jobs; fix any archive compatibility, formatting, Rust compile/test failures without relaxing verification. Establish RED/GREEN for REV-004 and then proceed to independent signing/receipt and package acceptance trust, reference reconciliation and remaining stages.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
-      "work": "REV-004 storage-bound discovery approval and successful reported observation predicate",
-      "verification": "Protocol regression tests authored; no local Rust execution available. Remote CI and baseline regression sensitivity not established.",
-      "graphify_index": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
-      "context7_library": "/rusqlite/rusqlite",
-      "context7_version": "0.41.1"
+      "parent_revision": "65937bed9931a62b27cf624683aff716f0d68156",
+      "work": "Remove privileged automatic vendor publication; consolidate strict staged vendor extraction for CI and offline setup; refuse unlisted files and missing archive pins.",
+      "verification": "Original extractall overwrote checkout Cargo.lock in isolated regression. Two new materialization tests failed with original verifier; six passed with revised verifier. Verified local/remote Git blob IDs for materializer, tests, verifier. Full vendor archive and CI still pending."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2634,6 +2635,16 @@
       "acceptance_run": 47481939586,
       "acceptance": "all three jobs passed; infrastructure rehearsal only",
       "ci": "vendor, quality, security, upstream, release-rehearsal passed; benchmark candidate gate failed; release matrix skipped"
+    },
+    "blocking_run": {
+      "revision": "65937bed9931a62b27cf624683aff716f0d68156",
+      "run": 47483231089,
+      "job": 145558819615,
+      "outcome": "failure",
+      "cause": "publisher forced PATCH vendor-deps returned HTTP 422; all downstream checks skipped",
+      "verified_existing_tag": "vendor-deps-57a7010eb58adfce6b3c7bf41d4eb7648a6b82cfea6d905157ed491e408368a4",
+      "tag_commit": "4847ad13a0c3eff9499bfd61fe43e4a0ae16c902",
+      "lock_blob": "25546ba6c38dc5bbcf4203dda1738a309d3ac777"
     }
   }
 }

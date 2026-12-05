@@ -20,13 +20,8 @@ differs from the reviewed one fails, as does a crate the register does not
 mention. That flag belongs on the build jobs, not on the job that introduces new
 dependencies.
 
-An archive digest of null means the .crate tarball digest is not yet recorded:
-either it has not been read from the registry yet, or (as for a crate rebuilt
-from a source tree because its published archive would not build in this
-environment) there is no published archive matching the vendored content. Such a
-crate is still verified file by file against its own .cargo-checksum.json, so its
-content is pinned; only the link to the published archive awaits review. The
-vendoring job, which can reach the registry, fills these in.
+Strict verification refuses missing registry archive digests and any unlisted
+crate files. The reviewed register must be independent of the input archive.
 """
 
 from __future__ import annotations
@@ -36,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tomllib
 
@@ -123,6 +119,16 @@ def verify_files(path: str) -> int:
     if not files:
         fail(f"{path}: .cargo-checksum.json lists no files")
     verified = 0
+    actual = set()
+    for base, dirs, names in os.walk(path, followlinks=False, onerror=lambda error: fail(str(error))):
+        for name in dirs + names:
+            candidate = os.path.join(base, name)
+            metadata = os.lstat(candidate)
+            if (stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & 0x400
+                    or not (stat.S_ISREG(metadata.st_mode) or stat.S_ISDIR(metadata.st_mode))):
+                fail(f"{candidate}: non-regular or linked dependency entry")
+            if name in names:
+                actual.add(os.path.relpath(candidate, path).replace(os.sep, "/"))
     for relative, expected in files.items():
         candidate = os.path.normpath(os.path.join(path, relative))
         if os.path.isabs(relative) or not candidate.startswith(os.path.normpath(path) + os.sep):
@@ -136,6 +142,9 @@ def verify_files(path: str) -> int:
         if digest.hexdigest() != expected:
             fail(f"{path}: {relative} does not match its recorded checksum")
         verified += 1
+    extra = actual - set(files) - {".cargo-checksum.json"}
+    if extra:
+        fail(f"{path}: unlisted dependency files: {sorted(extra)[:5]}")
     return verified
 
 
@@ -155,9 +164,11 @@ def main() -> None:
         fail("Cargo.lock lists no registry packages")
 
     patched = patched_packages(root)
-    directories = sorted(
-        name for name in os.listdir(vendor) if os.path.isdir(os.path.join(vendor, name))
-    )
+    directories = sorted(os.listdir(vendor))
+    for name in directories:
+        metadata = os.lstat(os.path.join(vendor, name))
+        if not stat.S_ISDIR(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & 0x400:
+            fail(f"vendor/{name}: expected a plain crate directory")
     if not directories:
         fail("vendor/ is empty")
 
@@ -200,7 +211,6 @@ def main() -> None:
         recorded = register.get("crates") or {}
         if not recorded:
             fail("vendor.lock.json records no crates")
-        unpinned = []
         for directory in directories:
             path = os.path.join(vendor, directory)
             key = " ".join(crate_manifest(path))
@@ -210,8 +220,8 @@ def main() -> None:
             archive = entry.get("archive") if isinstance(entry, dict) else entry
             content = entry.get("content") if isinstance(entry, dict) else None
             if archive is None:
-                unpinned.append(key)
-            elif archive != json.load(
+                fail(f"{key}: no published-archive digest yet; strict verification requires it")
+            if archive != json.load(
                 open(os.path.join(path, ".cargo-checksum.json"), "rb")
             ).get("package"):
                 fail(f"{key}: the vendored archive is not the one the register pins")
@@ -230,11 +240,6 @@ def main() -> None:
                 fail(f"{key} has no content digest in the reviewed register")
             if content != content_digest(path):
                 fail(f"{key}: vendored content differs from the reviewed content digest")
-        if unpinned:
-            print(
-                f"note: {len(unpinned)} crate(s) have no published-archive digest yet: "
-                + ", ".join(sorted(unpinned))
-            )
         unknown = sorted(
             key
             for key in set(recorded) - directories_keys(directories, vendor)
