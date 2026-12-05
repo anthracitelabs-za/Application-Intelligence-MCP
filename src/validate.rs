@@ -321,7 +321,10 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
                                     format!(" ({recorded} recorded as fixture, contract test or imported output)")
                                 }
                             ));
-                        } else if !observing.iter().any(|r| !r.tool_version.trim().is_empty()) {
+                        } else if !observing
+                            .iter()
+                            .any(|r| r.tool_version.as_deref().is_some_and(|v| !v.trim().is_empty()))
+                        {
                             g01_failures.push(format!(
                                 "discovery method '{}' has {tool} observing runs but none record a non-empty tool_version (REV-004)",
                                 method.as_str()

@@ -122,10 +122,6 @@ class ReleaseWorkflow(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VendorArchiveAddressing(unittest.TestCase):
     """AUD-016: the vendor archive must be addressed by content, not by branch tip.
 
@@ -216,7 +212,7 @@ class VendorPublisherTagging(unittest.TestCase):
         path = os.path.join(ROOT, ".github", "actions", "checkout-vendor", "action.yml")
         with open(path, encoding="utf-8") as handle:
             action = handle.read()
-        self.assertIn("no vendor archive is published for Cargo.lock", action)
+        self.assertIn("could not fetch vendor-deps-$expected for Cargo.lock $expected", action)
         self.assertNotIn("git fetch -q origin vendor-deps\n", action)
 
 
@@ -241,7 +237,7 @@ class AuditRegister(unittest.TestCase):
         ids = [finding["id"] for finding in register["findings"]]
         self.assertEqual(len(ids), len(set(ids)), "an identifier appears twice")
         for identifier in ids:
-            self.assertRegex(identifier, r"^AUD-\d{3}$")
+            self.assertRegex(identifier, r"^(AUD|REV)-\d{3}$")
 
     def test_every_finding_states_its_evidence(self) -> None:
         """A finding without a reproduction test is a claim, not a finding."""
@@ -277,3 +273,7 @@ class AuditRegister(unittest.TestCase):
             "these findings claim independent acceptance without a reviewer: "
             f"{accepted}. Remove the claim or record who accepted them.",
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

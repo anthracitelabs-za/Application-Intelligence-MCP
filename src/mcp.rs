@@ -366,6 +366,7 @@ impl ApplicationIntelligence {
             let action = crate::ingest::Action::parse(&params.action)?;
             let workspace = self.workspace()?;
             let mut project = Project::open(&workspace, &params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             let payload = params.params.unwrap_or_else(|| json!({}));
             crate::ingest::run_with_deadline(
                 &mut project,
@@ -452,6 +453,7 @@ impl ApplicationIntelligence {
                 return crate::export::verify_package(&path);
             }
             let project = Project::open(&workspace, &params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             deadline.check("before-validate")?;
             let report = crate::validate::run(&project, &json!({"scope": params.scope}))?;
             deadline.check("after-validate")?;
@@ -470,6 +472,7 @@ impl ApplicationIntelligence {
         self.execute(|deadline| {
             let workspace = self.workspace()?;
             let project = Project::open(&workspace, &params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             if let Some(directory) = params.package_dir {
                 // Take only the directory relative to the project so the
                 // workspace check still applies.
