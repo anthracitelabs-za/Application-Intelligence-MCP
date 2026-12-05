@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract a role ZIP into a new or empty recipient directory.
+"""Extract a role ZIP into a new recipient directory.
 
 The caller supplies trusted source and destination roots. The CLI uses the
 operator-selected current working directory for both. A digest, if supplied, is
@@ -176,13 +176,8 @@ def extract(archive: str | Path, destination: str | Path, *, source_root: Path,
     dest = confined_path(destination_root, destination)
     if expected_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
         raise ValueError("expected SHA-256 must be 64 lowercase hexadecimal characters")
-    try:
-        plain_directory(dest)
-    except FileNotFoundError:
-        pass
-    else:
-        if any(dest.iterdir()):
-            raise ValueError("recipient directory is not empty")
+    if os.path.lexists(dest):
+        raise ValueError("recipient directory already exists; choose a new destination")
     with tempfile.TemporaryDirectory(prefix=".role-extract-", dir=dest.parent) as temp:
         stage = Path(temp) / "recipient"
         stage.mkdir(mode=0o700)
@@ -224,12 +219,8 @@ def extract(archive: str | Path, destination: str | Path, *, source_root: Path,
         # Recheck confinement before publishing. Trusted parent directories are
         # still required: this is not protection from concurrent same-UID writes.
         dest = confined_path(destination_root, dest)
-        try:
-            plain_directory(dest)
-        except FileNotFoundError:
-            pass
-        else:
-            dest.rmdir()
+        if os.path.lexists(dest):
+            raise ValueError("recipient directory appeared during extraction")
         stage.rename(dest)
 
 

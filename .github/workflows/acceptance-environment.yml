@@ -305,10 +305,10 @@ jobs:
           # $RUNNER_TEMP/recipient is not a git checkout and has no repository in it.
           # Anything the bundles need, they must carry.
           printf '%-24s %s\n' "bundle" "self-verification"
+          mkdir -p "$RUNNER_TEMP/recipient"
           for name in maintainer-control investigation-agent package-consumer \
                       reconstruction-agent independent-evaluator; do
             into="$RUNNER_TEMP/recipient/$name"
-            mkdir -p "$into"
             digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bundles"][sys.argv[2]]["sha256"])' "$RUNNER_TEMP/dist/distribution.json" "$name")"
             ( cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/acceptance/extract-bundle.py" \
                 "dist/$name.zip" "recipient/$name" --sha256 "$digest" )

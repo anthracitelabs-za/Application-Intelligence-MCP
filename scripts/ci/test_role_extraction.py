@@ -3,6 +3,7 @@ import hashlib
 import os
 import struct
 from pathlib import Path
+from unittest.mock import patch
 import stat
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRACT = ROOT / "acceptance" / "extract-bundle.py"
+sys.path.insert(0, str(ROOT / "acceptance"))
+import extract_bundle
 
 
 class RoleExtractionTest(unittest.TestCase):
@@ -22,7 +25,6 @@ class RoleExtractionTest(unittest.TestCase):
         self.root = Path(self.scratch.name)
         self.archive = self.root / "bundle.zip"
         self.destination = self.root / "recipient"
-        self.destination.mkdir()
 
     def write(self, entries):
         with zipfile.ZipFile(self.archive, "w") as archive:
@@ -38,12 +40,14 @@ class RoleExtractionTest(unittest.TestCase):
                               timeout=30)
 
     def assert_rejected(self, entries):
-        shutil.rmtree(self.destination)
-        self.destination.mkdir()
+        if self.destination.is_symlink():
+            self.destination.unlink()
+        elif self.destination.exists():
+            shutil.rmtree(self.destination)
         self.write(entries)
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     def test_portable_executable(self):
         self.write([("bin/tool", stat.S_IFREG | 0o777)])
@@ -72,11 +76,46 @@ class RoleExtractionTest(unittest.TestCase):
                 self.assert_rejected([(name, stat.S_IFREG | 0o600) for name in names])
 
     def test_existing_destination_is_not_overwritten(self):
+        self.destination.mkdir()
         existing = self.destination / "keep"
         existing.write_bytes(b"original")
         self.write([("keep", stat.S_IFREG | 0o600)])
         self.assertNotEqual(self.extract().returncode, 0)
         self.assertEqual(existing.read_bytes(), b"original")
+
+    def test_existing_empty_destination_is_not_replaced(self):
+        self.destination.mkdir()
+        self.write([("file", stat.S_IFREG | 0o600)])
+        result = self.extract()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(self.destination.is_dir())
+        self.assertEqual(list(self.destination.iterdir()), [])
+
+    def test_destination_created_at_publish_boundary_is_not_removed(self):
+        self.write([("file", stat.S_IFREG | 0o600)])
+        original = extract_bundle.confined_path
+        calls = 0
+
+        def create_destination_after_final_confinement(root, candidate):
+            nonlocal calls
+            result = original(root, candidate)
+            if Path(root) == self.root and Path(result) == self.destination:
+                calls += 1
+                if calls == 2:
+                    self.destination.mkdir()
+            return result
+
+        with patch.object(extract_bundle, "confined_path",
+                          side_effect=create_destination_after_final_confinement):
+            with self.assertRaises((OSError, ValueError)):
+                extract_bundle.extract(
+                    self.archive,
+                    self.destination,
+                    source_root=self.root,
+                    destination_root=self.root,
+                )
+        self.assertTrue(self.destination.is_dir())
+        self.assertEqual(list(self.destination.iterdir()), [])
 
     def test_archive_outside_authority_refused(self):
         self.write([("file", stat.S_IFREG | 0o600)])
@@ -86,7 +125,7 @@ class RoleExtractionTest(unittest.TestCase):
             self.archive = outside
             result = self.extract()
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertEqual(list(self.destination.iterdir()), [])
+            self.assertFalse(self.destination.exists())
 
     def test_destination_outside_authority_refused(self):
         self.write([("file", stat.S_IFREG | 0o600)])
@@ -102,7 +141,7 @@ class RoleExtractionTest(unittest.TestCase):
         self.destination = self.root / "sub" / ".." / "recipient"
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
     def test_linked_archive_parent_refused(self):
@@ -114,14 +153,14 @@ class RoleExtractionTest(unittest.TestCase):
             self.archive = linked / "archive.zip"
             result = self.extract()
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertEqual(list(self.destination.iterdir()), [])
+            self.assertFalse(self.destination.exists())
 
     def test_unneeded_compression_method_refused(self):
         with zipfile.ZipFile(self.archive, "w", compression=zipfile.ZIP_LZMA) as bundle:
             bundle.writestr("file", b"payload")
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     def test_forged_central_directory_count_refused(self):
         self.write([("one", stat.S_IFREG | 0o600), ("two", stat.S_IFREG | 0o600)])
@@ -131,7 +170,7 @@ class RoleExtractionTest(unittest.TestCase):
         self.archive.write_bytes(data)
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     def test_expected_digest_matches_snapshot(self):
         self.write([("file", stat.S_IFREG | 0o600)])
@@ -139,7 +178,7 @@ class RoleExtractionTest(unittest.TestCase):
         command = [sys.executable, str(EXTRACT), str(self.archive), str(self.destination), "--sha256"]
         bad = subprocess.run(command + ["0" * 64], cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(bad.returncode, 0, bad.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
         good = subprocess.run(command + [digest], cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertEqual((self.destination / "file").read_bytes(), b"payload")
@@ -152,7 +191,7 @@ class RoleExtractionTest(unittest.TestCase):
             cwd=self.root, capture_output=True, text=True, timeout=2,
         )
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
     def test_symlink_archive_refused(self):
@@ -162,11 +201,10 @@ class RoleExtractionTest(unittest.TestCase):
         self.archive.symlink_to(other)
         result = self.extract()
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertFalse(self.destination.exists())
 
     @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "POSIX symlink test")
     def test_symlink_destination_rejected(self):
-        self.destination.rmdir()
         outside = self.root / "outside"
         outside.mkdir()
         self.destination.symlink_to(outside, target_is_directory=True)

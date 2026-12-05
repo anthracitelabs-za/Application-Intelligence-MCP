@@ -132,7 +132,7 @@ application rather than the product's ability to discover behaviour.
 Run the extractor from the trusted private handoff directory that contains both
 archive and destination. Paths outside that directory, parent traversal, linked
 parents, special files, malformed or excessive ZIP directories and unsupported
-compression methods are rejected. The destination must be new or empty.
+compression methods are rejected. The destination must not already exist; extraction never removes or replaces a pre-existing path.
 
 ```sh
 cd /srv/accept/handoff
