@@ -2775,6 +2775,14 @@
       {
         "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
         "work": "REV-012 exact formatter-corrected mandatory quality, vendor and security green at run 47490600497. New local archive-source adversarial tests reproduced FIFO hang, symlink acceptance and vendor symlink bypass; corrected exact files passed 8+7+5 local tests."
+      },
+      {
+        "revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
+        "work": "CI 47490600497 quality, vendor, security, upstream and release rehearsal passed; benchmark not yet terminal at observation."
+      },
+      {
+        "revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
+        "work": "Archive-source hardening and exact local regression evidence. CI 47491049297 failed to parse YAML (zero jobs) due to colon in unquoted pip option. Local PyYAML RED and folded-scalar GREEN reproduce parse issue."
       }
     ],
     "baseline_ci": {
@@ -2820,9 +2828,9 @@
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "4988458d51700bf69118c1f0f8838ed1bb3f70bd",
-      "work": "Archive source nonblocking identity checks, vendor path preservation and regression tests; Bash conditionals, zero-deadline test sleeps, binary-only PyYAML and locked offline toolchain probe. Update project metadata docs.",
-      "verification": "Local tests verified for exact Python/Bash blobs. Remote quality, acceptance image, and fresh SonarCloud required."
+      "parent_revision": "e4464c3579060e72450708a197bc5e05793cd1d6",
+      "work": "Encode pip command as folded YAML scalar, retaining exact binary-only command. Previous local archive-source tests passed; remote CI and scanner remain required.",
+      "verification": "Local PyYAML reproduces bad scalar, corrected scalar decodes exact command. Fresh CI required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
