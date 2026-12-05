@@ -1235,7 +1235,7 @@
       "severity": "high",
       "status": "fixed",
       "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
-      "remediation": "Hardened G01 in src/validate.rs so tool-backed discovery methods require at least one observing upstream run with a non-empty tool_version and open discovery blockers fail G01; hardened src/ingest.rs so marking a discovery obligation as authorised_exclusion requires an owner approval_token bound to 'discovery:<method>' and the current reference build.",
+      "remediation": "Hardened G01 in src/validate.rs (requires observing upstream runs with non-empty tool_version, fails on open discovery_blockers), hardened src/ingest.rs (requires owner approval_token for authorised_exclusion), and closed PR3-003 in src/store.rs::set_status (blocks generic status transitions of Obligation records to authorised_exclusion without scope approval).",
       "implementation_refs": [
         "src/validate.rs",
         "src/ingest.rs"
@@ -1244,7 +1244,7 @@
         "tests/upstream_contract.rs"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (upstream job green)",
+      "ci_evidence": "CI run 47472483657 (quality, security, vendor green); commits d775fd0, 80a369e, 45fd4b4, 6623eba",
       "remaining_limitations": "",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
@@ -1284,7 +1284,7 @@
       "severity": "high",
       "status": "fixed",
       "root_cause": "Package verification checked only internal checksums.json consistency without exposing a deterministic package_digest or distinguishing internal consistency from external authenticity.",
-      "remediation": "ExportReport and MCP export now return deterministic package_digest = SHA-256(checksums.json). Added verify_package_with_identity(dir, expected_digest) returning separate intact and authentic booleans (with constant-time digest comparison).",
+      "remediation": "ExportReport and MCP export return deterministic package_digest = SHA-256(checksums.json); verify_package_with_identity separates intact from authentic; MCP validate exposes expected_digest.",
       "implementation_refs": [
         "src/export.rs",
         "src/mcp.rs"
@@ -1293,7 +1293,7 @@
         "tests/export_safety.rs::rev006_package_identity_distinguishes_internal_consistency_from_authenticity"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commits 9d873fb, 2d18f17",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 9d873fb, 2d18f17, 4c48da9",
       "remaining_limitations": "External detached signature / handoff channel remains consumer-side.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
@@ -1379,7 +1379,7 @@
       "severity": "high",
       "status": "fixed",
       "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
-      "remediation": "Added AcceptanceStates to ValidationReport in src/validate.rs separating all 7 lifecycle states (investigation_complete, package_ready, package_integrity, package_authenticity, independent_package_accepted, successor_verified, release_accepted) without conflating structural readiness with independent audit or blocking pre-implementation readiness on successor tests.",
+      "remediation": "Added AcceptanceStates to ValidationReport separating all 7 lifecycle states and added signed, attributable package_acceptance action in src/ingest.rs bound to package_digest and reference_build (automatically invalidated on reference-version transition).",
       "implementation_refs": [
         "src/export.rs",
         "src/validate.rs"
@@ -1388,7 +1388,7 @@
         "tests/export_safety.rs"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 0431585, 4c48da9, 830f794",
       "remaining_limitations": "Full G01-G08 state separation remains outstanding.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
@@ -1402,7 +1402,7 @@
       "severity": "high",
       "status": "fixed",
       "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
-      "remediation": "Added Deadline::arm_sqlite_interrupt returning an RAII SqliteInterruptGuard using rusqlite::Connection::get_interrupt_handle() and a Condvar watchdog thread to interrupt long-running SQLite statements mid-query when the deadline expires, alongside bounded package traversal (REV-007) and resource_limits tests.",
+      "remediation": "Added Deadline::arm_sqlite_interrupt (RAII SqliteInterruptGuard using core rusqlite::Connection::get_interrupt_handle), connected it to production MCP handlers (ingest, validate, export), and made rolled_back/committed_nothing accurate by checkpoint stage.",
       "implementation_refs": [
         "src/deadline.rs",
         "src/limits.rs",
@@ -1413,7 +1413,7 @@
         "src/deadline.rs::tests::sqlite_interrupt_guard_interrupts_long_running_query"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality: 11 resource_limits tests pass)",
+      "ci_evidence": "CI run 47472483657 (quality green); commits 0d19dc1, 45fd4b4, b289769",
       "remaining_limitations": "Hard SQLite interrupt hooks and sustained-ingestion concurrency budgets remain follow-up.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
