@@ -89,3 +89,26 @@ caching has been added to hide it.
   "seed": 2709438686
 }
 ```
+
+## Extended hosted profile (10k, 20k, 30k)
+
+A deterministic release profile ran on the GitHub-hosted Linux x86_64 runner at
+revision `4a5a1148075292c4fab1d34d710af17cb44621c7`, profile run
+[47547731572](https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47547731572).
+The complete workflow took 21m27s. The raw report and provenance were retained in
+artifact `synthetic-performance-4a5a1148075292c4fab1d34d710af17cb44621c7` (archive
+SHA-256 `868a4e751d0736f285855954b6b4333c65756bbd789ed897d6eb52e0848c2f02`).
+The benchmark and report validation step passed; report hash and exact revision are
+recorded in the retained provenance. As always, this synthetic profile is not acceptance.
+
+| Records | Relationships | Ingest ms | Traversal ms | Search ms | Coverage ms | Validate ms | Revalidate ms | Export ms | Database bytes | Workspace bytes | Package bytes |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10,000 | 10,078 | 19,495.892 | 526.616 | 7.860 | 2.592 | 32,826.378 | 0.032 | 33,961.271 | 16,052,895 | 21,689,133 | 5,636,238 |
+| 20,000 | 20,253 | 73,736.421 | 1,095.334 | 14.631 | 5.137 | 131,342.027 | 0.028 | 132,272.550 | 27,734,951 | 39,066,416 | 11,331,465 |
+| 30,000 | 29,977 | 160,949.481 | 1,643.390 | 22.538 | 7.852 | 289,966.269 | 0.043 | 294,837.842 | 39,191,175 | 56,158,539 | 16,967,364 |
+
+This is one hosted run, not a statistical repeatability study. In particular, timings
+from separate workflow runs vary; do not compare them as controlled before/after
+experiments. The 30k run took over 21 minutes including build and harness startup, so
+larger synthetic scales need a separately budgeted profile. No 50k–500k or real
+application result is established.
