@@ -141,8 +141,10 @@ RUN set -eux; \
 
 # --- Rust ---------------------------------------------------------------------
 # Version comes from rust-toolchain.toml so the image and the repository cannot drift.
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1
-ENV PATH=/root/.cargo/bin:${PATH}
+ENV PATH=/usr/local/cargo/bin:${PATH}
 
 # --- Upstream components at the pinned revisions ------------------------------
 # REA is installed from npm at the exact version in upstream.lock.json. The companion
@@ -155,5 +157,11 @@ RUN chmod +x /usr/local/bin/install-upstream.sh && install-upstream.sh
 
 COPY acceptance/verify-environment.sh /usr/local/bin/verify-environment.sh
 RUN chmod +x /usr/local/bin/verify-environment.sh
+
+# Run acceptance workloads as a non-root user (SonarCloud docker:S6471).
+RUN useradd -m -s /bin/bash investigator \
+    && mkdir -p /work \
+    && chown investigator:investigator /work
+USER investigator
 
 WORKDIR /work
