@@ -1309,14 +1309,16 @@
         "scripts/ci/test_role_extraction.py::test_fifo_archive_refused_without_waiting_for_writer",
         "scripts/ci/test_role_extraction.py::test_symlink_archive_refused",
         "scripts/ci/test_materialize_vendor.py::test_symlink_archive_refused",
-        "scripts/ci/test_distribution_proof.py"
+        "scripts/ci/test_distribution_proof.py",
+        "test_existing_empty_destination_is_not_replaced",
+        "test_destination_created_at_publish_boundary_is_not_removed"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.; Hosted GREEN exact f2648fdd010713479c909ac3d098f93736171c07 run 47493320097 quality 145590798275: 15 extraction, 3 distribution proof, 15 vendor verifier, 7 vendor materialization, 17 release workflow, 169 Rust tests, clippy and formatting passed. Vendor, security, upstream and release rehearsal passed.",
-      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN verified; exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved.",
+      "ci_evidence": "CI run 47455977762 (quality); commit 740059a; local exact-source regression failed before change and 6/6 passed after; extractor/test blobs 4741c0e1161304dc6ad54d6d735003117a822c6d / dad40cb6a8f96136a2898743e476a8a8c165996b; commit 79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7; quality run 47480921104 passed, remaining run jobs cancelled/superseded.; Local RED against exact original extractor blob 4741c0e1161304dc6ad54d6d735003117a822c6d: FIFO timed out and symlink accepted. GREEN 8/8 extraction tests exact blobs fa2973c78c8d524de67efdad1fed385bfa2f4162 and 7c4429c6e3ada1bed6649fcaeea1cc3fc96f1ca1. Vendor symlink regression RED against 349ffe3bfa8f350f9bcf3f8049b024089e4233ed after extractor correction; GREEN 7/7 materialization tests exact blobs 20e11a9b8466ad88bd2623f61f3e7667cfaa50d0 and 2d668a429a33b7c3c63d81d393df0fa8322ef96e; 5/5 checkout integration tests after Bash condition rewrite fcc2501cc5b78936551e216ca756945303ecf9df. Remote and Windows verification pending.; Local RED six new tests against exact old extractor fa2973c78c8d524de67efdad1fed385bfa2f4162, test blob 9b96bd1bf3c1eeaa159126e5b043b196bea9e9e0: six failed, eight passed. LZMA rejection RED against intermediate 30d3e342edb31a352cab3c08690b7f50cb210725. Final local GREEN 15 role extraction tests, exact blobs 2fe851f0797b71704dd987d2b92f9dcf0893bb14 and 70984e3aab90bb745fcd8297a7135fbe2f593971; vendor materialization seven and real Git checkout five passed before compression allowlist. Hosted RED at 52246cd22f960f6d35ccbeb2c8d283ba802ef4f3, run 47492895697 job 145589475633: all three distribution proof regressions failed (substituted ZIP executed, known invalid candidate executed, synthetic credential inherited). Hosted GREEN required.; Hosted GREEN exact f2648fdd010713479c909ac3d098f93736171c07 run 47493320097 quality 145590798275: 15 extraction, 3 distribution proof, 15 vendor verifier, 7 vendor materialization, 17 release workflow, 169 Rust tests, clippy and formatting passed. Vendor, security, upstream and release rehearsal passed.; local verified increment at a40f7b1e3b9ef76c21aa7b5205c002588feb81a5: two destination replacement regressions RED before implementation and GREEN afterward; role extraction 17, distribution proof 3, vendor materialization 7, release workflow 17; workflow YAML 5/5 parsed. No hosted Windows or fresh Sonar verification.",
+      "remaining_limitations": "Local archive source/destination authority, bounded ZIP parsing, digest-checked snapshot and compression checks regression verified. In-process shared extraction and digest-bound distribution proof implemented; hosted GREEN verified; exact scanner verification pending. Producer authentication, same-identity races, external filesystem/network/connector isolation, Windows reparse/ACL, crash recovery and full source/installer confinement remain unresolved. New-only recipient publication now refuses an existing destination at entry and publish boundary, preventing removal/replacement of existing empty directories. Caller-owned parents must still be protected against concurrent untrusted writers; same-identity race and Windows verification remain unresolved.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
-      "next_executable_action": "Verify hosted proof regressions, full vendor and quality checks; verify scanner exact revision. Complete independently authenticated archive identity and OS boundary enforcement.",
+      "next_executable_action": "Run the two extraction regressions and full platform suite on a hosted exact commit; obtain a fresh exact-commit Sonar report and review the remaining source/destination flows individually. Do not refresh the frozen manifest just to clear its intentional mismatch.",
       "last_verified_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7"
     },
     {
@@ -2777,9 +2779,9 @@
         "path": "acceptance/extract_bundle.py",
         "line": 232,
         "scanner_status": "OPEN",
-        "engineering_disposition": "requires_root_cause_review",
+        "engineering_disposition": "unsafe_removal_path_removed_pending_fresh_scan",
         "root_cause_id": "REV-005",
-        "note": "Destination directory removal: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+        "note": "The dest.rmdir removal path was removed in a40f7b1e3b9ef76c21aa7b5205c002588feb81a5. Existing destinations are rejected before extraction and immediately before publication. test_existing_empty_destination_is_not_replaced and test_destination_created_at_publish_boundary_is_not_removed failed before and passed after. Scanner status remains OPEN pending exact-commit reanalysis."
       },
       {
         "key": "AaJFEX7YuEpsTHUj2zj8",
@@ -2787,9 +2789,9 @@
         "path": "acceptance/extract_bundle.py",
         "line": 233,
         "scanner_status": "OPEN",
-        "engineering_disposition": "requires_root_cause_review",
+        "engineering_disposition": "publication_precondition_hardened_pending_fresh_scan",
         "root_cause_id": "REV-005",
-        "note": "Stage promotion: new finding at f2648fdd0107. Investigate actual capability boundary and same-identity races; no suppression."
+        "note": "Before stage.rename, extraction now re-confines the destination and refuses if the path exists; it no longer removes/replaces a pre-existing empty directory. test_destination_created_at_publish_boundary_is_not_removed failed before and passed after a40f7b1e3b9ef76c21aa7b5205c002588feb81a5. The final rename still relies on trusted caller-owned parents excluding concurrent untrusted writers; this is not claimed to eliminate same-identity races. Scanner status remains OPEN pending exact-commit reanalysis."
       }
     ],
     "next_executable_action": "Obtain exact-HEAD stable Sonar analysis; review all five new S8707 flows individually, then verify remediation; original baseline findings still require disposition."
@@ -3005,6 +3007,77 @@
         "build and prove role bundles"
       ],
       "reason": "Frozen manifest differs from tracked containerfile, provisioning, distribution, acceptance workflow and new extractor identities. Role distribution refused mismatched containerfile; no probes executed. Frozen manifest unchanged."
+    },
+    "current_execution_observation": {
+      "observed_at_utc": "2026-12-05",
+      "workspace_branch": "arena/e62540c2-application-intelligence-mcp",
+      "workspace_head": "77b8b82bafd7ebdf000e6bf8ae95687f8cdc1345",
+      "pr_3_head": "77b8b82bafd7ebdf000e6bf8ae95687f8cdc1345",
+      "pr_3_source_branch": "arena/1a900d57-application-intelligence-mcp",
+      "branch_note_mismatch": "The active workspace branch differs from PR #3 source branch. No branch switch or push to the PR source branch was performed.",
+      "current_head_checks": {
+        "ci_run_push": 47494378293,
+        "ci_run_pull_request": 47494384243,
+        "quality": "success in both runs",
+        "vendor": "success in both runs",
+        "security": "success in both runs",
+        "upstream": "success in both runs",
+        "release_rehearsal": "success in both runs",
+        "benchmark_apparatus": "failure in both runs at frozen-candidate verification; manifest intentionally unchanged",
+        "release_matrix": "skipped in both runs",
+        "sonarcloud_analysis": "failure on PR check; export workflow 47494378319 succeeded, but report artifact could not be downloaded in this environment"
+      },
+      "local_verification": {
+        "targeted_python_suites": "42 passed: distribution proof 3, role extraction 15, vendor materialization 7, release workflow 17; workflow YAML parser: 5 workflows parsed with PyYAML 6.0.2 from the locked CPython 3.13 wheel (sha256 checked against scripts/ci/requirements.lock)",
+        "python_ci_discovery": "156 tests run; not a valid pass: 16 failures, 12 errors, 2 skips caused by absent cargo, absent benchmark binaries, missing PyYAML, and frozen-candidate mismatch; frozen manifest was not refreshed",
+        "rust_tests": "not run locally; cargo/rustc unavailable. Exact-head hosted quality jobs passed.",
+        "worktree_changes_before_checkpoint": "none"
+      },
+      "dependency_candidate": {
+        "workflow": 47493907830,
+        "artifact": 15921757923,
+        "reported_sha256": "a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23",
+        "workflow_conclusion": "success",
+        "artifact_download": "blocked: GitHub Actions redirected to productionresultssa7.blob.core.windows.net, which is outside the permitted outbound hosts; gh run download returned EOF",
+        "cryptographic_source_review": "not completed; no dependency or vendor files changed"
+      },
+      "engineering_methodology": {
+        "source": "alvindemesadev/boring-engineering/SKILL.md",
+        "freshness": "GitHub main resolved to commit 34dae8cd569039f544c34f9553ff33a45a6ce70f, dated 2026-08-26; read live through GitHub API",
+        "application": "Reuse existing repository architecture and keep security complexity only where explicitly required."
+      },
+      "graphify_and_context7": {
+        "graphify": "No Graphify tool/package is available in this workspace; recorded Graphify index remains stale (e60905cf6bb9116c35e5626148d2cfbcc7c14c6b).",
+        "context7": "No Context7 connector/tool is enabled in this session."
+      },
+      "exact_recovery": [
+        "Use an execution environment that can download GitHub Actions artifact 15921757923; verify SHA-256 a6000b25e27a80f5d10ec4a5a1f920b8ed1f876154814c72e02a1d70cc4c1e23 before reviewing its lock, registry checksums, source, license and RustSec status.",
+        "Provide the repository-pinned Rust 1.100.1 toolchain and authenticated vendor state, then run fmt, Clippy, all-target tests, security checks and benchmarks on the exact candidate.",
+        "Resolve benchmark-apparatus failures without changing acceptance/manifest.json merely to make the gate green; freeze only after critical trust remediation.",
+        "Perform new exact-HEAD SonarCloud analysis and individually reconcile original findings only from the complete report.",
+        "Do not push these changes to PR #3 until work is on its source branch; this session is restricted to the active workspace branch."
+      ],
+      "continuation_commit": "a40f7b1e3b9ef76c21aa7b5205c002588feb81a5",
+      "continuation_work": "REV-005 new-only destination publication; local regressions and related Python suites passed. No Rust code or frozen manifest was changed."
+    },
+    "continued_remediation": {
+      "revision": "a40f7b1e3b9ef76c21aa7b5205c002588feb81a5",
+      "work": "REV-005: role extraction now refuses any existing destination before extraction and immediately before staging promotion; it no longer removes an existing empty directory. Updated the acceptance runner to create only the trusted parent directory.",
+      "red_evidence": [
+        "Before implementation, test_existing_empty_destination_is_not_replaced failed because extraction replaced an existing empty directory.",
+        "Before implementation, test_destination_created_at_publish_boundary_is_not_removed failed because the newly appeared empty directory was removed and replaced."
+      ],
+      "green_evidence": {
+        "test_role_extraction.py": "17 passed, including both RED regressions",
+        "test_distribution_proof.py": "3 passed",
+        "test_materialize_vendor.py": "7 passed",
+        "test_release_workflow.py": "17 passed",
+        "test_workflow_yaml.py": "all 5 workflows parsed using hash-verified PyYAML 6.0.2 CPython 3.13 wheel",
+        "python_compile": "acceptance/extract_bundle.py and scripts/ci/test_role_extraction.py passed",
+        "diff_check": "git diff --check passed"
+      },
+      "not_claimed": "No Windows run, hosted CI, fresh Sonar analysis, or independent review has run for this commit. The caller-owned parent/root must still exclude concurrent untrusted writers; that boundary is unchanged.",
+      "publication": "Committed locally on active branch arena/e62540c2-application-intelligence-mcp; not pushed because PR #3 source branch is arena/1a900d57-application-intelligence-mcp and the active-branch restriction forbids switching to it."
     }
   }
 }
