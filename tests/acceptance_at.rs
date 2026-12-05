@@ -1368,3 +1368,77 @@ fn the_audit_register_does_not_contradict_itself() {
         );
     }
 }
+
+#[test]
+fn reference_transition_recovers_after_database_commit_before_json_publish() {
+    let dir = workspace("reference-recovery");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    entity(&mut client, "p", "Compress PDF", "capability");
+    drop(client);
+
+    // Simulate termination at the old persistence boundary: the SQLite
+    // transition committed, but project.json still describes the old build.
+    let ws = application_intelligence_mcp::project::Workspace::open(&dir).unwrap();
+    let mut project = application_intelligence_mcp::project::Project::open(&ws, "p").unwrap();
+    project.store.transition_reference_build("2.0.0 (1)").unwrap();
+    drop(project);
+
+    let mut client = McpClient::start(&dir);
+    let opened = client.call("project", json!({"action": "open", "slug": "p"}));
+    assert_eq!(opened["project"]["reference_build"], "2.0.0 (1)");
+    let listed = client.call("project", json!({"action": "list"}));
+    assert_eq!(listed["projects"][0]["reference_build"], "2.0.0 (1)");
+    let exported = client.call("export", json!({"slug": "p", "allow_incomplete": true}));
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(exported["package_dir"].as_str().unwrap()).join("manifest.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["reference_build"], "2.0.0 (1)");
+    let report = client.call("validate", json!({"slug": "p"}));
+    assert!(report["revalidation"]["pending"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn project_reopens_when_metadata_projection_is_missing() {
+    let dir = workspace("reference-missing-projection");
+    let mut client = McpClient::start(&dir);
+    create(&mut client, "p");
+    entity(&mut client, "p", "Compress PDF", "capability");
+    client.call(
+        "project",
+        json!({"action": "update", "slug": "p", "reference_build": "2.0.0 (1)", "name": "Updated"}),
+    );
+    drop(client);
+    let path = dir.join("projects/p/project.json");
+    std::fs::remove_file(&path).unwrap();
+
+    let mut client = McpClient::start(&dir);
+    let opened = client.call("project", json!({"action": "open", "slug": "p"}));
+    assert_eq!(opened["project"]["reference_build"], "2.0.0 (1)");
+    assert_eq!(opened["project"]["name"], "Updated");
+    assert_eq!(opened["records"], 1);
+    let mirror: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(mirror["reference_build"], "2.0.0 (1)");
+}
+
+#[test]
+fn first_reference_declaration_invalidates_unbound_findings() {
+    let dir = workspace("reference-unbound");
+    let mut client = McpClient::start(&dir);
+    client.call(
+        "project",
+        json!({"action": "create", "slug": "p", "reference_application": "Fixture"}),
+    );
+    entity(&mut client, "p", "Compress PDF", "capability");
+    let changed = client.call(
+        "project",
+        json!({"action": "update", "slug": "p", "reference_build": "1.0.0 (1)"}),
+    );
+    assert_eq!(changed["invalidated_records"], 1);
+    let report = client.call("validate", json!({"slug": "p"}));
+    assert_eq!(report["revalidation"]["pending"], 1);
+}
