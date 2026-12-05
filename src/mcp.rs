@@ -756,4 +756,80 @@ mod tests {
         let data = error.data.unwrap();
         assert_eq!(data["code"], "not_found");
     }
+
+    #[tokio::test]
+    async fn checkpoint_after_committed_work_does_not_claim_rollback() {
+        let limits = crate::limits::Limits::default().with_max_operation_seconds(0);
+        let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE writes (id INTEGER);").unwrap();
+        let error = server
+            .execute(|deadline| {
+                conn.execute("INSERT INTO writes VALUES (1)", [])?;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                deadline.check("before-next-batch")?;
+                Ok(json!({"done": true}))
+            })
+            .await
+            .expect_err("deadline checkpoint must stop subsequent work");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM writes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "earlier write has already committed");
+        let detail = &error.data.unwrap()["detail"];
+        assert!(detail["rolled_back"].is_null(), "{detail}");
+        assert!(detail["committed_nothing"].is_null(), "{detail}");
+        assert_eq!(detail["commit_outcome"], "unknown", "{detail}");
+    }
+
+    #[tokio::test]
+    async fn watchdog_request_does_not_turn_completed_write_into_rollback() {
+        let limits = crate::limits::Limits::default().with_max_operation_seconds(0);
+        let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE writes (id INTEGER);").unwrap();
+        let response = server
+            .execute(|deadline| {
+                conn.execute("INSERT INTO writes VALUES (1)", [])?;
+                let guard = deadline.arm_sqlite_interrupt(&conn);
+                // Wait for the watchdog event, not a guessed SQL statement duration.
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while deadline.state().aborted().is_none() {
+                    assert!(std::time::Instant::now() < until, "watchdog did not fire");
+                    std::thread::yield_now();
+                }
+                drop(guard);
+                Ok(json!({"committed": true}))
+            })
+            .await
+            .expect("an interrupt request after commit must not erase a successful result");
+        let value = response.structured_content.unwrap();
+        assert_eq!(value["committed"], true);
+        assert_eq!(value["cancelled"], false);
+        assert_eq!(value["operation_outcome"], "completed");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM writes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn late_completion_still_enforces_response_budget() {
+        let limits = crate::limits::Limits::default()
+            .with_max_operation_seconds(0)
+            .with_max_query_results(1);
+        let server = ApplicationIntelligence::with_limits("/tmp/workspace", limits);
+        let error = server
+            .execute(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                Ok(json!({"records": [1, 2]}))
+            })
+            .await
+            .expect_err("late completion must not bypass response budget");
+        let data = error.data.unwrap();
+        assert_eq!(data["code"], "limit_exceeded");
+        assert_eq!(data["detail"]["limit_name"], "max_query_results");
+        assert_eq!(data["detail"]["operation_outcome"], "completed");
+        assert!(data["detail"]["committed_nothing"].is_null());
+    }
 }
