@@ -105,11 +105,35 @@ def main() -> int:
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             with Path(summary_path).open("a", encoding="utf-8") as summary:
-                summary.write(f"## Synthetic performance profile validation failed\\n\\n{message}\\n")
+                summary.write(f"## Synthetic performance profile validation failed\n\n{message}\n")
         return 1
     print(f"validated sizes {provenance['record_sizes']} at {args.revision}")
     print(f"report sha256: {provenance['report_sha256']}")
     print("synthetic performance evidence only; not acceptance")
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        rows = [
+            "| Records | Relationships | Ingest ms | Traversal ms | Search ms | Coverage ms | Validate ms | Revalidate ms | Export ms | DB bytes |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        rows.extend(
+            "| {records} | {relationships} | {ingest_ms:.2f} | {traversal_ms:.2f} | "
+            "{search_ms:.2f} | {coverage_ms:.2f} | {validate_ms:.2f} | "
+            "{revalidate_ms:.2f} | {export_ms:.2f} | {database_bytes} |".format(**row)
+            for row in results
+        )
+        with Path(summary_path).open("a", encoding="utf-8") as summary:
+            lines = [
+                "## Synthetic performance profile",
+                "",
+                f"Revision: `{args.revision}`",
+                f"Report SHA-256: `{provenance['report_sha256']}`",
+                "",
+                "Synthetic characterization only; not acceptance.",
+                "",
+                *rows,
+            ]
+            summary.write("\n".join(lines) + "\n")
     return 0
 
 

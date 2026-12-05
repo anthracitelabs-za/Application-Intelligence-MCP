@@ -4,6 +4,7 @@
 import importlib.util
 import json
 import math
+import os
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,37 @@ class ProfileValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("::error title=Performance profile validation::", result.stderr)
             self.assertIn("expected exactly", result.stderr)
+
+    def test_cli_records_measurements_and_provenance_in_workflow_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "results.json"
+            summary_path = Path(directory) / "summary.md"
+            provenance_path = Path(directory) / "provenance.json"
+            report_path.write_text(json.dumps(sample_report()), encoding="utf-8")
+            environment = os.environ.copy()
+            environment["GITHUB_STEP_SUMMARY"] = str(summary_path)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(report_path),
+                    "--revision",
+                    "b" * 40,
+                    "--provenance",
+                    str(provenance_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=environment,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("| 10000 |", summary)
+            self.assertIn("| 20000 |", summary)
+            self.assertIn("not acceptance", summary)
+            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            self.assertEqual(provenance["revision"], "b" * 40)
 
     def test_provenance_binds_exact_report_bytes_and_full_revision(self):
         with tempfile.TemporaryDirectory() as directory:

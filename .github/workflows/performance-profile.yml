@@ -31,12 +31,16 @@ jobs:
         run: cargo build --release --locked --offline --bin benchmark
       - name: Measure deterministic synthetic workloads
         run: |
-          set -eu
-          mkdir -p reports
+          set -euo pipefail
+          report="$GITHUB_WORKSPACE/reports/results.json"
+          console="$GITHUB_WORKSPACE/reports/console.txt"
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          pwd
           ./target/release/benchmark \
             --records 10000 20000 \
             --seed 2709438686 \
-            --json reports/results.json | tee reports/console.txt
+            --json "$report" | tee "$console"
+          test -s "$report"
       - name: Validate measurements and bind provenance
         env:
           PROFILE_REVISION: ${{ github.sha }}
