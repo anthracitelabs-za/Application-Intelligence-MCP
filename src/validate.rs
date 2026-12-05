@@ -1014,10 +1014,8 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     let structural_ready = ["G01", "G02", "G03", "G04", "G05", "G06", "G07"]
         .iter()
         .all(|id| gate_passed(id));
-    let independent_package_accepted = store
-        .meta("independent_package_accepted")?
-        .as_deref()
-        == Some("true");
+    let independent_package_accepted =
+        store.meta("independent_package_accepted")?.as_deref() == Some("true");
     let acceptance_states = AcceptanceStates {
         investigation_complete,
         package_ready: structural_ready,
