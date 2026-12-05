@@ -284,9 +284,36 @@ fn ingest_body(project: &mut Project, params: &Value, kind: BodyKind) -> Result<
         BodyKind::Test => {
             Body::Test(serde_json::from_value(params.clone()).map_err(body_error("test"))?)
         }
-        BodyKind::Obligation => Body::Obligation(
-            serde_json::from_value(params.clone()).map_err(body_error("obligation"))?,
-        ),
+        BodyKind::Obligation => {
+            let obligation: crate::model::ObligationBody =
+                serde_json::from_value(params.clone()).map_err(body_error("obligation"))?;
+            // REV-004: an authorised exclusion of a mandatory discovery method requires
+            // an owner approval_token bound to `discovery:<method>` and the current
+            // reference build; an investigating agent cannot unilaterally exclude it.
+            if status.as_deref() == Some("authorised_exclusion") {
+                let reference_build = project.store.meta("reference_build")?;
+                let binding = crate::approval::ApprovalBinding {
+                    project: project.store.project.clone(),
+                    action: crate::approval::ApprovalAction::ScopeExclusion,
+                    subject: format!("discovery:{}", obligation.method.as_str()),
+                    reference_build,
+                };
+                let secret = project.store.approval_secret()?;
+                match params.get("approval_token").and_then(Value::as_str) {
+                    Some(token) if crate::approval::verify(&secret, &binding, token) => {}
+                    _ => {
+                        return Err(Error::unauthorized(format!(
+                            "marking discovery method '{}' as authorised_exclusion requires \
+                             an owner approval_token bound to 'discovery:{}' and the current \
+                             reference build (REV-004)",
+                            obligation.method.as_str(),
+                            obligation.method.as_str()
+                        )));
+                    }
+                }
+            }
+            Body::Obligation(obligation)
+        }
         BodyKind::Result => {
             let result: crate::model::ResultBody =
                 serde_json::from_value(params.clone()).map_err(body_error("result"))?;

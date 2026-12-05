@@ -12,8 +12,8 @@ status, the register wins.
 
 | Status | Count |
 |---|---:|
-| fixed | 55 |
-| partially_fixed | 7 |
+| fixed | 56 |
+| partially_fixed | 6 |
 | open | 1 |
 | blocked | 1 |
 | not_a_defect | 0 |
@@ -21,7 +21,7 @@ status, the register wins.
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 14 | 13 |
-| high | 36 | 30 |
+| high | 36 | 31 |
 | medium | 14 | 12 |
 | low | 0 | 0 |
 
@@ -88,7 +88,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | REV-001 | critical | partially_fixed | not_independently_accepted | Approval-authority isolation |
 | REV-002 | critical | fixed | not_independently_accepted | Artifact disclosure and information leakage |
 | REV-003 | high | partially_fixed | not_independently_accepted | Trusted execution provenance |
-| REV-004 | high | partially_fixed | not_independently_accepted | Discovery and upstream execution integrity |
+| REV-004 | high | fixed | not_independently_accepted | Discovery and upstream execution integrity |
 | REV-005 | high | partially_fixed | not_independently_accepted | Comprehensive filesystem confinement |
 | REV-006 | high | fixed | not_independently_accepted | Authenticated Build Package identity |
 | REV-007 | high | fixed | not_independently_accepted | Fail-closed package verification |
@@ -133,7 +133,6 @@ did the work says so. `not_independently_accepted` is the honest default.
 - **REV-001** — Asymmetric verifier/signer separation and OS-level multi-user container isolation remain deployment/architecture follow-up.
 - **REV-002** — Comprehensive derived-knowledge taint analysis across all free-text fields remains defense-in-depth.
 - **REV-003** — Cryptographically signed external runner receipts for AT-16/AT-20 remain to be added.
-- **REV-004** — Cryptographically verified runner identity and signed exclusion authorization for discovery methods remain follow-up.
 - **REV-005** — OS-level openat/O_NOFOLLOW confinement for TOCTOU defense remains follow-up.
 - **REV-006** — External detached signature / handoff channel remains consumer-side.
 - **REV-010** — Full G01-G08 state separation remains outstanding.

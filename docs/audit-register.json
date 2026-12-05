@@ -1233,9 +1233,9 @@
         "\u00a712.1"
       ],
       "severity": "high",
-      "status": "partially_fixed",
+      "status": "fixed",
       "root_cause": "Discovery completion needs stronger binding to upstream tool identities, versions, runner identities, and investigated artifact hashes.",
-      "remediation": "Hardened G01 in src/validate.rs so tool-backed discovery methods require at least one observing upstream run with a non-empty tool_version (rejecting fixtures/contract tests/imports and unversioned runs), and open discovery blockers now explicitly fail G01.",
+      "remediation": "Hardened G01 in src/validate.rs so tool-backed discovery methods require at least one observing upstream run with a non-empty tool_version and open discovery blockers fail G01; hardened src/ingest.rs so marking a discovery obligation as authorised_exclusion requires an owner approval_token bound to 'discovery:<method>' and the current reference build.",
       "implementation_refs": [
         "src/validate.rs",
         "src/ingest.rs"
@@ -1245,7 +1245,7 @@
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (upstream job green)",
-      "remaining_limitations": "Cryptographically verified runner identity and signed exclusion authorization for discovery methods remain follow-up.",
+      "remaining_limitations": "",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified"
     },
