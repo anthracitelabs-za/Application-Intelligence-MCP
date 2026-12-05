@@ -1740,12 +1740,17 @@ impl Store {
         let record = self.get(record_id)?;
         let subject = match (record.kind, decision) {
             (RecordKind::Inventory, None) => record_id.to_string(),
-            (RecordKind::Obligation, Some(status @ ("authorised_exclusion" | "not_applicable"))) => {
+            (
+                RecordKind::Obligation,
+                Some(status @ ("authorised_exclusion" | "not_applicable")),
+            ) => {
                 format!("{record_id}:{status}")
             }
-            _ => return Err(Error::invalid(
-                "scope approval requires an inventory record, or an obligation with decision authorised_exclusion or not_applicable",
-            )),
+            _ => {
+                return Err(Error::invalid(
+                    "scope approval requires an inventory record, or an obligation with decision authorised_exclusion or not_applicable",
+                ));
+            }
         };
         Ok(crate::approval::ApprovalBinding {
             project: self.project.clone(),
@@ -1764,7 +1769,12 @@ impl Store {
                  WHERE project = ?1 AND record_id = ?2 AND binding = ?3
                    AND action = 'scope_exclusion' AND token_verified = 1
                    AND COALESCE(reference_build, '') = COALESCE(?4, '')",
-                params![self.project, record_id, binding.canonical(), binding.reference_build],
+                params![
+                    self.project,
+                    record_id,
+                    binding.canonical(),
+                    binding.reference_build
+                ],
                 |row| row.get(0),
             )
             .optional()?;
@@ -1781,7 +1791,9 @@ impl Store {
         token: &str,
     ) -> Result<()> {
         if approved_by.trim().is_empty() || rationale.trim().len() < 12 {
-            return Err(Error::invalid("scope approval requires approver and substantive rationale"));
+            return Err(Error::invalid(
+                "scope approval requires approver and substantive rationale",
+            ));
         }
         let binding = self.scope_binding(record_id, decision)?;
         let secret = self.approval_secret()?;
@@ -2384,7 +2396,8 @@ fn ingest_row(
     status: &str,
 ) -> Result<(String, bool)> {
     let kind = body.kind();
-    if kind == RecordKind::Obligation && matches!(status, "authorised_exclusion" | "not_applicable") {
+    if kind == RecordKind::Obligation && matches!(status, "authorised_exclusion" | "not_applicable")
+    {
         return Err(Error::unauthorized(
             "record the discovery obligation first, then obtain a record-bound scope_approval and use status",
         ));

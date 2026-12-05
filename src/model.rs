@@ -610,8 +610,14 @@ impl UpstreamRun {
     pub fn reports_successful_observation(&self) -> bool {
         self.kind.observes_reference()
             && self.outcome == "succeeded"
-            && self.tool_version.as_deref().is_some_and(|value| !value.trim().is_empty())
-            && self.runner_id.as_deref().is_some_and(|value| !value.trim().is_empty())
+            && self
+                .tool_version
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+            && self
+                .runner_id
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
     }
 }
 

@@ -646,9 +646,12 @@ fn scope_approval(project: &mut Project, params: &Value) -> Result<Value> {
         ));
     }
     let decision = optional_str(params, "decision");
-    let token = params.get("approval_token").and_then(Value::as_str).ok_or_else(|| {
-        Error::unauthorized("scope approval requires an owner-issued approval_token")
-    })?;
+    let token = params
+        .get("approval_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            Error::unauthorized("scope approval requires an owner-issued approval_token")
+        })?;
     project.store.approve_scope(
         &record,
         &approved_by,

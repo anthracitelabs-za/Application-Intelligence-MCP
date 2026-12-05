@@ -2375,14 +2375,17 @@ fn an_imported_bundle_without_a_recorded_run_is_not_evidence_the_tool_ran() {
     );
 }
 
-
 #[test]
 fn discovery_scope_requires_persisted_decision_for_current_reference() {
     let dir = workspace("discovery-scope");
     let owner = OwnerKey::new("full", &dir);
     let mut client = McpClient::start(&dir);
     create(&mut client, "full");
-    let legacy = owner.token("scope_exclusion", "discovery:static_analysis", Some("1.0.0 (1)"));
+    let legacy = owner.token(
+        "scope_exclusion",
+        "discovery:static_analysis",
+        Some("1.0.0 (1)"),
+    );
     for status in ["authorised_exclusion", "not_applicable"] {
         let refused = client.call_error(
             "ingest",
@@ -2447,7 +2450,9 @@ fn discovery_scope_requires_persisted_decision_for_current_reference() {
     );
     let report = validate(&mut client, "full");
     assert!(
-        !gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+        !gate(&report, "G01")["failures"]
+            .to_string()
+            .contains("static_analysis"),
         "{report}"
     );
     client.call(
@@ -2501,7 +2506,9 @@ fn failed_or_unattributed_upstream_runs_do_not_satisfy_discovery() {
         assert_eq!(recorded["observes_reference"], false, "{recorded}");
         let report = validate(&mut client, "full");
         assert!(
-            gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+            gate(&report, "G01")["failures"]
+                .to_string()
+                .contains("static_analysis"),
             "{report}"
         );
     }
@@ -2517,7 +2524,9 @@ fn failed_or_unattributed_upstream_runs_do_not_satisfy_discovery() {
     );
     let report = validate(&mut client, "full");
     assert!(
-        !gate(&report, "G01")["failures"].to_string().contains("static_analysis"),
+        !gate(&report, "G01")["failures"]
+            .to_string()
+            .contains("static_analysis"),
         "{report}"
     );
 }

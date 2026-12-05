@@ -2483,15 +2483,15 @@
       }
     ],
     "latest_pr_report": {
-      "run_id": 47481224687,
-      "artifact_id": 15916671037,
-      "sha256": "291f29a4f253793c5305eafcf2326e9fee647defd2b79dcd4655db8cfaae59bc",
-      "requested_revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
-      "analysed_revision": "79aa7b727ca70f2071bcccf2fb8d8c8e9b4cc7e7",
+      "run_id": 47483969794,
+      "artifact_id": 15917730931,
+      "sha256": "50ef982b89c22eaeea51460e34ca9f93497e9de23ed441fa21342db671347c48",
+      "requested_revision": "56d89f5c02cdfc6202541e07033e74429b641884",
+      "analysed_revision": "65937bed9931a62b27cf624683aff716f0d68156",
       "report_complete": true,
       "requested_revision_analysed": false,
       "quality_gate": "ERROR",
-      "vulnerabilities": 4,
+      "vulnerabilities": 5,
       "bugs": 0,
       "code_smells": 1
     },
@@ -2558,6 +2558,15 @@
         "scanner_status": "OPEN",
         "engineering_disposition": "review_pending",
         "root_cause_id": null
+      },
+      {
+        "key": "AaJEl7jQClya8r18F5F9",
+        "rule": "docker:S8549",
+        "path": "acceptance/Containerfile",
+        "line": 195,
+        "scanner_status": "OPEN",
+        "engineering_disposition": "review_pending",
+        "root_cause_id": "REV-018"
       }
     ],
     "next_executable_action": "Review each original and subsequent issue against the actual production trust boundary and current source. Retain individual IDs; do not infer closure from new-code gates. Retrieve another analysis of the exact final candidate."
@@ -2566,7 +2575,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "67b28c7562dfb798c6df9ed50edfe1f1e45210d6",
+    "last_implementation_revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2580,6 +2589,14 @@
       {
         "revision": "65937bed9931a62b27cf624683aff716f0d68156",
         "work": "REV-004 discovery storage and G01 enforcement implementation, protocol regressions authored; CI prevented from compiling by vendor publication failure."
+      },
+      {
+        "revision": "56d89f5c02cdfc6202541e07033e74429b641884",
+        "work": "Read-only vendor consumption and staged archive integrity enforcement; real vendor job and security job passed at run 47483969764. Six local materialization tests passed. Four obsolete release workflow tests initially failed because they inspected inline code instead of the shared implementation."
+      },
+      {
+        "revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
+        "work": "Delegated release workflow tests to shared checkout contract and added five local Git integration regressions; all five passed locally with exact blob b8ec6edbe4828e4e29736c200daca300475bc135. Run 47484295618 vendor/security passed; quality compilation, clippy and 156 Rust tests passed, including two new discovery regressions, but mandatory rustfmt gate failed."
       }
     ],
     "baseline_ci": {
@@ -2621,20 +2638,21 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Inspect latest vendor and quality jobs; fix any archive compatibility, formatting, Rust compile/test failures without relaxing verification. Establish RED/GREEN for REV-004 and then proceed to independent signing/receipt and package acceptance trust, reference reconciliation and remaining stages.",
+    "next_executable_action": "Check fresh CI at live head, including formatting, quality, upstream, release rehearsal and benchmark candidate gate. Establish original-revision RED evidence for REV-004 separately from green regressions. Continue REV-010 stale package acceptance and independent signing/receipt authority, stale execution/reference reconciliation, remaining scanner and audit findings. Do not claim independent acceptance or merge.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "65937bed9931a62b27cf624683aff716f0d68156",
-      "work": "Remove privileged automatic vendor publication; consolidate strict staged vendor extraction for CI and offline setup; refuse unlisted files and missing archive pins.",
-      "verification": "Original extractall overwrote checkout Cargo.lock in isolated regression. Two new materialization tests failed with original verifier; six passed with revised verifier. Verified local/remote Git blob IDs for materializer, tests, verifier. Full vendor archive and CI still pending."
+      "parent_revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
+      "work": "Apply exact rustfmt hunks emitted by job 145562340096; no behavioral Rust changes. Update evidence checkpoint.",
+      "verification": "Await fresh workflow results. No independent acceptance."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
       "ci_run": 47481939598,
       "acceptance_run": 47481939586,
       "acceptance": "all three jobs passed; infrastructure rehearsal only",
-      "ci": "vendor, quality, security, upstream, release-rehearsal passed; benchmark candidate gate failed; release matrix skipped"
+      "ci": "vendor, quality, security, upstream, release-rehearsal passed; benchmark candidate gate failed; release matrix skipped",
+      "rust_tests_passed": 154
     },
     "blocking_run": {
       "revision": "65937bed9931a62b27cf624683aff716f0d68156",
@@ -2645,6 +2663,23 @@
       "verified_existing_tag": "vendor-deps-57a7010eb58adfce6b3c7bf41d4eb7648a6b82cfea6d905157ed491e408368a4",
       "tag_commit": "4847ad13a0c3eff9499bfd61fe43e4a0ae16c902",
       "lock_blob": "25546ba6c38dc5bbcf4203dda1738a309d3ac777"
+    },
+    "graphify": {
+      "indexed_revision": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
+      "reviewed_pr_revision": "9babe6009225393e241e36527cbc09ce0e834fcd",
+      "review_status": "stale_head",
+      "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
+    },
+    "latest_quality": {
+      "revision": "d0562d236e74d5585aa674cdbb1ab16b475210ff",
+      "run": 47484295618,
+      "job": 145562340096,
+      "rust_tests_passed": 156,
+      "rust_tests_failed": 0,
+      "rust_tests_ignored": 0,
+      "clippy": "success",
+      "format": "failure",
+      "job_conclusion": "failure"
     }
   }
 }
