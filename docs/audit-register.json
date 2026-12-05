@@ -1139,7 +1139,7 @@
       "verification": "operationally_verified",
       "independent_acceptance": "not_independently_accepted",
       "root_cause": "The Containerfile was written from memory. Three of its pins were wrong: Java 21 against Ghidra's declared application.java.min=25, Ghidra 11.3.2 which does not exist, and Node 22.23.4 in a release line that entered maintenance in October 2025. Environment verification searched Ghidra's output for its own name, which a broken installation also prints. Provisioning assumed the MCP binary was built. The maintainer README documented evaluator flags that do not exist. None of this could be discovered without building the image, and the development sandbox has no container runtime, so it never was.",
-      "remediation": "A manually dispatched GitHub Actions workflow builds the image on a hosted runner, verifies the toolchain against each component's own declared requirements, and executes the chain. Pins are now read from the sources that own them: Ghidra's application.properties, its published release assets and SHA-256, REA's package.json engines field, Node's published SHASUMS256. Environment verification performs a real headless analysis and requires a program database. Role provisioning is allowlist-driven and reports NOT LAUNCHABLE rather than success. The launch procedure is executed by acceptance/rehearse-launch.sh.",
+      "remediation": "A manually dispatched GitHub Actions workflow builds the image on a hosted runner, verifies the toolchain against each component's own declared requirements, and executes the chain. Pins are now read from the sources that own them: Ghidra's application.properties, its published release assets and SHA-256, REA's package.json engines field, Node's published SHASUMS256. Environment verification performs a real headless analysis and requires a program database. Role provisioning is allowlist-driven and reports NOT LAUNCHABLE rather than success. The launch procedure is executed by acceptance/rehearse-launch.sh. The non-root Rustup failure was reproduced as a missing writable /usr/local/rustup/tmp under an otherwise root-owned toolchain. The acceptance image now creates that scratch directory with investigator-only ownership while leaving the toolchains root-owned/read-only, and its final-identity image-build check explicitly exercises rustup. Hosted run 47555272903 at b340ab814a5de47441407d440fa0a309d2666b6a passed image build, final-identity toolchain verification, and the complete artifact-to-evidence chain.",
       "implementation_refs": [
         "acceptance/Containerfile",
         "acceptance/verify-environment.sh",
@@ -1155,9 +1155,9 @@
         "CandidateIntegrityTest"
       ],
       "revert_check": "each image defect was reproduced by the workflow run before its fix",
-      "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796.",
-      "remaining_limitations": "Acceptance image build succeeds but non-root runtime Rustup tries to write /usr/local/rustup/tmp and fails in both mandatory acceptance jobs; role isolation and independent execution remain outstanding.",
-      "next_executable_action": "Provision complete pinned toolchain at image construction and writable per-user build cache; run non-root chain and role bundles."
+      "ci_evidence": "ci run 47407208734 (six jobs green) and acceptance-environment run 47408474495 (image, bundles, artifact-to-evidence chain) both green at dba9796. Follow-up acceptance environment run 47555272903 at b340ab814a5de47441407d440fa0a309d2666b6a: image built, non-root toolchain verification passed, and artifact-to-evidence chain passed, confirming the Rustup tmp fix operationally. Role-bundle proof failed closed as designed because acceptance/Containerfile SHA-256 dbf6490a7715... differs from frozen manifest identity efbf4ff10b2c; no manifest refresh or acceptance claim was made. CI run 47555272900 at the same commit passed vendor, quality (including format, Clippy, tests), security, upstream and release-rehearsal; benchmark-apparatus failed at the frozen-candidate check for the same candidate identity issue, and the release matrix was skipped.",
+      "remaining_limitations": "The non-root Rustup scratch-directory issue is resolved and was exercised in the hosted acceptance image and full artifact-to-evidence chain. Role-bundle proof remains blocked by the tracked Containerfile digest mismatch against the frozen candidate; do not refresh the manifest without maintainer authorization. Role isolation and independent execution/acceptance remain outstanding.",
+      "next_executable_action": "Obtain maintainer authorization and an explicit candidate-identity decision before changing the frozen manifest; then rerun the complete acceptance distribution and independent evaluator path. Role isolation and independent acceptance remain required."
     },
     {
       "id": "REV-001",
@@ -3207,6 +3207,24 @@
       "macos_aarch64": "cancelled before start; no result",
       "packaging": "skipped because the required matrix is not complete",
       "scope_note": "Platform evidence is from the source-equivalent benchmark-harness revision, not a full current-HEAD matrix; no macOS result is claimed."
+    },
+    "rustup_runtime_fix_b340ab8": {
+      "revision": "b340ab814a5de47441407d440fa0a309d2666b6a",
+      "acceptance_environment_run": 47555272903,
+      "acceptance_environment_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47555272903",
+      "passed": [
+        "acceptance image build",
+        "installed toolchain verification as final non-root identity",
+        "full artifact-to-evidence chain"
+      ],
+      "failed": [
+        "Build and prove the role bundles: generation/proof refused candidate because Containerfile SHA-256 dbf6490a7715... does not match frozen identity efbf4ff10b2c"
+      ],
+      "manifest": "not refreshed; candidate mismatch is intentionally fail-closed",
+      "ci_run": 47555272900,
+      "ci_url": "https://github.com/anthracitelabs-za/Application-Intelligence-MCP/actions/runs/47555272900",
+      "ci": "vendor, quality, security, upstream and release-rehearsal passed; benchmark-apparatus failed frozen candidate verification; release matrix skipped",
+      "acceptance": "Infrastructure rehearsal only; no independent acceptance."
     }
   }
 }
