@@ -965,7 +965,7 @@
       "status": "partially_fixed",
       "verification": "regression_verified",
       "root_cause": "max_operation_seconds was parsed, validated and displayed but never read. A first fix compared elapsed time after a synchronous body returned and reported the result as a timeout, which is detection: the work had already committed. That was rejected as not satisfying the requirement.",
-      "remediation": "Cooperative checkpoints. Handlers receive a Deadline and call check() before starting a write and again before committing; a failed checkpoint returns LimitExceeded, which unwinds through the normal error path so the SQLite transaction is dropped rather than committed. The error carries cancelled, rolled_back, committed_nothing and aborted_at. Checkpoints are wired into ingest, validate, export and verify_package.",
+      "remediation": "Distinguish explicit pre-work rejection, generic checkpoint, interrupt request and actual handler result; remove unsupported rollback assertions; enforce response budgets on late completion; serialize the abandoned-session check with execution; interrupt selected read and write SQL paths.",
       "implementation_refs": [
         "src/mcp.rs",
         "tests/resource_limits.rs",
@@ -975,13 +975,16 @@
         "a_deadline_checkpoint_aborts_before_the_write_commits",
         "a_deadline_abort_reports_where_it_stopped",
         "a_generous_deadline_does_not_abort_a_normal_call",
-        "committed_data_survives_a_later_abort"
+        "committed_data_survives_a_later_abort",
+        "checkpoint_after_committed_work_does_not_claim_rollback",
+        "watchdog_request_does_not_turn_completed_write_into_rollback",
+        "late_completion_still_enforces_response_budget"
       ],
       "revert_check": "verified by ignoring the ingest checkpoint: the abort test fails",
-      "ci_evidence": "resource_limits suite, 11 tests, run in the quality job of CI run 47062265283",
-      "remaining_limitations": "Alias-related REV-011: selected SQL statements now support interruption, but the outer MCP cancellation path incorrectly claims rollback regardless of actual commit outcome. Cumulative resource and sustained workload limits remain outstanding.",
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.",
+      "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
       "independent_acceptance": "not_independently_accepted",
-      "next_executable_action": "Complete REV-011 actual transaction outcomes and resource enforcement."
+      "next_executable_action": "Verify production correction in CI, then track exact durable mutation/publication outcomes and cumulative budgets."
     },
     {
       "id": "AUD-042",
@@ -1449,7 +1452,7 @@
       "severity": "high",
       "status": "partially_fixed",
       "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
-      "remediation": "Added Deadline::arm_sqlite_interrupt (RAII SqliteInterruptGuard using core rusqlite::Connection::get_interrupt_handle), connected it to production MCP handlers (ingest, validate, export), and made rolled_back/committed_nothing accurate by checkpoint stage.",
+      "remediation": "Distinguish explicit pre-work rejection, generic checkpoint, interrupt request and actual handler result; remove unsupported rollback assertions; enforce response budgets on late completion; serialize the abandoned-session check with execution; interrupt selected read and write SQL paths.",
       "implementation_refs": [
         "src/deadline.rs",
         "src/limits.rs",
@@ -1457,14 +1460,17 @@
       ],
       "reproduction_test": [
         "tests/resource_limits.rs",
-        "src/deadline.rs::tests::sqlite_interrupt_guard_interrupts_long_running_query"
+        "src/deadline.rs::tests::sqlite_interrupt_guard_interrupts_long_running_query",
+        "checkpoint_after_committed_work_does_not_claim_rollback",
+        "watchdog_request_does_not_turn_completed_write_into_rollback",
+        "late_completion_still_enforces_response_budget"
       ],
       "revert_check": "verified",
-      "ci_evidence": "CI run 47472483657 (quality green); commits 0d19dc1, 45fd4b4, b289769",
-      "remaining_limitations": "SQLite interrupt hooks are present for selected handlers. At reviewed HEAD, ApplicationIntelligence::execute still unconditionally asserted cancelled=true, rolled_back=true and committed_nothing=true at aborted checkpoints; actual transaction outcome and cumulative budgets are unresolved.",
+      "ci_evidence": "RED: test-only 7e91020b09cc44659d07c54b927ed7685e0ac89b, run 47487590469 job 145572811213: three intended failures, 160 existing tests passed. Production correction pending CI.",
+      "remaining_limitations": "Exact mutation and publication outcomes beyond pre-work refusal are not tracked; unknown is reported conservatively. Hard cancellation, compound rollback, filesystem effects and cumulative budgets remain outstanding.",
       "independent_acceptance": "not_independently_accepted",
       "verification": "regression_verified",
-      "next_executable_action": "Track actual mutation and publication outcome at authoritative boundaries; test cancellation before, during and after commits.",
+      "next_executable_action": "Verify production correction in CI, then track exact durable mutation/publication outcomes and cumulative budgets.",
       "related_identifiers": [
         "AUD-041"
       ]
@@ -2666,7 +2672,7 @@
     "observed_at_utc": "2026-12-05",
     "baseline_main": "e60905cf6bb9116c35e5626148d2cfbcc7c14c6b",
     "reviewed_start": "0b36271d189c0756e80485a9809a4ea1e5b23a6b",
-    "last_implementation_revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
+    "last_implementation_revision": "dadee979ad84dfa11148d13cef5e081f39402851",
     "branch": "arena/1a900d57-application-intelligence-mcp",
     "completed": [
       {
@@ -2700,6 +2706,14 @@
       {
         "revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
         "work": "REV-010 three RED regressions and new deterministic metadata regression green, AT-18 corrected; all 160 Rust tests passed, clippy clean. Formatting only failed. Vendor and security passed."
+      },
+      {
+        "revision": "dadee979ad84dfa11148d13cef5e081f39402851",
+        "work": "REV-010 formatter corrections: quality, vendor, security, upstream and release rehearsal passed at CI 47487228234."
+      },
+      {
+        "revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
+        "work": "REV-011 test-only: 3 intended failures, 160 existing tests passed at CI 47487590469."
       }
     ],
     "baseline_ci": {
@@ -2741,13 +2755,13 @@
       "Read current workflow conclusions and artifact digests at exact revision; superseded/cancelled jobs are not passing evidence.",
       "Resume the first outstanding action without treating this checkpoint as final acceptance."
     ],
-    "next_executable_action": "Check fresh CI after formatter correction. Continue REV-011 honest cancellation, transaction and commit status; complete independent signing/receipts and reference reconciliation; reconcile remaining scanner findings individually. Frozen benchmark candidate remains stale, independent acceptance not established.",
+    "next_executable_action": "Verify REV-011 correction in CI; continue exact mutation/publication outcomes, cumulative limits, REV-012 reconciliation, signing/receipts, scanner dispositions. Independent acceptance and frozen candidate gate remain outstanding.",
     "release_ready": false,
     "independently_accepted": false,
     "pending_implementation": {
-      "parent_revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
-      "work": "Apply runner rustfmt hunks and preserve actual RED/GREEN evidence; no behavioral Rust changes.",
-      "verification": "Fresh mandatory CI required."
+      "parent_revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
+      "work": "REV-011 outcome reporting, watchdog and response limit correction; exact durable effects remain unknown beyond explicit pre-work refusal.",
+      "verification": "Fresh CI required."
     },
     "prior_operational_verification": {
       "revision": "68ae4861deb9879a5ffff801ad7e094f431bb591",
@@ -2774,15 +2788,14 @@
       "confirmed_current_source_issue": "REV-010: accepted package digest may remain accepted after changes; validate.rs checks reference and shape, not current verified content."
     },
     "latest_quality": {
-      "revision": "e4368716dd429a20dc9181d6fd71d21f6521fc67",
-      "run": 47486990802,
-      "job": 145570877735,
+      "revision": "7e91020b09cc44659d07c54b927ed7685e0ac89b",
+      "run": 47487590469,
+      "job": 145572811213,
       "rust_tests_passed": 160,
-      "rust_tests_failed": 0,
+      "rust_tests_failed": 3,
       "rust_tests_ignored": 0,
-      "clippy": "success",
-      "format": "failure",
-      "job_conclusion": "failure"
+      "job_conclusion": "failure",
+      "purpose": "RED regressions"
     }
   }
 }

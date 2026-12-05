@@ -220,7 +220,8 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<ProjectParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|_deadline| {
+        self.execute(|deadline| {
+            deadline.check_before_work("before-project")?;
             let workspace = self.workspace()?;
             match params.action.as_str() {
                 "create" => {
@@ -365,6 +366,7 @@ impl ApplicationIntelligence {
         Parameters(params): Parameters<IngestParams>,
     ) -> Result<CallToolResult, McpError> {
         self.execute(|deadline| {
+            deadline.check_before_work("before-ingest")?;
             // Validate the action before touching disk so an unknown action is
             // reported as such even when the project is missing.
             let action = crate::ingest::Action::parse(&params.action)?;
@@ -390,8 +392,10 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<SearchParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|_deadline| {
+        self.execute(|deadline| {
+            deadline.check_before_work("before-search")?;
             let project = self.open(&params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             crate::search::run(
                 &project,
                 &json!({"query": params.query, "kind": params.kind, "limit": params.limit}),
@@ -407,8 +411,10 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<InspectParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|_deadline| {
+        self.execute(|deadline| {
+            deadline.check_before_work("before-inspect")?;
             let project = self.open(&params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             let action = crate::inspect::Action::parse(&params.action)?;
             crate::inspect::run(
                 &project,
@@ -433,8 +439,10 @@ impl ApplicationIntelligence {
         &self,
         Parameters(params): Parameters<GapsParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.execute(|_deadline| {
+        self.execute(|deadline| {
+            deadline.check_before_work("before-gaps")?;
             let mut project = self.open(&params.slug)?;
+            let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             let filter =
                 crate::coverage::GapFilter::parse(params.filter.as_deref().unwrap_or("open"))?;
             crate::coverage::run(&mut project, filter, &json!({"limit": params.limit}))
@@ -450,6 +458,7 @@ impl ApplicationIntelligence {
         Parameters(params): Parameters<ValidateParams>,
     ) -> Result<CallToolResult, McpError> {
         self.execute(|deadline| {
+            deadline.check_before_work("before-validate")?;
             let workspace = self.workspace()?;
             if let Some(package_dir) = params.package_dir {
                 let path = workspace.confine(package_dir)?;
@@ -463,7 +472,6 @@ impl ApplicationIntelligence {
             let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
             deadline.check("before-validate")?;
             let report = crate::validate::run(&project, &json!({"scope": params.scope}))?;
-            deadline.check("after-validate")?;
             Ok(report)
         })
         .await
@@ -477,6 +485,7 @@ impl ApplicationIntelligence {
         Parameters(params): Parameters<ExportParams>,
     ) -> Result<CallToolResult, McpError> {
         self.execute(|deadline| {
+            deadline.check_before_work("before-export")?;
             let workspace = self.workspace()?;
             let project = Project::open(&workspace, &params.slug)?;
             let _interrupt_guard = deadline.arm_sqlite_interrupt(&project.store.conn);
@@ -524,6 +533,7 @@ impl ApplicationIntelligence {
     {
         use std::sync::atomic::Ordering;
 
+        let _serialised = self.execution.lock().await;
         if self.abandoned.load(Ordering::SeqCst) {
             return Err(to_mcp_error(Error::new(
                 ErrorCode::Internal,
@@ -532,79 +542,65 @@ impl ApplicationIntelligence {
             )));
         }
 
-        let _serialised = self.execution.lock().await;
-
-        // AUD-041: a cooperative deadline, not a post-hoc measurement.
-        //
-        // The earlier version ran the body to completion, compared elapsed time
-        // afterwards and reported "timeout". That is detection: the work had already
-        // committed. The deadline is now handed to the body, and handlers call
-        // `Deadline::check` before starting a write and again before committing it.
-        // A checkpoint that fails returns `LimitExceeded`, which unwinds through the
-        // normal error path, so the transaction is dropped rather than committed.
-        //
-        // The post-body check below is retained as a backstop for paths that reach
-        // no checkpoint. It is reported as what it is — work that completed late —
-        // and the response says `cancelled: false`, because nothing was cancelled.
         let mut deadline = crate::deadline::Deadline::new(std::time::Duration::from_secs(
             self.limits.max_operation_seconds,
         ));
         let outcome = body(&mut deadline);
         let elapsed = deadline.elapsed();
-
-        if let Some((reason, aborted_ms)) = deadline.state().aborted() {
-            return Err(to_mcp_error(
-                Error::new(
-                    ErrorCode::LimitExceeded,
-                    format!(
-                        "operation aborted at a deadline checkpoint: {reason} after {aborted_ms}ms; \
-                         the transaction was dropped, so nothing from this call was written"
-                    ),
-                )
-                .with_detail(json!({
-                    "limit_name": "max_operation_seconds",
-                    "limit_value": self.limits.max_operation_seconds,
-                    "observed_ms": aborted_ms,
-                    "aborted_at": deadline.state().aborted_stage(),
-                    "cancelled": true,
-                    "rolled_back": true,
-                    "committed_nothing": true,
-                })),
-            ));
-        }
-
-        if elapsed > std::time::Duration::from_secs(self.limits.max_operation_seconds) {
-            // Reached no checkpoint and ran long. The result is real but late; it is
-            // returned with the fact stated rather than discarded, because discarding
-            // it would claim a cancellation that did not happen.
-            self.abandoned.store(true, Ordering::SeqCst);
-            if let Ok(value) = &outcome {
-                let mut value = value.clone();
-                if let Some(object) = value.as_object_mut() {
-                    object.insert(
-                        "deadline_overrun_ms".into(),
-                        json!(elapsed.as_millis() as u64),
-                    );
-                    object.insert("cancelled".into(), json!(false));
-                }
-                return Ok(self.success(value));
-            }
-        }
-
+        let event = deadline.state().aborted();
+        let overrun = event.is_some()
+            || elapsed >= std::time::Duration::from_secs(self.limits.max_operation_seconds);
+        let interrupt_requested = deadline.state().interrupt_requested();
         match outcome {
-            Ok(value) => {
-                // P11-05: a response that carries more items than the configured
-                // ceiling is refused rather than truncated. Truncation is the
-                // failure mode that looks like success: an agent receiving 100 of
-                // 10,000 gaps believes it has seen the investigation. Paged tools
-                // (search, inspect list/catalogue, gaps) stay well under this
-                // because they return a declared page, not the whole graph.
-                if let Err(error) = self.check_response_size(&value) {
+            Ok(mut value) => {
+                // The actual handler result takes precedence over watchdog diagnostics.
+                // Response budgets apply even when the operation completed late.
+                if let Err(mut error) = self.check_response_size(&value) {
+                    if let Some(detail) = error.detail.as_mut() {
+                        detail["operation_outcome"] = json!("completed");
+                        detail["commit_outcome"] = json!("unknown");
+                        detail["cancelled"] = json!(false);
+                        detail["rolled_back"] = Value::Null;
+                        detail["committed_nothing"] = Value::Null;
+                    }
+                    error.message.push_str("; handler completed; inspect durable state before retrying");
                     return Err(to_mcp_error(error));
+                }
+                if overrun && let Some(object) = value.as_object_mut() {
+                    object.insert("deadline_overrun_ms".into(), json!(elapsed.as_millis() as u64));
+                    object.insert("cancelled".into(), json!(false));
+                    object.insert("operation_outcome".into(), json!("completed"));
+                    object.insert("interrupt_requested".into(), json!(interrupt_requested));
                 }
                 Ok(self.success(value))
             }
-            Err(error) => Err(to_mcp_error(error)),
+            Err(mut error) => {
+                if overrun {
+                    let detail = error.detail.get_or_insert_with(|| json!({}));
+                    if detail["commit_outcome"] != "not_started" {
+                        if detail["sqlite_interrupted"] == true && interrupt_requested {
+                            error.code = ErrorCode::LimitExceeded;
+                            detail["limit_name"] = json!("max_operation_seconds");
+                            detail["limit_value"] = json!(self.limits.max_operation_seconds);
+                        }
+                        if detail["operation_outcome"].is_null() {
+                            detail["operation_outcome"] = json!("error");
+                        }
+                        detail["commit_outcome"] = json!("unknown");
+                        detail["cancelled"] = Value::Null;
+                        detail["rolled_back"] = Value::Null;
+                        detail["committed_nothing"] = Value::Null;
+                        error.message.push_str("; deadline exceeded; reconnect and inspect durable state before retrying");
+                        self.abandoned.store(true, Ordering::SeqCst);
+                    }
+                    detail["deadline_overrun_ms"] = json!(elapsed.as_millis() as u64);
+                    detail["interrupt_requested"] = json!(interrupt_requested);
+                    if detail["aborted_at"].is_null() {
+                        detail["aborted_at"] = json!(deadline.state().aborted_stage());
+                    }
+                }
+                Err(to_mcp_error(error))
+            }
         }
     }
 

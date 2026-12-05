@@ -1,61 +1,50 @@
 //! Cooperative operation deadline (AUD-041).
 //!
-//! An earlier implementation checked the elapsed time *after* a synchronous body
-//! returned and reported the result as a timeout. That is detection, not
-//! enforcement: the work had already run to completion and committed. The review
-//! was right to reject it, and this module replaces it.
-//!
-//! The mechanism is a checkpoint. Long-running work calls [`Deadline::check`] at
-//! points where stopping is safe — before a transaction begins, before it commits,
-//! between batches. A check that has passed its budget returns
-//! [`Error`](crate::error::Error) with `LimitExceeded`, which unwinds through the
-//! normal error path. Because every write is inside one SQLite transaction that is
-//! dropped rather than committed on error, an aborted operation leaves the store as
-//! it was, and the caller is told that nothing was written.
-//!
-//! What this does not do, stated plainly: it cannot interrupt a single long SQL
-//! statement, and it cannot stop a call that never reaches a checkpoint. Those
-//! remain outstanding and are listed as such in `docs/resource-limits.md`. Stating
-//! the boundary is the point — the previous version claimed a wall-clock limit it
-//! did not have.
+//! Checkpoints can stop work that has not started. An interrupt request is not
+//! evidence of a rollback or even that a statement was running. The operation
+//! boundary must report the actual result and distinguish unknown durable effects.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, ErrorCode};
 
-/// Shared state for one operation, so an abort can be observed after it unwinds.
+/// Diagnostic events, not proof of transactional outcome.
 #[derive(Clone, Default)]
 pub struct OperationState {
-    /// Milliseconds from start to the moment a checkpoint aborted, if it did.
-    aborted_after_ms: Arc<AtomicU64>,
-    /// Path the checkpoint took, for accurate reporting.
-    abort_reason: Arc<Mutex<Option<String>>>,
+    event: Arc<Mutex<Option<(String, u64)>>>,
+    interrupt_requested: Arc<AtomicBool>,
 }
 
 impl OperationState {
-    fn record_abort(&self, reason: String, elapsed: Duration) {
-        self.aborted_after_ms
-            .store(elapsed.as_millis() as u64, Ordering::SeqCst);
-        if let Ok(mut slot) = self.abort_reason.lock() {
-            *slot = Some(reason);
+    fn record_checkpoint(&self, reason: String, elapsed: Duration) {
+        if let Ok(mut slot) = self.event.lock() {
+            *slot = Some((reason, elapsed.as_millis() as u64));
         }
     }
 
-    /// Whether the operation was aborted at a checkpoint, and why.
-    pub fn aborted(&self) -> Option<(String, u64)> {
-        let reason = self.abort_reason.lock().ok()?.clone()?;
-        Some((reason, self.aborted_after_ms.load(Ordering::SeqCst)))
+    fn record_interrupt_request(&self, elapsed: Duration) {
+        self.interrupt_requested.store(true, Ordering::SeqCst);
+        if let Ok(mut slot) = self.event.lock()
+            && slot.is_none()
+        {
+            *slot = Some(("sqlite interrupt requested".into(), elapsed.as_millis() as u64));
+        }
     }
 
-    /// The stage name alone, for the error's structured detail.
+    /// A deadline event was observed; this does not establish cancellation.
+    pub fn aborted(&self) -> Option<(String, u64)> {
+        self.event.lock().ok()?.clone()
+    }
+
+    pub fn interrupt_requested(&self) -> bool {
+        self.interrupt_requested.load(Ordering::SeqCst)
+    }
+
     pub fn aborted_stage(&self) -> Option<String> {
         self.aborted().map(|(reason, _)| {
-            reason
-                .strip_prefix("deadline passed at ")
-                .unwrap_or(&reason)
-                .to_string()
+            reason.strip_prefix("deadline passed at ").unwrap_or(&reason).to_string()
         })
     }
 }
@@ -102,46 +91,41 @@ impl Deadline {
         self.checkpoints
     }
 
-    /// The checkpoint. Call before starting a write and again before committing it.
-    ///
-    /// `stage` names where the check happened so the error says whether anything
-    /// could have been written: a check before a transaction begins means nothing
-    /// was attempted, a check before commit means the transaction will be dropped.
+    /// A generic checkpoint cannot infer whether earlier effects committed.
     pub fn check(&mut self, stage: &str) -> Result<(), Error> {
+        self.checkpoint(stage, false)
+    }
+
+    /// Use only before any requested work has begun.
+    pub fn check_before_work(&mut self, stage: &str) -> Result<(), Error> {
+        self.checkpoint(stage, true)
+    }
+
+    fn checkpoint(&mut self, stage: &str, before_work: bool) -> Result<(), Error> {
         self.checkpoints += 1;
-        if self.elapsed() <= self.budget {
+        if self.elapsed() < self.budget {
             return Ok(());
         }
         let elapsed = self.elapsed();
-        let reason = format!("deadline passed at {stage}");
-        self.state.record_abort(reason.clone(), elapsed);
-        let pre_commit = !stage.starts_with("after-");
+        self.state.record_checkpoint(format!("deadline passed at {stage}"), elapsed);
+        let explanation = if before_work {
+            "requested work did not start"
+        } else {
+            "earlier effects may have committed; inspect durable state before retrying"
+        };
         Err(Error::new(
             ErrorCode::LimitExceeded,
-            if pre_commit {
-                format!(
-                    "operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; \
-                     the transaction was dropped rather than committed, so nothing from \
-                     this call was written",
-                    self.budget.as_secs(),
-                    elapsed.as_millis()
-                )
-            } else {
-                format!(
-                    "operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; \
-                     work prior to this checkpoint may have already completed",
-                    self.budget.as_secs(),
-                    elapsed.as_millis()
-                )
-            },
-        )
-        .with_detail(serde_json::json!({
+            format!("operation exceeded max_operation_seconds ({}s) at {stage} after {}ms; {explanation}", self.budget.as_secs(), elapsed.as_millis()),
+        ).with_detail(serde_json::json!({
             "limit_name": "max_operation_seconds",
             "limit_value": self.budget.as_secs(),
             "observed_ms": elapsed.as_millis() as u64,
             "aborted_at": stage,
-            "rolled_back": pre_commit,
-            "committed_nothing": pre_commit,
+            "operation_outcome": "stopped_at_checkpoint",
+            "commit_outcome": if before_work { "not_started" } else { "unknown" },
+            "cancelled": before_work.then_some(true),
+            "rolled_back": before_work.then_some(false),
+            "committed_nothing": before_work.then_some(true),
         })))
     }
 
@@ -170,14 +154,11 @@ impl Deadline {
             if *done {
                 return;
             }
-            let (done, _) = cvar
-                .wait_timeout(done, remaining)
+            let (done, timeout) = cvar
+                .wait_timeout_while(done, remaining, |done| !*done)
                 .unwrap_or_else(|e| e.into_inner());
-            if !*done {
-                state.record_abort(
-                    "deadline passed inside sqlite statement".into(),
-                    started.elapsed(),
-                );
+            if !*done && timeout.timed_out() {
+                state.record_interrupt_request(started.elapsed());
                 handle.interrupt();
             }
         });
@@ -226,13 +207,14 @@ mod tests {
     fn a_checkpoint_past_budget_aborts_and_says_nothing_was_written() {
         let mut deadline = Deadline::new(Duration::from_millis(0));
         std::thread::sleep(Duration::from_millis(2));
-        let error = deadline.check("before-commit").expect_err("must abort");
+        let error = deadline.check_before_work("before-work").expect_err("must abort");
         assert_eq!(error.code, ErrorCode::LimitExceeded);
-        assert!(error.message.contains("dropped rather than committed"));
+        assert!(error.message.contains("requested work did not start"));
         let detail = error.detail.expect("structured detail");
-        assert_eq!(detail["rolled_back"], true);
+        assert_eq!(detail["rolled_back"], false);
+        assert_eq!(detail["commit_outcome"], "not_started");
         assert_eq!(detail["committed_nothing"], true);
-        assert_eq!(detail["aborted_at"], "before-commit");
+        assert_eq!(detail["aborted_at"], "before-work");
     }
 
     #[test]

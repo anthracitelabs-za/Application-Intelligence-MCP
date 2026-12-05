@@ -95,10 +95,8 @@ pub fn run(
 
 /// AUD-041: the same ingestion with a cooperative deadline.
 ///
-/// `deadline` is checked before the write begins and again before any multi-step
-/// work commits. A checkpoint that fails returns `LimitExceeded` before the
-/// transaction is committed, so the store is left as it was and the caller is told
-/// that nothing was written.
+/// Check the budget before the ingestion action. Opening a project may have
+/// already migrated its database, so this checkpoint cannot prove a rollback.
 pub fn run_with_deadline(
     project: &mut Project,
     workspace: &Workspace,

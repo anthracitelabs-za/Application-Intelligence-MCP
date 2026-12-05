@@ -315,7 +315,8 @@ fn a_deadline_checkpoint_aborts_before_the_write_commits() {
         detail["cancelled"], true,
         "a checkpoint abort is a cancellation, not a late completion: {error}"
     );
-    assert_eq!(detail["rolled_back"], true);
+    assert_eq!(detail["rolled_back"], false);
+    assert_eq!(detail["commit_outcome"], "not_started");
     assert_eq!(detail["committed_nothing"], true);
 
     // The decisive assertion: the record must not exist. The search response echoes

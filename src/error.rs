@@ -90,6 +90,10 @@ impl Error {
 impl From<rusqlite::Error> for Error {
     fn from(value: rusqlite::Error) -> Self {
         let text = value.to_string();
+        if matches!(&value, rusqlite::Error::SqliteFailure(error, _) if error.code == rusqlite::ErrorCode::OperationInterrupted) {
+            return Self::internal(format!("sqlite: {text}"))
+                .with_detail(serde_json::json!({"sqlite_interrupted": true}));
+        }
         // Map the constraint failures the tool layer must report precisely.
         if text.contains("UNIQUE constraint failed") {
             return Self::conflict(format!("record already exists: {text}"));

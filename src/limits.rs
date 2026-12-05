@@ -42,7 +42,7 @@ pub struct Limits {
     pub max_extraction_bytes: u64,
     /// Largest exported package, in bytes.
     pub max_export_bytes: u64,
-    /// Wall-clock ceiling for one tool call, in seconds.
+    /// Cooperative time budget for one tool call, in seconds.
     pub max_operation_seconds: u64,
     /// Concurrent tool calls allowed. The server currently serialises execution;
     /// this is the configured ceiling that serialisation enforces.
@@ -163,8 +163,7 @@ impl Limits {
             ErrorCode::LimitExceeded,
             format!(
                 "{limit_name} exceeded: observed {observed}, limit {limit_value}. \
-                 The operation was refused before any change was written; raise the \
-                 limit in AI_MCP_LIMITS to proceed."
+                 Adjust the operation or the configured limit in AI_MCP_LIMITS."
             ),
         )
         .with_detail(serde_json::json!({
