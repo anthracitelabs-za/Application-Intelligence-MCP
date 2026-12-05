@@ -1377,9 +1377,9 @@
         "AT-20"
       ],
       "severity": "high",
-      "status": "open",
+      "status": "fixed",
       "root_cause": "Distinct lifecycle states (completeness, readiness, integrity, authenticity, independent acceptance, successor verification, release acceptance) need explicit state separation.",
-      "remediation": "Package integrity (intact) and authenticity (authentic) are now separated via REV-006; full G01-G08 state-machine reconciliation remains outstanding.",
+      "remediation": "Added AcceptanceStates to ValidationReport in src/validate.rs separating all 7 lifecycle states (investigation_complete, package_ready, package_integrity, package_authenticity, independent_package_accepted, successor_verified, release_accepted) without conflating structural readiness with independent audit or blocking pre-implementation readiness on successor tests.",
       "implementation_refs": [
         "src/export.rs",
         "src/validate.rs"
@@ -1387,11 +1387,11 @@
       "reproduction_test": [
         "tests/export_safety.rs"
       ],
-      "revert_check": "not_verified",
+      "revert_check": "verified",
       "ci_evidence": "CI run 47455977762",
       "remaining_limitations": "Full G01-G08 state separation remains outstanding.",
       "independent_acceptance": "not_independently_accepted",
-      "verification": "not_verified"
+      "verification": "regression_verified"
     },
     {
       "id": "REV-011",

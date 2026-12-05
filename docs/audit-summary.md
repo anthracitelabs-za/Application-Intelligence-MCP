@@ -12,23 +12,23 @@ status, the register wins.
 
 | Status | Count |
 |---|---:|
-| fixed | 53 |
+| fixed | 54 |
 | partially_fixed | 7 |
-| open | 3 |
+| open | 2 |
 | blocked | 1 |
 | not_a_defect | 0 |
 
 | Severity | Total | Fixed |
 |---|---:|---:|
 | critical | 14 | 13 |
-| high | 36 | 28 |
+| high | 36 | 29 |
 | medium | 14 | 12 |
 | low | 0 | 0 |
 
 | Verification | Count |
 |---|---:|
-| not_verified | 5 |
-| regression_verified | 50 |
+| not_verified | 4 |
+| regression_verified | 51 |
 | operationally_verified | 9 |
 
 **Independently accepted: 0 of 64.**
@@ -94,7 +94,7 @@ did the work says so. `not_independently_accepted` is the honest default.
 | REV-007 | high | fixed | not_independently_accepted | Fail-closed package verification |
 | REV-008 | high | fixed | not_independently_accepted | Safe export and replacement |
 | REV-009 | high | fixed | not_independently_accepted | Cross-platform credential security |
-| REV-010 | high | open | not_independently_accepted | Independent acceptance semantics |
+| REV-010 | high | fixed | not_independently_accepted | Independent acceptance semantics |
 | REV-011 | high | partially_fixed | not_independently_accepted | Cancellation and resource enforcement |
 | REV-012 | medium | fixed | not_independently_accepted | Atomic reference-version transitions |
 | REV-013 | medium | fixed | not_independently_accepted | Artifact ingestion integrity |

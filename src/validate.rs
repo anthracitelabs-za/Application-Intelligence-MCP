@@ -97,6 +97,30 @@ pub struct Revalidation {
     pub by_kind: Vec<Value>,
 }
 
+/// REV-010: explicit separation of the seven distinct acceptance lifecycle states.
+///
+/// Structural readiness (`package_ready`) must never be mistaken for independent
+/// audit (`independent_package_accepted`), and successor verification
+/// (`successor_verified`) must never block legitimate pre-implementation package
+/// readiness.
+#[derive(Debug, Clone, Serialize)]
+pub struct AcceptanceStates {
+    /// 1. Investigation completeness (G01 and G02 passed).
+    pub investigation_complete: bool,
+    /// 2. Structural and evidentiary package readiness (G01–G07 passed).
+    pub package_ready: bool,
+    /// 3. Package integrity (verified at export/verify via `checksums.json` `intact`).
+    pub package_integrity: Option<bool>,
+    /// 4. Package authenticity (verified against external `package_digest` `authentic`).
+    pub package_authenticity: Option<bool>,
+    /// 5. Independent package acceptance (requires external independent acceptance record).
+    pub independent_package_accepted: bool,
+    /// 6. Successor functional verification (all mandatory tests executed & passed).
+    pub successor_verified: bool,
+    /// 7. Final release acceptance (ready + independently accepted + successor verified).
+    pub release_accepted: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ValidationReport {
     pub gates: Vec<GateResult>,
@@ -110,6 +134,7 @@ pub struct ValidationReport {
     pub lifecycle: LifecycleState,
     pub successor: SuccessorVerification,
     pub revalidation: Revalidation,
+    pub acceptance_states: AcceptanceStates,
 }
 
 /// Computes the full report.
@@ -984,6 +1009,24 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
     } else {
         LifecycleState::Investigating
     };
+    let gate_passed = |id: &str| gates.iter().any(|g| g.id == id && g.passed);
+    let investigation_complete = gate_passed("G01") && gate_passed("G02");
+    let structural_ready = ["G01", "G02", "G03", "G04", "G05", "G06", "G07"]
+        .iter()
+        .all(|id| gate_passed(id));
+    let independent_package_accepted = store
+        .meta("independent_package_accepted")?
+        .as_deref()
+        == Some("true");
+    let acceptance_states = AcceptanceStates {
+        investigation_complete,
+        package_ready: structural_ready,
+        package_integrity: None,
+        package_authenticity: None,
+        independent_package_accepted,
+        successor_verified: successor.verified,
+        release_accepted: package_ready && independent_package_accepted && successor.verified,
+    };
     Ok(ValidationReport {
         ready: package_ready,
         blocking_gates,
@@ -994,6 +1037,7 @@ pub fn validate(project: &Project) -> Result<ValidationReport> {
         lifecycle,
         successor,
         revalidation,
+        acceptance_states,
     })
 }
 
