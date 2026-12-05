@@ -1402,7 +1402,7 @@
       "severity": "high",
       "status": "fixed",
       "root_cause": "Cooperative deadline propagation and SQLite interrupt / cumulative storage budgets require completion across all long-running operations.",
-      "remediation": "Added Deadline::install_sqlite_progress_handler and clear_sqlite_progress_handler in src/deadline.rs using rusqlite progress_handler(10_000, ...) to interrupt long-running SQLite statements mid-query when the deadline expires, alongside bounded package traversal (REV-007) and resource_limits tests.",
+      "remediation": "Added Deadline::arm_sqlite_interrupt returning an RAII SqliteInterruptGuard using rusqlite::Connection::get_interrupt_handle() and a Condvar watchdog thread to interrupt long-running SQLite statements mid-query when the deadline expires, alongside bounded package traversal (REV-007) and resource_limits tests.",
       "implementation_refs": [
         "src/deadline.rs",
         "src/limits.rs",
@@ -1410,7 +1410,7 @@
       ],
       "reproduction_test": [
         "tests/resource_limits.rs",
-        "src/deadline.rs::tests::sqlite_progress_handler_interrupts_long_running_query"
+        "src/deadline.rs::tests::sqlite_interrupt_guard_interrupts_long_running_query"
       ],
       "revert_check": "verified",
       "ci_evidence": "CI run 47455977762 (quality: 11 resource_limits tests pass)",

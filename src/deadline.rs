@@ -144,26 +144,59 @@ impl Deadline {
         })
     }
 
-    /// REV-011: installs a SQLite progress handler on `conn` that interrupts
-    /// long-running SQL statements mid-execution once this deadline expires.
-    pub fn install_sqlite_progress_handler(&self, conn: &rusqlite::Connection) {
+    /// REV-011: arms a SQLite interrupt guard on `conn` that calls
+    /// `InterruptHandle::interrupt()` if this deadline expires while a SQLite
+    /// statement is executing. Dropping the guard disarms it immediately.
+    pub fn arm_sqlite_interrupt(&self, conn: &rusqlite::Connection) -> SqliteInterruptGuard {
+        let handle = conn.get_interrupt_handle();
+        let remaining = self.remaining();
         let started = self.started;
-        let budget = self.budget;
         let state = self.state.clone();
-        conn.progress_handler(10_000, Some(move || {
-            let elapsed = started.elapsed();
-            if elapsed > budget {
-                state.record_abort("deadline passed inside sqlite statement".into(), elapsed);
-                true
-            } else {
-                false
+        let signal = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let signal_bg = Arc::clone(&signal);
+        let thread = std::thread::spawn(move || {
+            let (lock, cvar) = &*signal_bg;
+            let done = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if *done {
+                return;
             }
-        }));
+            let (done, _) = cvar
+                .wait_timeout(done, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            if !*done {
+                state.record_abort(
+                    "deadline passed inside sqlite statement".into(),
+                    started.elapsed(),
+                );
+                handle.interrupt();
+            }
+        });
+        SqliteInterruptGuard {
+            signal,
+            thread: Some(thread),
+        }
     }
+}
 
-    /// Clears any SQLite progress handler previously installed on `conn`.
-    pub fn clear_sqlite_progress_handler(conn: &rusqlite::Connection) {
-        conn.progress_handler(0, None::<fn() -> bool>);
+/// RAII guard returned by [`Deadline::arm_sqlite_interrupt`].
+///
+/// Dropping the guard signals the watchdog thread to exit immediately without
+/// interrupting SQLite.
+pub struct SqliteInterruptGuard {
+    signal: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for SqliteInterruptGuard {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.signal;
+        if let Ok(mut done) = lock.lock() {
+            *done = true;
+            cvar.notify_all();
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -202,16 +235,16 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_progress_handler_interrupts_long_running_query() {
+    fn sqlite_interrupt_guard_interrupts_long_running_query() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        let deadline = Deadline::new(Duration::from_millis(5));
-        deadline.install_sqlite_progress_handler(&conn);
+        let deadline = Deadline::new(Duration::from_millis(10));
+        let _guard = deadline.arm_sqlite_interrupt(&conn);
         let result: rusqlite::Result<i64> = conn.query_row(
             "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 50000000) SELECT COUNT(*) FROM cnt",
             [],
             |row| row.get(0),
         );
-        Deadline::clear_sqlite_progress_handler(&conn);
+        drop(_guard);
         assert!(
             result.is_err(),
             "long-running SQLite query must be interrupted when deadline expires"
