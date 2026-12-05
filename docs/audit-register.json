@@ -611,7 +611,7 @@
         "scripts/ci/test_upstream_scripts.py"
       ],
       "revert_check": "verified",
-      "ci_evidence": "upstream job step 'Unwind coverage parity' in run 47058119894 (job 144086759419): verify-unwind.sh ran the pinned scanner at revision 32f1c80 and its comparison printed 'Live Unwind scan agrees with the committed manifest on 3 files', then the single success line 'Unwind verification passed: fixture regression and live integration'.",
+      "ci_evidence": "upstream job step 'Unwind coverage parity' in run 47058119894 (job 144086759419): verify-unwind.sh ran the pinned scanner at revision 32f1c80 and its comparison printed 'Live Unwind scan agrees with the committed manifest on 3 files', then the single success line 'Unwind verification passed: fixture regression and live integration'.; fresh local operational replay at source revision a30978454779b2a165c7a31dd513a198ef560aba: scripts/upstream/verify-rea.sh passed with REA 7.0.0, Node 22.23.4, 274 discovered tools (all 7 required) and canonical evidence round-trip ev_8b7e0bda39f7f5f8c0098971e66f21808693be6b901808d821cc8b5c786e4b2e. Pinned Unwind 32f1c80ff39e80bc0ed68f7bff4c716ba588a3d7 installed with pnpm 9.15.9, built and scanned fixture; all 3 generated files matched committed manifest excluding generatedAt/gitCommitHash. Rust-backed verify-unwind.sh fixture test itself not run locally because cargo is absent.",
       "remaining_limitations": "Live integration is demonstrated in the narrow sense that the pinned upstream scanner executes and its output matches the committed manifest. It is not a complete application investigation: the scan target is a three-file fixture source tree, and it exercises Unwind's inventory and candidate extraction only. No Build Package has been produced from a live scan, and Ghidra analysis of a compiled application, Companion execution and runtime investigation remain outstanding. The script also writes the manifest into the copied source tree during a scan, which later comparisons tolerate.",
       "independent_acceptance": "not_independently_accepted",
       "operational_verification": "demonstrated by CI run 47058119894",
@@ -3101,6 +3101,27 @@
       },
       "scanner_status": "All five new S8707 issue records remain OPEN pending fresh exact-commit Sonar results. No suppression was applied.",
       "platform_limit": "No Windows acceptance execution. Trusted caller-owned parent directories must exclude concurrent untrusted writers."
+    },
+    "upstream_live_replay": {
+      "source_revision": "a30978454779b2a165c7a31dd513a198ef560aba",
+      "rea": {
+        "script": "scripts/upstream/verify-rea.sh",
+        "result": "passed",
+        "pinned_package": "rea-agents 7.0.0",
+        "node": "22.23.4",
+        "node_distribution": "npm node-linux-x64 22.23.4 archive SHA-512 matched registry dist.integrity Bi7VlP4LNQBy6W40tvqfXKPMGT9tnrs7pybiox7yqQMSiMagKuZyyIIb/pYM2dbtPlXyQnLif0ZtgyUIImQQkQ==",
+        "tools_discovered": 274,
+        "required_tools": "7/7 present",
+        "evidence_roundtrip": "canonical evidence id ev_8b7e0bda39f7f5f8c0098971e66f21808693be6b901808d821cc8b5c786e4b2e preserved"
+      },
+      "unwind": {
+        "script": "equivalent live portion of scripts/upstream/verify-unwind.sh; Rust fixture test excluded because cargo is unavailable",
+        "revision": "32f1c80ff39e80bc0ed68f7bff4c716ba588a3d7",
+        "node": "22.23.4",
+        "pnpm": "9.15.9",
+        "result": "pnpm frozen install and build succeeded; live scan ran; generated manifest exactly matched committed fixture across 3 files excluding generatedAt and gitCommitHash"
+      },
+      "scope_limit": "Unwind was executed on its committed three-file fixture only; this is not a full real-application investigation or independent acceptance."
     }
   }
 }
